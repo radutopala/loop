@@ -136,7 +136,7 @@ describe("CookieImportDialog", () => {
     expect(selectAll.indeterminate).toBe(true);
 
     // Group row for example.com (+1 child) with total count 1 ("1 cookie across 2 sites")
-    const groupExpandBtn = screen.getByRole("button", { name: /example\.com/ });
+    const groupExpandBtn = screen.getByRole("button", { name: /^example\.com\s*\+1$/ });
     expect(groupExpandBtn.getAttribute("title")).toBe("1 cookie across 2 sites");
     // Expand then collapse
     fireEvent.click(groupExpandBtn);
@@ -214,7 +214,7 @@ describe("CookieImportDialog", () => {
     fireEvent.change(screen.getByLabelText("Browser profile"), { target: { value: "edge-work" } });
     fireEvent.click(screen.getByRole("button", { name: "Choose sites" }));
 
-    const corpBtn = screen.getByRole("button", { name: /corp\.io/ });
+    const corpBtn = screen.getByRole("button", { name: /^corp\.io\s*\+1$/ });
     expect(corpBtn.getAttribute("title")).toBe("5 cookies across 2 sites");
 
     // Select group and trigger failed import

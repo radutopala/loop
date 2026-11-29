@@ -230,8 +230,8 @@ export function ChatView({
   const statusBars = (
     <>
       {readOnlyNote === undefined && <LiveBar status={live} onReclaimSettings={onFreeDockerSpace} />}
-      {channelId && background && <BackgroundTasksBar channelId={channelId} tasks={background.tasks} stoppable={background.stoppable} />}
-      {channelId && subscribeChatEvents && <MonitorsBar channelId={channelId} subscribeChatEvents={subscribeChatEvents} wsOpens={wsOpens} />}
+      {background && <BackgroundTasksBar channelId={channelId} tasks={background.tasks} stoppable={background.stoppable} />}
+      {subscribeChatEvents && <MonitorsBar channelId={channelId} subscribeChatEvents={subscribeChatEvents} wsOpens={wsOpens} />}
     </>
   );
 
