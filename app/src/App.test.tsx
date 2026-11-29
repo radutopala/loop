@@ -136,19 +136,25 @@ function loopAPI(over: Record<string, unknown> = {}) {
   return api;
 }
 
+// How long the app may take to come up. Mounting it is a chain of promises
+// and renders (config, channels, the dm's selection) with no timer in it, so
+// only a loaded machine makes it slow: the default 1s has run out on CI.
+// It stays under the 5s test timeout, so a mount that never comes fails here.
+const MOUNT = { timeout: 4000 };
+
 async function renderApp() {
   const r = render(<App />);
-  await screen.findByTestId("sidebar");
+  await screen.findByTestId("sidebar", {}, MOUNT);
   return r;
 }
 
 /** Renders the app with dm auto-selected and its layout up. */
 async function renderWithDm() {
   const r = await renderApp();
-  await screen.findByTestId("workspace");
+  await screen.findByTestId("workspace", {}, MOUNT);
   // The layout's DOM can land before its mount effect runs; wait for the
   // mount itself, so a test counting mounts doesn't count this one later.
-  await waitFor(() => expect(h.layoutMounts).toHaveBeenCalled());
+  await waitFor(() => expect(h.layoutMounts).toHaveBeenCalled(), MOUNT);
   return r;
 }
 
@@ -422,6 +428,9 @@ describe("channel targets", () => {
     vi.mocked(createChannel).mockRejectedValue(new Error("off"));
     const api = loopAPI();
     await renderApp();
+    // The sidebar's DOM can land before the effect that subscribes to deep
+    // links has run; wait for the subscription before calling it.
+    await waitFor(() => expect(api.onNavigateChannel).toHaveBeenCalled());
     await call(() => api.onNavigateChannel.mock.lastCall![0]("gone"));
     expect(screen.getByRole("alert").textContent).toContain("That channel or thread doesn't exist anymore.");
     expect(window.location.hash).toBe("");
