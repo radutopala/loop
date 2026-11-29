@@ -93,7 +93,9 @@ describe("InboxView", () => {
     expect(screen.getByText("CONNECT")).toBeTruthy();
     const actions = screen.getAllByTestId("inbox-action").map((b) => b.textContent);
     expect(actions).toEqual(["Allow once", "Allow for session", "Deny", "Dismiss", "Approve & Execute", "Discard"]);
-    expect(api.inboxReport).toHaveBeenLastCalledWith({ count: 5, flash: true });
+    // The count is reported from an effect, which can run after the items'
+    // DOM is in; wait for the report instead of reading it at once.
+    await waitFor(() => expect(api.inboxReport).toHaveBeenLastCalledWith({ count: 5, flash: true }));
   });
 
   it("shows a count without blocking items", async () => {
@@ -110,7 +112,7 @@ describe("InboxView", () => {
     render(<InboxView />);
     openSocket();
     await screen.findByText("Reach example.com");
-    expect(api.inboxReport).toHaveBeenLastCalledWith({ count: 1, flash: true });
+    await waitFor(() => expect(api.inboxReport).toHaveBeenLastCalledWith({ count: 1, flash: true }));
     act(() => api.onInboxShown.mock.calls[0]![0](true));
     expect(api.inboxReport).toHaveBeenLastCalledWith({ count: 1, flash: false });
   });
