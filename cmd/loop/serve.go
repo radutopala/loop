@@ -344,6 +344,21 @@ const defaultReindexInterval = 5 * time.Minute
 // so turning it on or off takes effect without a restart.
 const pprofSyncInterval = 5 * time.Second
 
+// scanIntervalEnv overrides how often the daemon's background loops re-read
+// config and files: the config history scan, the backup schedule check and
+// the pprof sync. The component tests set it short, so a scenario waiting on
+// one of them doesn't sit through the minute-long default.
+const scanIntervalEnv = "LOOP_SCAN_INTERVAL"
+
+// scanInterval is def, or the duration getenv holds under scanIntervalEnv
+// when that is a positive one.
+func scanInterval(getenv func(string) string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(getenv(scanIntervalEnv)); err == nil && d > 0 {
+		return d
+	}
+	return def
+}
+
 func (m *multiDirIndexer) reindexAll(ctx context.Context, store channelLister) {
 	channels, err := store.ListChannels(ctx)
 	if err != nil {
@@ -883,7 +898,7 @@ func (a *app) serve() error {
 	apiSrv.SetBranchPoller(branchPoller)
 	branchPoller.SetOnDirChange(apiSrv.InvalidatePRCacheForDir)
 	go branchPoller.Run(ctx)
-	go apiSrv.RunConfigHistory(ctx, time.Minute)
+	go apiSrv.RunConfigHistory(ctx, scanInterval(os.Getenv, time.Minute))
 	go apiSrv.RunReviewHistoryPrune(ctx, 24*time.Hour)
 	go apiSrv.RestoreReviewSessions(ctx)
 	home, _ := a.sys.UserHomeDir()
@@ -898,8 +913,8 @@ func (a *app) serve() error {
 		Logger:   logger,
 	})
 	apiSrv.SetBackup(backups)
-	go backups.Run(ctx, time.Minute)
-	go pprofserver.New(reloadConfig, logger).Run(ctx, pprofSyncInterval)
+	go backups.Run(ctx, scanInterval(os.Getenv, time.Minute))
+	go pprofserver.New(reloadConfig, logger).Run(ctx, scanInterval(os.Getenv, pprofSyncInterval))
 	containerReg.SetBroadcaster(eventsHub)
 	// Unconditional: the local bot renders ask/plan cards through the hub
 	// even when no gate is enabled.

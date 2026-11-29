@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -232,6 +233,29 @@ func (s *ServeSuite) TestLogContainerProxy() {
 			if tc.notWant != "" {
 				require.NotContains(s.T(), buf.String(), tc.notWant)
 			}
+		})
+	}
+}
+
+func (s *ServeSuite) TestScanInterval() {
+	tests := []struct {
+		name string
+		env  string
+		want time.Duration
+	}{
+		{"unset keeps the default", "", time.Minute},
+		{"a positive duration overrides it", "1s", time.Second},
+		{"zero keeps the default", "0s", time.Minute},
+		{"a negative duration keeps the default", "-1s", time.Minute},
+		{"garbage keeps the default", "soon", time.Minute},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			getenv := func(key string) string {
+				s.Require().Equal(scanIntervalEnv, key)
+				return tt.env
+			}
+			s.Require().Equal(tt.want, scanInterval(getenv, time.Minute))
 		})
 	}
 }

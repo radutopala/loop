@@ -160,7 +160,9 @@ func (tc *TestContext) waitForBackupDone(deadline time.Time) error {
 }
 
 func (tc *TestContext) waitForScheduledBackups(count int, dir string) error {
-	// The daemon checks every minute whether a backup is due.
+	// The daemon checks every minute whether a backup is due: each second in
+	// these tests, but the wait still covers a daemon started without
+	// LOOP_SCAN_INTERVAL.
 	return tc.waitForBackups(dir, count, 75*time.Second)
 }
 

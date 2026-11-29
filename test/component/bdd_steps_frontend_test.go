@@ -24,6 +24,7 @@ import (
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 	"github.com/cucumber/godog"
 	"github.com/radutopala/loop/internal/browser"
@@ -35,7 +36,7 @@ var chromeManager struct {
 	mu            sync.Mutex
 	allocCtx      context.Context
 	allocCancel   context.CancelFunc
-	browserCtx    context.Context    // first CDP connection, reused for tab creation in remote mode
+	browserCtx    context.Context    // the one browser connection every scenario's tab is created from
 	browserCancel context.CancelFunc // cancel for browserCtx
 	started       bool
 	remote        bool // true when using remote allocator (host browser mode)
@@ -92,7 +93,15 @@ func ensureChrome() error {
 	defer chromeManager.mu.Unlock()
 
 	if chromeManager.started {
-		return nil
+		if chromeManager.remote || chromeManager.browserCtx.Err() == nil {
+			return nil
+		}
+		// The shared headless browser is gone: it crashed, which fails the
+		// scenario it was in. Start another for the scenarios after it.
+		fmt.Fprintln(os.Stderr, "[chrome] headless Chromium exited; starting a new one")
+		chromeManager.browserCancel()
+		chromeManager.allocCancel()
+		chromeManager.started = false
 	}
 
 	// Host browser mode: connect to an existing Chrome via CDP WebSocket.
@@ -162,6 +171,15 @@ func ensureChrome() error {
 
 	chromeManager.allocCtx, chromeManager.allocCancel = chromedp.NewExecAllocator(
 		context.Background(), opts...)
+	// Launch one browser for the run rather than one per scenario: each
+	// scenario's tab gets a browser context of its own in it (see
+	// ensureChromeTab), as isolated as a new browser and much cheaper.
+	chromeManager.browserCtx, chromeManager.browserCancel = chromedp.NewContext(chromeManager.allocCtx)
+	if err := chromedp.Run(chromeManager.browserCtx); err != nil {
+		chromeManager.browserCancel()
+		chromeManager.allocCancel()
+		return fmt.Errorf("starting headless Chromium: %w", err)
+	}
 	chromeManager.started = true
 	return nil
 }
@@ -463,11 +481,20 @@ func (tc *TestContext) ensureChromeTab() error {
 	if err := ensureChrome(); err != nil {
 		return err
 	}
-	// In remote mode, create tabs from the browser context to reuse the
-	// single WS connection (no new dial / permission prompt per tab).
-	parentCtx := chromeManager.allocCtx
-	if chromeManager.remote {
-		parentCtx = chromeManager.browserCtx
+	// Create tabs from the browser connection: in remote mode that reuses the
+	// single WS connection (no new dial / permission prompt per tab). Headless
+	// tabs each get a new browser context, so no scenario sees another's
+	// storage, cookies or cache.
+	parentCtx := chromeManager.browserCtx
+	var tabOpts []chromedp.ContextOption
+	dispose := func() {}
+	if !chromeManager.remote {
+		id, bctx, err := newIsolatedTab(parentCtx)
+		if err != nil {
+			return err
+		}
+		tabOpts = append(tabOpts, chromedp.WithTargetID(id))
+		dispose = func() { disposeBrowserContext(parentCtx, bctx) }
 	}
 	// Docs-capture scenarios may drive a live agent (container cold-start +
 	// Claude latency), so give them a somewhat larger per-scenario budget —
@@ -487,8 +514,8 @@ func (tc *TestContext) ensureChromeTab() error {
 		}
 	}
 	timeoutCtx, timeoutCancel := context.WithTimeout(parentCtx, scenarioTimeout)
-	ctx, cancel := chromedp.NewContext(timeoutCtx)
-	tc.chromeTab = &chromeTab{ctx: ctx, cancel: func() { cancel(); timeoutCancel() }, budget: timeoutCtx, opened: time.Now()}
+	ctx, cancel := chromedp.NewContext(timeoutCtx, tabOpts...)
+	tc.chromeTab = &chromeTab{ctx: ctx, cancel: func() { cancel(); timeoutCancel(); dispose() }, budget: timeoutCtx, opened: time.Now()}
 	// Surface browser console warnings/errors and uncaught exceptions to the
 	// test log. Many UI actions swallow failures (e.g. a fetch .catch that only
 	// console.warns), so without this a silently-broken step just times out with
@@ -514,6 +541,43 @@ func (tc *TestContext) ensureChromeTab() error {
 		}
 	})
 	return nil
+}
+
+// newIsolatedTab opens a tab in a new browser context of the browser behind
+// browserCtx. chromedp's WithNewBrowserContext can't be used: headless
+// Chromium refuses a tab in a new context ("no browser is open") unless the
+// tab opens a window of its own.
+func newIsolatedTab(browserCtx context.Context) (target.ID, cdp.BrowserContextID, error) {
+	var id target.ID
+	var bctx cdp.BrowserContextID
+	err := chromedp.Run(browserCtx, chromedp.ActionFunc(func(ctx context.Context) error {
+		ctx = cdp.WithExecutor(ctx, chromedp.FromContext(ctx).Browser)
+		var err error
+		if bctx, err = target.CreateBrowserContext().Do(ctx); err != nil {
+			return fmt.Errorf("creating a browser context: %w", err)
+		}
+		if id, err = target.CreateTarget("about:blank").WithBrowserContextID(bctx).WithNewWindow(true).Do(ctx); err != nil {
+			return fmt.Errorf("opening a tab in its browser context: %w", err)
+		}
+		return nil
+	}))
+	return id, bctx, err
+}
+
+// disposeBrowserContext closes a scenario's browser context with its tab, so
+// the shared browser doesn't collect one per scenario.
+func disposeBrowserContext(browserCtx context.Context, bctx cdp.BrowserContextID) {
+	if browserCtx.Err() != nil {
+		return // the browser is gone, and its contexts with it
+	}
+	ctx, cancel := context.WithTimeout(browserCtx, 10*time.Second)
+	defer cancel()
+	err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		return target.DisposeBrowserContext(bctx).Do(cdp.WithExecutor(ctx, chromedp.FromContext(ctx).Browser))
+	}))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[chrome] disposing a scenario's browser context: %v\n", err)
+	}
 }
 
 // --- Navigation steps ---

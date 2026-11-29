@@ -42,23 +42,40 @@ if [ -n "$LOOP_SERVE_ONLY" ]; then
     [ -n "$SERVE_IP" ] && VITE_API_URL="http://$SERVE_IP:8222"
 fi
 
-# Start Vite dev server for frontend tests if app/ exists
+# Serve the frontend for the browser tests if app/ exists. The tests get a
+# built bundle (vite preview): every scenario loads the app afresh, and the dev
+# server would transform its unbundled modules again for each load. Serve-only
+# mode, or LOOP_BDD_VITE_DEV=1, keeps the dev server for working on the UI.
+# Preview serves with the dev server's proxy (/api, /c/) from the same config.
 VITE_PID=""
 if [ -d "app" ] && [ -z "$LOOP_APP_URL" ]; then
-    echo -e "${YELLOW}Starting Vite dev server...${NC}"
-    (cd app && npm install --silent > /dev/null 2>&1 && LOOP_API_URL="$VITE_API_URL" npx vite --host 0.0.0.0 --port 5173 --config vite.browser.config.ts > /dev/null 2>&1) &
+    VITE_ARGS="--host 0.0.0.0 --port 5173 --strictPort --config vite.browser.config.ts"
+    # Outside app/dist, which holds the Electron build.
+    VITE_DIST="${TMPDIR:-/tmp}/loop-bdd-dist"
+    if [ -n "$LOOP_SERVE_ONLY" ] || [ -n "$LOOP_BDD_VITE_DEV" ]; then
+        echo -e "${YELLOW}Starting Vite dev server...${NC}"
+        (cd app && npm install --silent > /dev/null 2>&1 && LOOP_API_URL="$VITE_API_URL" npx vite $VITE_ARGS > /dev/null 2>&1) &
+    else
+        echo -e "${YELLOW}Building the frontend...${NC}"
+        if ! (cd app && npm install --silent > /dev/null 2>&1 && npx vite build --config vite.browser.config.ts --outDir "$VITE_DIST" --emptyOutDir --logLevel warn); then
+            echo -e "${RED}ERROR: frontend build failed${NC}"
+            exit 1
+        fi
+        echo -e "${YELLOW}Starting Vite preview server...${NC}"
+        (cd app && LOOP_API_URL="$VITE_API_URL" npx vite preview $VITE_ARGS --outDir "$VITE_DIST" > /dev/null 2>&1) &
+    fi
     VITE_PID=$!
     export LOOP_APP_URL="http://localhost:5173"
     for i in $(seq 1 30); do
         if curl -sf http://localhost:5173 > /dev/null 2>&1; then
-            echo -e "${GREEN}Vite dev server is ready!${NC}"
+            echo -e "${GREEN}Vite is ready!${NC}"
             break
         fi
         echo "Waiting for Vite... attempt $i/30"
         sleep 2
     done
     if ! curl -sf http://localhost:5173 > /dev/null 2>&1; then
-        echo -e "${RED}ERROR: Vite dev server failed to start${NC}"
+        echo -e "${RED}ERROR: Vite failed to start${NC}"
         exit 1
     fi
 fi
@@ -233,7 +250,9 @@ export LOOP_API_TOKEN_FILE="$LOOP_HOME/.config/loop/api-token"
 # Agent pane's session as soon as it starts. The test-runner image leaves
 # USER unset.
 export USER="${USER:-agent}"
-HOME="$LOOP_HOME" XDG_CONFIG_HOME="$LOOP_HOME/.config" bin/loop serve 2>"$LOOP_STDERR" &
+# Re-read config and files every second, not every minute, so the config
+# history, backup and pprof scenarios don't wait out the daemon's tick.
+HOME="$LOOP_HOME" XDG_CONFIG_HOME="$LOOP_HOME/.config" LOOP_SCAN_INTERVAL="${LOOP_SCAN_INTERVAL:-1s}" bin/loop serve 2>"$LOOP_STDERR" &
 LOOP_PID=$!
 echo "loop started with PID: $LOOP_PID"
 
@@ -345,7 +364,13 @@ LOOP_DB_PATH="$DB_DIR/loop.db" \
 LOOP_API_TOKEN_FILE="$LOOP_API_TOKEN_FILE" \
 CHROME_CDP_URL="${CHROME_CDP_URL:-}" \
 GODOG_CONCURRENCY="${GODOG_CONCURRENCY:-1}" \
-go test -timeout "$TEST_TIMEOUT" -count=1 -v -tags=component ${TEST_FLAGS} ./test/component/... || TEST_RC=$?
+go test -timeout "$TEST_TIMEOUT" -count=1 -v -tags=component ${TEST_FLAGS} ./test/component/... 2>&1 | tee "$LOOP_DIR/bdd-test.log"
+TEST_RC=${PIPESTATUS[0]}
+
+# The slowest scenarios, so a regression in how long one takes shows up.
+echo -e "${YELLOW}Slowest scenarios:${NC}"
+sed -nE 's/^ +--- (PASS|FAIL): (TestBDD[A-Za-z]+Features\/.*) \(([0-9.]+)s\)$/\3s \1 \2/p' "$LOOP_DIR/bdd-test.log" |
+    sort -rn | head -15 || true
 
 # Score the single-take journey: the @journey run records one continuous
 # docs/videos/journey.mp4, so just lay the soundtrack under it (no stitching).
