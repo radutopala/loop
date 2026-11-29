@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { browserAction, getWsUrl, wsProtocols } from "../api/loopApi";
 import type { PageContextMenu } from "../components/panels/browserContextMenu";
-import { type PageDialog, type PageDialogs, withDialog, withoutDialog } from "../components/panels/browserDialog";
+import { NO_DIALOGS, type PageDialog, type PageDialogs, withDialog, withoutDialog } from "../components/panels/browserDialog";
 import type { DownloadedFile, DownloadList, PageDownload } from "../components/panels/browserDownloads";
-import { type ChosenFile, type PageFileChooser, type PageFileChoosers, withFileChooser, withoutFileChooser } from "../components/panels/browserFileChooser";
+import { type ChosenFile, NO_FILE_CHOOSERS, type PageFileChooser, type PageFileChoosers, withFileChooser, withoutFileChooser } from "../components/panels/browserFileChooser";
 import type { PageSelectMenu } from "../components/panels/browserSelectMenu";
 
 interface BrowserWSMessage {
@@ -87,8 +87,8 @@ export function useBrowserWs({ channelId, onFrame, onPageInfo, onError, onStarte
   const [started, setStarted] = useState(false);
   const [tabs, setTabs] = useState<TabInfo[]>([]);
   const [activeTargetId, setActiveTargetId] = useState("");
-  const [dialogs, setDialogs] = useState<PageDialogs>({});
-  const [fileChoosers, setFileChoosers] = useState<PageFileChoosers>({});
+  const [dialogs, setDialogs] = useState<PageDialogs>(NO_DIALOGS);
+  const [fileChoosers, setFileChoosers] = useState<PageFileChoosers>(NO_FILE_CHOOSERS);
 
   const activeTargetIdRef = useRef(activeTargetId);
   activeTargetIdRef.current = activeTargetId;
@@ -250,8 +250,8 @@ export function useBrowserWs({ channelId, onFrame, onPageInfo, onError, onStarte
         setConnected(false);
         setStarted(false);
         // The next start announces whatever is still open.
-        setDialogs({});
-        setFileChoosers({});
+        setDialogs(NO_DIALOGS);
+        setFileChoosers(NO_FILE_CHOOSERS);
         reconnectTimer = setTimeout(() => {
           reconnectDelay = Math.min(reconnectDelay * 2, 10000);
           connect();
@@ -434,12 +434,12 @@ export function useBrowserWs({ channelId, onFrame, onPageInfo, onError, onStarte
     goForward,
     sendInput,
     // The dialog blocking the tab on screen, if any.
-    dialog: dialogs[activeTargetId] as PageDialog | undefined,
+    dialog: dialogs.get(activeTargetId),
     // Every tab's open dialog, so the strip can flag tabs that wait on one.
     dialogs,
     answerDialog,
     // The file chooser the tab on screen opened, if any.
-    fileChooser: fileChoosers[activeTargetId] as PageFileChooser | undefined,
+    fileChooser: fileChoosers.get(activeTargetId),
     answerFileChooser,
     chooseSelectOption,
     listDownloads,

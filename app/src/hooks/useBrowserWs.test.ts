@@ -340,7 +340,7 @@ describe("useBrowserWs", () => {
 
     recv(ws, { type: "tab_closed", target_id: "b" });
     expect(result.current.tabs.map((t) => t.target_id)).toEqual(["a"]);
-    expect(result.current.dialogs).toEqual({});
+    expect(result.current.dialogs.size).toBe(0);
     expect(result.current.fileChooser).toBeUndefined();
   });
 
@@ -374,7 +374,7 @@ describe("useBrowserWs", () => {
 
     act(() => first.onclose?.());
     expect(result.current.connected).toBe(false);
-    expect(result.current.dialogs).toEqual({});
+    expect(result.current.dialogs.size).toBe(0);
     act(() => vi.advanceTimersByTime(999));
     expect(sockets).toHaveLength(1);
     act(() => vi.advanceTimersByTime(1));

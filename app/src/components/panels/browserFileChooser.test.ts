@@ -1,24 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { FILE_CHOOSER_MAX_BYTES, fileChooserProblem, type PageFileChooser, readChosenFiles, toBase64, withFileChooser, withoutFileChooser } from "./browserFileChooser";
+import { FILE_CHOOSER_MAX_BYTES, fileChooserProblem, NO_FILE_CHOOSERS, type PageFileChooser, readChosenFiles, toBase64, withFileChooser, withoutFileChooser } from "./browserFileChooser";
 
 const on = (target_id: string, multiple = false): PageFileChooser => ({ target_id, multiple });
 
 describe("withFileChooser / withoutFileChooser", () => {
   it("keeps one chooser per tab, the latest winning", () => {
-    let c = withFileChooser({}, on("t1"));
+    let c = withFileChooser(NO_FILE_CHOOSERS, on("t1"));
     c = withFileChooser(c, on("t2"));
     c = withFileChooser(c, on("t1", true));
-    expect(Object.keys(c)).toEqual(["t1", "t2"]);
-    expect(c.t1?.multiple).toBe(true);
+    expect([...c.keys()]).toEqual(["t1", "t2"]);
+    expect(c.get("t1")?.multiple).toBe(true);
+    expect(NO_FILE_CHOOSERS.size).toBe(0);
   });
 
   it("drops a tab's chooser and leaves the others", () => {
-    const c = withoutFileChooser(withFileChooser(withFileChooser({}, on("t1")), on("t2")), "t1");
-    expect(Object.keys(c)).toEqual(["t2"]);
+    const both = withFileChooser(withFileChooser(NO_FILE_CHOOSERS, on("t1")), on("t2"));
+    const c = withoutFileChooser(both, "t1");
+    expect([...c.keys()]).toEqual(["t2"]);
+    expect([...both.keys()]).toEqual(["t1", "t2"]);
+  });
+
+  it("keeps a target ID that names an object property as a plain key", () => {
+    const c = withFileChooser(withFileChooser(NO_FILE_CHOOSERS, on("__proto__")), on("constructor", true));
+    expect([...c.keys()]).toEqual(["__proto__", "constructor"]);
+    expect(c.get("constructor")?.multiple).toBe(true);
+    expect(withoutFileChooser(NO_FILE_CHOOSERS, "hasOwnProperty")).toBe(NO_FILE_CHOOSERS);
   });
 
   it("returns the same map when the tab had no chooser, so state does not change", () => {
-    const c = withFileChooser({}, on("t1"));
+    const c = withFileChooser(NO_FILE_CHOOSERS, on("t1"));
     expect(withoutFileChooser(c, "t9")).toBe(c);
   });
 });
