@@ -1055,7 +1055,7 @@ function TabStrip({
             }}
           >
             <TabIcon url={icon} broken={brokenIcons.has(icon ?? "")} isActive={isActive} colors={colors} onBroken={markIconBroken} />
-            {dialogs[tab.target_id] && <DialogBadge dialog={dialogs[tab.target_id]!} color={colors.warning} />}
+            {dialogs.has(tab.target_id) && <DialogBadge dialog={dialogs.get(tab.target_id)!} color={colors.warning} />}
             <span
               style={{
                 overflow: "hidden",

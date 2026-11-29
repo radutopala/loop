@@ -122,7 +122,7 @@ function resetWsState(over: Partial<WsMockState> = {}) {
     ],
     activeTargetId: "t1",
     dialog: null,
-    dialogs: {},
+    dialogs: new Map(),
     fileChooser: null,
     ...over,
   };
@@ -664,10 +664,10 @@ describe("BrowserPanel", () => {
 
   it("handles TabStrip interactions, hover states, broken favicon, DialogBadge, and light theme", () => {
     resetWsState({
-      dialogs: {
-        t1: { target_id: "t1", type: "confirm", message: "Sure?" },
-        t2: { target_id: "t2", type: "beforeunload", message: "" },
-      },
+      dialogs: new Map([
+        ["t1", { target_id: "t1", type: "confirm", message: "Sure?" }],
+        ["t2", { target_id: "t2", type: "beforeunload", message: "" }],
+      ]),
     });
     const { unmount } = renderPanel({}, "dark");
 

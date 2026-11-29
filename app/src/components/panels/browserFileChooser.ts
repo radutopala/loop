@@ -7,8 +7,13 @@ export interface PageFileChooser {
   multiple?: boolean;
 }
 
-/** The file chooser each tab has open, by target ID. */
-export type PageFileChoosers = Readonly<Record<string, PageFileChooser>>;
+/**
+ * The file chooser each tab has open, by target ID. A Map, not an object,
+ * for the reason PageDialogs is one: a target ID is only ever a key.
+ */
+export type PageFileChoosers = ReadonlyMap<string, PageFileChooser>;
+
+export const NO_FILE_CHOOSERS: PageFileChoosers = new Map();
 
 /** One picked file as the backend takes it: its bytes base64-encoded. */
 export interface ChosenFile {
@@ -21,13 +26,14 @@ export interface ChosenFile {
 export const FILE_CHOOSER_MAX_BYTES = 20 << 20;
 
 export function withFileChooser(choosers: PageFileChoosers, fc: PageFileChooser): PageFileChoosers {
-  return { ...choosers, [fc.target_id]: fc };
+  return new Map(choosers).set(fc.target_id, fc);
 }
 
 /** Drops targetId's chooser; returns choosers itself when it had none. */
 export function withoutFileChooser(choosers: PageFileChoosers, targetId: string): PageFileChoosers {
-  if (!(targetId in choosers)) return choosers;
-  const { [targetId]: _, ...rest } = choosers;
+  if (!choosers.has(targetId)) return choosers;
+  const rest = new Map(choosers);
+  rest.delete(targetId);
   return rest;
 }
 

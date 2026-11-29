@@ -11,17 +11,25 @@ export interface PageDialog {
   url?: string;
 }
 
-/** The dialog each tab is blocked on, by target ID. */
-export type PageDialogs = Readonly<Record<string, PageDialog>>;
+/**
+ * The dialog each tab is blocked on, by target ID. A Map, not an object: a
+ * target ID read off the wire is only ever a key, so one such as
+ * "__proto__" or "constructor" can't reach or shadow an object's own
+ * properties.
+ */
+export type PageDialogs = ReadonlyMap<string, PageDialog>;
+
+export const NO_DIALOGS: PageDialogs = new Map();
 
 export function withDialog(dialogs: PageDialogs, d: PageDialog): PageDialogs {
-  return { ...dialogs, [d.target_id]: d };
+  return new Map(dialogs).set(d.target_id, d);
 }
 
 /** Drops targetId's dialog; returns dialogs itself when it had none. */
 export function withoutDialog(dialogs: PageDialogs, targetId: string): PageDialogs {
-  if (!(targetId in dialogs)) return dialogs;
-  const { [targetId]: _, ...rest } = dialogs;
+  if (!dialogs.has(targetId)) return dialogs;
+  const rest = new Map(dialogs);
+  rest.delete(targetId);
   return rest;
 }
 
