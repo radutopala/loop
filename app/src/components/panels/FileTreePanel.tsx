@@ -119,9 +119,14 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
     setFollowStored({ key: followKey, value });
   };
 
-  useEffect(() => {
+  // A new result set starts at its first result. It resets while rendering,
+  // not in an effect: an effect lands after the results show, and would undo
+  // a key pressed in between.
+  const [shown, setShown] = useState({ results, content });
+  if (shown.results !== results || shown.content !== content) {
+    setShown({ results, content });
     setActiveResult(0);
-  }, [results, content]);
+  }
 
   // Select the name without its extension, as IDEs do, so typing replaces it.
   const renamingKey = renaming?.pathKey;
