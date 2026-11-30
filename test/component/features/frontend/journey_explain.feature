@@ -186,11 +186,12 @@ Feature: Explain a turn
     And I wait for "[data-testid='explain-turn'][data-state='open']" to be visible
     And I click on "[data-testid='explain-turn']"
     Then I wait for "[data-testid='explanation-content']" to be visible
+    And I wait for "[data-testid='explanation'][data-highlighted='true']" to be visible
     When I drag across the text of "[data-testid='explanation-content'] p"
     Then the selected text should contain "lint target"
     # The card's outline clears after 4s, rendering the pane again: the
     # write-up mustn't be rebuilt under the selection.
-    When I wait "5s"
+    When I wait up to "10s" for "[data-testid='explanation'][data-highlighted='true']" to disappear
     Then the selected text should contain "lint target"
     When I record clipboard writes
     And I click on "[data-testid='explanation-copy']"

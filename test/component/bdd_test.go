@@ -12,6 +12,14 @@ import (
 	"github.com/cucumber/godog"
 )
 
+// TestMain closes the browser the frontend scenarios share once every test
+// has run.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	stopChrome()
+	os.Exit(code)
+}
+
 func TestBDDBackendFeatures(t *testing.T) {
 	runBDD(t, "features/backend")
 }

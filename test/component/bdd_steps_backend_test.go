@@ -1926,7 +1926,8 @@ func (tc *TestContext) rememberNewestConfigRevision(name string) error {
 
 // rememberNewestLoopFileRevision names the newest revision of a file of
 // the global .loop dir. An edit outside Loop is recorded by the daemon's
-// scan, which runs every minute.
+// scan, which runs every minute: each second in these tests, but the
+// wait still covers a daemon started without LOOP_SCAN_INTERVAL.
 func (tc *TestContext) rememberNewestLoopFileRevision(file, name string) error {
 	return tc.rememberNewestRevision(file, name, 75*time.Second)
 }

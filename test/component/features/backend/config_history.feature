@@ -60,7 +60,8 @@ Feature: Config history
       """
     Then the response status should be 404
 
-  # The daemon's scan records edits made outside Loop each minute.
+  # The daemon's scan records edits made outside Loop each minute (each
+  # second in these tests: LOOP_SCAN_INTERVAL).
   @slow
   Scenario: Files the config points at are recorded and a deleted one is restored
     When I write "bdd prompt v1" to the global loop file "templates/bdd-history.md" outside Loop

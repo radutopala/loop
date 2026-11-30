@@ -36,7 +36,8 @@ Feature: Config History Journey
     And the global config history should start with sources "restore:{rev:before}"
     And a GET to "/api/config" should soon not contain "bdd journey"
 
-  # The daemon's scan records edits made outside Loop each minute.
+  # The daemon's scan records edits made outside Loop each minute (each
+  # second in these tests: LOOP_SCAN_INTERVAL).
   Scenario: Pick a template file and restore it after it was deleted
     Given I write "bdd journey prompt" to the global loop file "templates/bdd-journey.md" outside Loop
     And I remember the newest revision of the global loop file "templates/bdd-journey.md" as "prompt"
