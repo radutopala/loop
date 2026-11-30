@@ -62,6 +62,8 @@ async function ready(props: Props = {}) {
   const onSideView = vi.fn<(leafId: string, view: SideChatView | null) => void>();
   const r = render(pane({ onSideView, ...props }));
   await screen.findByTestId("side-chat");
+  // The pane can render before the effect that reports its view has run.
+  await waitFor(() => expect(onSideView).toHaveBeenCalled());
   const last = () => onSideView.mock.calls.at(-1)![1];
   return { ...r, onSideView, last };
 }
