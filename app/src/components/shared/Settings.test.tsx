@@ -944,8 +944,10 @@ describe("Settings", () => {
     it("restores a project revision and re-fetches the project config", async () => {
       const { user } = renderSettings({ ...project, initialSection: "__project_history__" });
       expect(await screen.findByText("Project Config History")).toBeTruthy();
-      expect(historyMock).toHaveBeenCalledWith("ch-1", undefined);
+      // The heading renders before the history fetch effect runs; the items
+      // only appear once it has.
       const items = await screen.findAllByTestId("config-history-item");
+      expect(historyMock).toHaveBeenCalledWith("ch-1", undefined);
       await user.click(items[1]!);
       projectMock.mockRejectedValue(new Error("down"));
       await user.click(await screen.findByTestId("config-history-restore"));
