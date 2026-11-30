@@ -41,7 +41,7 @@ npm test              # vitest unit tests (or: make app-test from the repo root)
 make test-component-bdd    # Backend + frontend BDD suites (Docker on host, native in CI)
 ```
 
-Frontend scenarios live in `test/component/features/frontend/*.feature` and drive a real headless Chrome against the built app. Filter with `GODOG_TAGS`, e.g. `GODOG_TAGS=@gate-approval`.
+Frontend scenarios live in `test/component/features/frontend/*.feature` and drive a real headless Chrome against the built app. Filter with `GODOG_TAGS`, e.g. `GODOG_TAGS=@gate-approval`. `TEST_RUN=TestBDDFrontendFeatures BDD_SHARD=2/3` runs the second third of the frontend feature files, as one CI job does.
 
 ## Pull requests
 
