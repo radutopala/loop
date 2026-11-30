@@ -230,6 +230,9 @@ Feature: Worktrees Journey
 
     When I click on "[data-testid='sidebar-worktree-prs-42']"
     Then I wait up to "15s" for text "pr-42 (fix-login)" to appear
+    # The sidebar lists the thread on its channel.created event, before the
+    # create call returns and selects it; wait for the selection.
+    And the element "[data-testid='header-info']" should contain text ".worktrees/pr-42"
 
     When I click on "bdd-pr-wt" in the sidebar
     And I click on the button with title "Branch"
