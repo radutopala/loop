@@ -332,6 +332,7 @@ func (s *ServerSuite) SetupTest() {
 	s.mux.HandleFunc("POST /api/memory/index", s.srv.handleMemoryIndex)
 	s.mux.HandleFunc("GET /api/memory/files", s.srv.handleListMemoryFiles)
 	s.mux.HandleFunc("GET /api/memory/files/search", s.srv.handleSearchMemoryFiles)
+	s.mux.HandleFunc("GET /api/memory/files/grep", s.srv.handleGrepMemoryFiles)
 	s.mux.HandleFunc("GET /api/memory/file", s.srv.handleReadMemoryFile)
 	s.mux.HandleFunc("PUT /api/memory/file", s.srv.handleWriteMemoryFile)
 	s.mux.HandleFunc("GET /api/channels/{id}/roots", s.srv.handleListRoots)

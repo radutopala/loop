@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -484,4 +486,132 @@ func (s *ServerSuite) TestSearchMemoryFiles_FiltersNonExisting() {
 	require.Equal(s.T(), http.StatusOK, rec.Code)
 	require.Contains(s.T(), rec.Body.String(), "exists.md")
 	require.NotContains(s.T(), rec.Body.String(), "gone.md")
+}
+
+// --- Grep memory files tests ---
+
+func (s *ServerSuite) grepMemory(query string) (int, grepResponse) {
+	rec := s.testRequest("GET", "/api/memory/files/grep?channel_id=ch1&"+query, "")
+	var resp grepResponse
+	if rec.Code == http.StatusOK {
+		require.NoError(s.T(), json.Unmarshal(rec.Body.Bytes(), &resp))
+	}
+	return rec.Code, resp
+}
+
+func (s *ServerSuite) TestGrepMemoryFiles() {
+	tmpDir := s.T().TempDir()
+	aPath := filepath.Join(tmpDir, "a.md")
+	bPath := filepath.Join(tmpDir, "sub", "b.md")
+	gonePath := filepath.Join(tmpDir, "gone.md")
+	require.NoError(s.T(), os.MkdirAll(filepath.Dir(bPath), 0o755))
+	require.NoError(s.T(), os.WriteFile(aPath, []byte("# Notes\nUse the héllo API\nHELLO again\n"), 0o644))
+	require.NoError(s.T(), os.WriteFile(bPath, []byte("nothing\nhello there\n"), 0o644))
+
+	tests := []struct {
+		name  string
+		query string
+		want  []grepFile
+	}{
+		{
+			name:  "ignores case by default, files in path order",
+			query: "q=hello",
+			want: []grepFile{
+				{RelPath: aPath, Matches: []grepMatch{{Line: 3, Column: 1, Length: 5, Text: "HELLO again"}}},
+				{RelPath: bPath, Matches: []grepMatch{{Line: 2, Column: 1, Length: 5, Text: "hello there"}}},
+			},
+		},
+		{
+			name:  "matches case",
+			query: "q=HELLO&case=1",
+			want:  []grepFile{{RelPath: aPath, Matches: []grepMatch{{Line: 3, Column: 1, Length: 5, Text: "HELLO again"}}}},
+		},
+		{
+			name:  "regex",
+			query: "q=h.llo%20API&regex=1",
+			want:  []grepFile{{RelPath: aPath, Matches: []grepMatch{{Line: 2, Column: 9, Length: 9, Text: "Use the héllo API"}}}},
+		},
+		{
+			name:  "a literal query doesn't match as a regex",
+			query: "q=h.llo",
+			want:  []grepFile{},
+		},
+		{
+			name:  "too short a query searches nothing",
+			query: "q=h",
+			want:  []grepFile{},
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{ChannelID: "ch1", DirPath: tmpDir}, nil)
+			s.store.On("ListDistinctMemoryFilePaths", mock.Anything, tmpDir).Return([]db.MemoryFileInfo{
+				{FilePath: bPath, DirPath: tmpDir},
+				{FilePath: gonePath, DirPath: tmpDir},
+				{FilePath: aPath, DirPath: tmpDir},
+			}, nil)
+
+			code, resp := s.grepMemory(tt.query)
+			require.Equal(s.T(), http.StatusOK, code)
+			require.Equal(s.T(), "builtin", resp.Engine)
+			require.False(s.T(), resp.Truncated)
+			require.Equal(s.T(), tt.want, resp.Files)
+		})
+	}
+}
+
+func (s *ServerSuite) TestGrepMemoryFiles_Truncated() {
+	tmpDir := s.T().TempDir()
+	var files []db.MemoryFileInfo
+	for i := range grepMaxFiles + 1 {
+		p := filepath.Join(tmpDir, fmt.Sprintf("n%03d.md", i))
+		require.NoError(s.T(), os.WriteFile(p, []byte("needle\n"), 0o644))
+		files = append(files, db.MemoryFileInfo{FilePath: p, DirPath: tmpDir})
+	}
+	s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{ChannelID: "ch1", DirPath: tmpDir}, nil)
+	s.store.On("ListDistinctMemoryFilePaths", mock.Anything, tmpDir).Return(files, nil)
+
+	code, resp := s.grepMemory("q=needle")
+	require.Equal(s.T(), http.StatusOK, code)
+	require.True(s.T(), resp.Truncated)
+	require.Len(s.T(), resp.Files, grepMaxFiles)
+}
+
+func (s *ServerSuite) TestGrepMemoryFiles_Errors() {
+	tests := []struct {
+		name     string
+		query    string
+		setup    func()
+		wantCode int
+		wantBody string
+	}{
+		{name: "invalid regex", query: "channel_id=ch1&q=(ab&regex=1", wantCode: http.StatusBadRequest, wantBody: "invalid regex"},
+		{name: "no channel", query: "q=ab", wantCode: http.StatusBadRequest},
+		{
+			name:  "listing fails",
+			query: "channel_id=ch1&q=ab",
+			setup: func() {
+				s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{ChannelID: "ch1", DirPath: "/projects/foo"}, nil)
+				s.store.On("ListDistinctMemoryFilePaths", mock.Anything, "/projects/foo").Return(nil, errors.New("db error"))
+			},
+			wantCode: http.StatusInternalServerError,
+			wantBody: "db error",
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			if tt.setup != nil {
+				tt.setup()
+			}
+			rec := s.testRequest("GET", "/api/memory/files/grep?"+tt.query, "")
+			require.Equal(s.T(), tt.wantCode, rec.Code)
+			require.Contains(s.T(), rec.Body.String(), tt.wantBody)
+		})
+	}
+
+	rec := httptest.NewRecorder()
+	nilServer().handleGrepMemoryFiles(rec, httptest.NewRequest("GET", "/api/memory/files/grep?channel_id=ch1&q=ab", nil))
+	require.Equal(s.T(), http.StatusNotImplemented, rec.Code)
 }

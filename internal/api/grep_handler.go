@@ -289,16 +289,21 @@ func (s *Server) grepWalk(rootIdx int, root string, re *regexp.Regexp, ec config
 		if err != nil || bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 {
 			return nil
 		}
-		rel = filepath.ToSlash(rel)
-		for i, line := range strings.Split(string(data), "\n") {
-			loc := re.FindStringIndex(line)
-			if loc == nil {
-				continue
-			}
-			if err := c.add(rootIdx, rel, grepMatchAt(i+1, line, loc[0], loc[1])); err != nil {
-				return err
-			}
-		}
-		return nil
+		return grepLines(c, rootIdx, filepath.ToSlash(rel), string(data), re)
 	})
+}
+
+// grepLines adds the lines of root's file rel, whose text is data, that
+// re matches; errGrepFull once the results are full.
+func grepLines(c *grepCollector, rootIdx int, rel, data string, re *regexp.Regexp) error {
+	for i, line := range strings.Split(data, "\n") {
+		loc := re.FindStringIndex(line)
+		if loc == nil {
+			continue
+		}
+		if err := c.add(rootIdx, rel, grepMatchAt(i+1, line, loc[0], loc[1])); err != nil {
+			return err
+		}
+	}
+	return nil
 }

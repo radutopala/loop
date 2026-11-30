@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { API, type FetchMock, fail, json, sent, stubFetch } from "../test/hooks-c-api-fetch";
-import { fetchMemoryFileContent, fetchMemoryFiles, saveMemoryFileContent, searchMemoryFiles } from "./memory";
+import { fetchMemoryFileContent, fetchMemoryFiles, grepMemoryFiles, saveMemoryFileContent, searchMemoryFiles } from "./memory";
 
 let fetchMock: FetchMock;
 
@@ -30,6 +30,17 @@ describe("memory", () => {
     fetchMock.mockResolvedValue(json({ files: [] }));
     await expect(searchMemoryFiles("c1", "x y")).resolves.toEqual([]);
     expect(sent(fetchMock).url).toBe(`${API}/api/memory/files/search?channel_id=c1&q=x+y`);
+  });
+
+  it("searches the files' contents", async () => {
+    const files = [{ root_index: 0, rel_path: "/m/a.md", matches: [{ line: 2, column: 1, length: 2, text: "ab" }] }];
+    fetchMock.mockResolvedValue(json({ files, truncated: true, engine: "builtin" }));
+    await expect(grepMemoryFiles("c1", "a b", { regex: true, caseSensitive: true })).resolves.toEqual({ files, truncated: true, engine: "builtin" });
+    expect(sent(fetchMock).url).toBe(`${API}/api/memory/files/grep?channel_id=c1&q=a+b&regex=1&case=1`);
+
+    fetchMock.mockResolvedValue(json({}));
+    await expect(grepMemoryFiles("c1", "ab")).resolves.toEqual({ files: [], truncated: false, engine: "" });
+    expect(sent(fetchMock, 1).url).toBe(`${API}/api/memory/files/grep?channel_id=c1&q=ab`);
   });
 
   it("saves a file", async () => {

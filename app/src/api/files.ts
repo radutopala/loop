@@ -288,10 +288,14 @@ export interface GrepOptions {
 
 /** Searches the contents of the channel's roots for q. */
 export async function grepFiles(channelId: string, q: string, opts: GrepOptions = {}): Promise<GrepResult> {
-  const params = new URLSearchParams({ q });
+  return fetchGrep(`/api/channels/${channelId}/files/grep`, new URLSearchParams({ q }), opts);
+}
+
+/** Runs the content search at path, with params and opts as its query. */
+export async function fetchGrep(path: string, params: URLSearchParams, opts: GrepOptions): Promise<GrepResult> {
   if (opts.regex) params.set("regex", "1");
   if (opts.caseSensitive) params.set("case", "1");
-  const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/files/grep?${params}`);
+  const res = await apiFetch(`${getApiUrl()}${path}?${params}`);
   if (!res.ok) throw new Error((await res.text().catch(() => "")).trim() || `Search failed: ${res.statusText}`);
   const data: GrepResult = await res.json();
   return { files: data.files ?? [], truncated: !!data.truncated, engine: data.engine ?? "" };

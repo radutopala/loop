@@ -1,6 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryFileList, type MemoryFileListProps, type TreeNode } from "./MemoryFileList";
+
+const { grepMemoryFiles } = vi.hoisted(() => ({ grepMemoryFiles: vi.fn() }));
+vi.mock("../../api/loopApi", () => ({ grepMemoryFiles, grepFiles: vi.fn() }));
 
 const tree: TreeNode[] = [
   {
@@ -17,6 +20,8 @@ const tree: TreeNode[] = [
 
 function renderList(overrides: Partial<MemoryFileListProps> = {}) {
   const props: MemoryFileListProps = {
+    channelId: "ch",
+    files: [],
     tree,
     treeWidth: 200,
     treeMinWidth: 100,
@@ -29,6 +34,7 @@ function renderList(overrides: Partial<MemoryFileListProps> = {}) {
     onDirToggle: vi.fn(),
     onFileClick: vi.fn(),
     onFileDoubleClick: vi.fn(),
+    onOpenAtLine: vi.fn(),
     ...overrides,
   };
   const utils = render(<MemoryFileList {...props} />);
@@ -130,5 +136,111 @@ describe("MemoryFileList", () => {
     fireEvent.mouseEnter(handle);
     fireEvent.mouseLeave(handle);
     expect(handle.style.backgroundColor).toBe(lit);
+  });
+});
+
+describe("MemoryFileList search", () => {
+  const files = [
+    { file_path: "/mem/project/notes.md", dir_path: "/mem" },
+    { file_path: "/mem/project/sub/deep.md", dir_path: "/mem" },
+    { file_path: "/home/CLAUDE.md", dir_path: "/home" },
+  ];
+  const search = () => screen.getByTestId("memory-search") as HTMLInputElement;
+  const results = () => screen.queryAllByTestId("memory-search-result");
+
+  beforeEach(() => {
+    grepMemoryFiles.mockReset();
+  });
+
+  it("lists the files whose path matches in place of the tree", () => {
+    renderList({ files, selectedPath: "/mem/project/sub/deep.md" });
+    fireEvent.change(search(), { target: { value: "project" } });
+    expect(results().map((r) => r.dataset.path)).toEqual(["/mem/project/notes.md", "/mem/project/sub/deep.md"]);
+    expect(results().map((r) => r.textContent)).toEqual(["notes.mdmem/project", "deep.mdproject/sub"]);
+    expect(screen.queryByTitle("project")).toBeNull();
+    expect(results()[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(results()[1]!.style.background).not.toBe("none");
+
+    fireEvent.change(search(), { target: { value: "nope" } });
+    expect(screen.getByText("Nothing matches")).toBeTruthy();
+
+    fireEvent.change(search(), { target: { value: "" } });
+    expect(screen.getByTitle("project")).toBeTruthy();
+  });
+
+  it("opens a result on click, keeps it on double-click", () => {
+    const { props } = renderList({ files });
+    fireEvent.change(search(), { target: { value: "claude" } });
+    fireEvent.mouseEnter(results()[0]!);
+    fireEvent.click(results()[0]!);
+    fireEvent.doubleClick(results()[0]!);
+    expect(props.onFileClick).toHaveBeenCalledWith("/home/CLAUDE.md");
+    expect(props.onFileDoubleClick).toHaveBeenCalledWith("/home/CLAUDE.md");
+  });
+
+  it("moves through the results with the keyboard and clears on Escape", () => {
+    const { props } = renderList({ files });
+    fireEvent.change(search(), { target: { value: "md" } });
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    expect(results()[1]!.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(props.onFileClick).toHaveBeenCalledWith("/mem/project/notes.md");
+    fireEvent.keyDown(search(), { key: "Enter", metaKey: true });
+    expect(props.onFileDoubleClick).toHaveBeenCalledWith("/mem/project/notes.md");
+    fireEvent.keyDown(search(), { key: "a" });
+    fireEvent.keyDown(search(), { key: "Escape" });
+    expect(search().value).toBe("");
+    fireEvent.keyDown(search(), { key: "Escape" });
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(props.onFileClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("searches the files' contents and opens a match at its line", async () => {
+    grepMemoryFiles.mockResolvedValue({
+      files: [
+        {
+          root_index: 0,
+          rel_path: "/mem/project/notes.md",
+          matches: [
+            { line: 3, column: 5, length: 6, text: "use needle here" },
+            { line: 9, column: 1, length: 6, text: "needle" },
+          ],
+        },
+      ],
+      truncated: false,
+      engine: "builtin",
+    });
+    const { props } = renderList({ files, selectedPath: "/mem/project/notes.md" });
+    fireEvent.click(screen.getByTestId("memory-search-contents"));
+    expect(search().placeholder).toBe("Search in memory files");
+    fireEvent.click(screen.getByTestId("memory-search-regex"));
+    fireEvent.click(screen.getByTestId("memory-search-case"));
+    fireEvent.change(search(), { target: { value: "needle" } });
+
+    await waitFor(() => expect(screen.getAllByTestId("content-search-match")).toHaveLength(2));
+    expect(grepMemoryFiles).toHaveBeenCalledWith("ch", "needle", { regex: true, caseSensitive: true });
+    expect(screen.getByTestId("content-search-file").textContent).toContain("notes.mdmem/project2");
+    expect(screen.getByTestId("content-search-summary").textContent).toBe("2 matches in 1 file");
+
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(props.onOpenAtLine).toHaveBeenCalledWith("/mem/project/notes.md", 9);
+    fireEvent.click(screen.getAllByTestId("content-search-match")[0]!);
+    expect(props.onOpenAtLine).toHaveBeenCalledWith("/mem/project/notes.md", 3);
+    fireEvent.doubleClick(screen.getAllByTestId("content-search-match")[0]!);
+    expect(props.onFileDoubleClick).toHaveBeenCalledWith("/mem/project/notes.md");
+
+    fireEvent.click(screen.getByTestId("memory-search-contents"));
+    expect(screen.queryByTestId("content-search-match")).toBeNull();
+    expect(screen.getByText("Nothing matches")).toBeTruthy();
+  });
+
+  it("opens nothing on Enter without a match", () => {
+    const { props } = renderList({ files });
+    fireEvent.click(screen.getByTestId("memory-search-contents"));
+    fireEvent.change(search(), { target: { value: "n" } });
+    expect(screen.getByText("Type at least 2 characters")).toBeTruthy();
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(props.onOpenAtLine).not.toHaveBeenCalled();
   });
 });

@@ -23,6 +23,8 @@ function makeProps(overrides: Partial<MemoryFileViewerProps> = {}): MemoryFileVi
     dirtyTabs: new Set(),
     previewTab: null,
     viewRef: createRef<EditorView | null>() as MutableRefObject<EditorView | null>,
+    revealLine: null,
+    onLineRevealed: vi.fn(),
     onSwitchToTab: vi.fn(),
     onCloseTab: vi.fn(),
     onSetPreviewTab: vi.fn(),
@@ -47,6 +49,25 @@ describe("MemoryFileViewer", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("shows the line asked for once its file is in the editor", () => {
+    const viewRef = createRef<EditorView | null>() as MutableRefObject<EditorView | null>;
+    const onLineRevealed = vi.fn();
+    const doc = "one\ntwo\nthree";
+    const props = makeProps({ viewRef, fileContent: null, revealLine: { path: "/mem/a.md", line: 2 }, onLineRevealed });
+    const { rerender } = render(<MemoryFileViewer {...props} />);
+    expect(onLineRevealed).not.toHaveBeenCalled();
+
+    rerender(<MemoryFileViewer {...props} selectedPath="/mem/b.md" fileContent={doc} />);
+    expect(onLineRevealed).not.toHaveBeenCalled();
+
+    rerender(<MemoryFileViewer {...props} fileContent={doc} />);
+    expect(onLineRevealed).toHaveBeenCalledTimes(1);
+    expect(viewRef.current?.state.selection.main.head).toBe(4);
+
+    rerender(<MemoryFileViewer {...props} fileContent={doc} revealLine={{ path: "/mem/a.md", line: 99 }} />);
+    expect(viewRef.current?.state.selection.main.head).toBe(8);
   });
 
   it("asks for a file when nothing is selected", () => {
