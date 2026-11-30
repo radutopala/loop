@@ -587,6 +587,7 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/memory/index", s.handleMemoryIndex)
 	mux.HandleFunc("GET /api/memory/files", s.handleListMemoryFiles)
 	mux.HandleFunc("GET /api/memory/files/search", s.handleSearchMemoryFiles)
+	mux.HandleFunc("GET /api/memory/files/grep", s.handleGrepMemoryFiles)
 	mux.HandleFunc("GET /api/memory/file", s.handleReadMemoryFile)
 	mux.HandleFunc("PUT /api/memory/file", s.handleWriteMemoryFile)
 	mux.HandleFunc("GET /api/readme", s.handleGetReadme)

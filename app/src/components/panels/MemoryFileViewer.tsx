@@ -3,7 +3,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { markdown } from "@codemirror/lang-markdown";
 import { bracketMatching, foldGutter, foldKeymap } from "@codemirror/language";
 import { search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "../../ThemeContext";
@@ -22,6 +22,9 @@ export interface MemoryFileViewerProps {
   previewTab: string | null;
   /** Shared EditorView ref — parent reads content from this for save/tab-switch. */
   viewRef: React.MutableRefObject<EditorView | null>;
+  /** A line to scroll to and put the cursor on, once its file shows. */
+  revealLine: { path: string; line: number } | null;
+  onLineRevealed: () => void;
   onSwitchToTab: (path: string) => void;
   onCloseTab: (path: string, e?: React.MouseEvent) => void;
   onSetPreviewTab: (path: string | null) => void;
@@ -37,6 +40,8 @@ export function MemoryFileViewer({
   dirtyTabs,
   previewTab,
   viewRef,
+  revealLine,
+  onLineRevealed,
   onSwitchToTab,
   onCloseTab,
   onSetPreviewTab,
@@ -134,6 +139,16 @@ export function MemoryFileViewer({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileContent, selectedPath]);
+
+  // Show the line asked for once its file is in the editor. This runs after
+  // the effect above has mounted the file's editor.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!revealLine || !view || revealLine.path !== selectedPath) return;
+    const info = view.state.doc.line(Math.max(1, Math.min(revealLine.line, view.state.doc.lines)));
+    view.dispatch({ selection: EditorSelection.cursor(info.from), effects: EditorView.scrollIntoView(info.from, { y: "center" }) });
+    onLineRevealed();
+  }, [revealLine, fileContent, selectedPath, viewRef, onLineRevealed]);
 
   // Reconfigure theme when palette changes.
   useEffect(() => {

@@ -5,11 +5,15 @@ const DEBOUNCE_MS = 250;
 /** The shortest query searched, as the daemon has it. */
 export const MIN_CONTENT_QUERY = 2;
 
+/** A content search's request: the editor's, or the memory panel's. */
+export type Grep = (channelId: string, q: string, opts: GrepOptions) => Promise<GrepResult>;
+
 export type ContentSearch = { state: "idle" } | { state: "searching" } | { state: "done"; result: GrepResult } | { state: "error"; message: string };
 
-/** Searches the contents of the channel's roots for query, a moment after
- * the last keystroke; idle while the query is too short or search is off. */
-export function useContentSearch(channelId: string, query: string, opts: GrepOptions, enabled: boolean): ContentSearch {
+/** Searches the contents of the channel's roots (or what grep searches)
+ * for query, a moment after the last keystroke; idle while the query is
+ * too short or search is off. */
+export function useContentSearch(channelId: string, query: string, opts: GrepOptions, enabled: boolean, grep: Grep = grepFiles): ContentSearch {
   const [search, setSearch] = useState<ContentSearch>({ state: "idle" });
   const q = query.trim();
   const { regex, caseSensitive } = opts;
@@ -21,7 +25,7 @@ export function useContentSearch(channelId: string, query: string, opts: GrepOpt
     let live = true;
     setSearch((cur) => (cur.state === "done" ? cur : { state: "searching" }));
     const timer = window.setTimeout(() => {
-      grepFiles(channelId, q, { regex, caseSensitive })
+      grep(channelId, q, { regex, caseSensitive })
         .then((result) => {
           if (live) setSearch({ state: "done", result });
         })
@@ -33,7 +37,7 @@ export function useContentSearch(channelId: string, query: string, opts: GrepOpt
       live = false;
       window.clearTimeout(timer);
     };
-  }, [channelId, q, regex, caseSensitive, enabled]);
+  }, [channelId, q, regex, caseSensitive, enabled, grep]);
   return search;
 }
 

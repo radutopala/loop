@@ -79,6 +79,8 @@ export function MemoryPanel({ channelId, dirPath, branch, embedded, openMemoryFi
   const [previewTab, setPreviewTab] = useState<string | null>(null);
   const [autoSaveOnBlur, setAutoSaveOnBlur] = useState(false);
   const [previewTabsEnabled, setPreviewTabsEnabled] = useState(true);
+  // A line to show once its file is in the viewer: a content search match.
+  const [revealLine, setRevealLine] = useState<{ path: string; line: number } | null>(null);
 
   const viewRef = useRef<EditorView | null>(null);
   const selectedPathRef = useRef(selectedPath);
@@ -276,6 +278,15 @@ export function MemoryPanel({ channelId, dirPath, branch, embedded, openMemoryFi
     [previewTabsEnabled, openTabs, previewTab, switchToTab, openFileInTab],
   );
 
+  // A content search match: its file opens as a click would, at the line.
+  const handleOpenAtLine = useCallback(
+    (path: string, line: number) => {
+      handleFileClick(path);
+      setRevealLine({ path, line });
+    },
+    [handleFileClick],
+  );
+
   // Double-click: promote preview to permanent.
   const handleFileDoubleClick = useCallback(
     (path: string) => {
@@ -453,6 +464,8 @@ export function MemoryPanel({ channelId, dirPath, branch, embedded, openMemoryFi
       {!loading && files.length > 0 && (
         <div style={{ display: "flex", height: "100%", userSelect: treeResizing ? "none" : undefined }}>
           <MemoryFileList
+            channelId={channelId}
+            files={files}
             tree={tree}
             treeWidth={treeWidth}
             treeMinWidth={TREE_MIN_WIDTH}
@@ -465,6 +478,7 @@ export function MemoryPanel({ channelId, dirPath, branch, embedded, openMemoryFi
             onDirToggle={handleDirToggle}
             onFileClick={handleFileClick}
             onFileDoubleClick={handleFileDoubleClick}
+            onOpenAtLine={handleOpenAtLine}
           />
           <MemoryFileViewer
             selectedPath={selectedPath}
@@ -474,6 +488,8 @@ export function MemoryPanel({ channelId, dirPath, branch, embedded, openMemoryFi
             dirtyTabs={dirtyTabs}
             previewTab={previewTab}
             viewRef={viewRef}
+            revealLine={revealLine}
+            onLineRevealed={() => setRevealLine(null)}
             onSwitchToTab={switchToTab}
             onCloseTab={handleCloseTab}
             onSetPreviewTab={setPreviewTab}

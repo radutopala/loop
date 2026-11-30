@@ -1,5 +1,11 @@
+import { useEffect, useState } from "react";
+import { grepMemoryFiles, type MemoryFileInfo } from "../../api/loopApi";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
+import { contentHits, useContentSearch } from "./contentSearch";
+import { nextSearchIndex } from "./fileSearch";
+import { matchMemoryFiles, memoryFileLabel } from "./memorySearch";
+import { ContentResults, SearchBar } from "./SearchControls";
 
 // ── Tree data structure ──
 
@@ -154,6 +160,9 @@ function MemoryTreeNode({
 // ── File list sidebar ──
 
 export interface MemoryFileListProps {
+  channelId: string;
+  /** The files the tree shows, for the name search. */
+  files: MemoryFileInfo[];
   tree: TreeNode[];
   treeWidth: number;
   treeMinWidth: number;
@@ -166,9 +175,16 @@ export interface MemoryFileListProps {
   onDirToggle: (key: string) => void;
   onFileClick: (path: string) => void;
   onFileDoubleClick: (path: string) => void;
+  /** Opens a content search match: its file, at its 1-based line. */
+  onOpenAtLine: (path: string, line: number) => void;
 }
 
+/** A content search result file's label: its key is its path. */
+const hitLabel = (file: { rel_path: string }) => ({ key: file.rel_path, ...memoryFileLabel(file.rel_path) });
+
 export function MemoryFileList({
+  channelId,
+  files,
   tree,
   treeWidth,
   treeMinWidth,
@@ -181,8 +197,37 @@ export function MemoryFileList({
   onDirToggle,
   onFileClick,
   onFileDoubleClick,
+  onOpenAtLine,
 }: MemoryFileListProps) {
   const { colors } = useTheme();
+  const [query, setQuery] = useState("");
+  const [activeResult, setActiveResult] = useState(0);
+  // Content mode searches inside the files; the name search is off then.
+  const [contentMode, setContentMode] = useState(false);
+  const [regex, setRegex] = useState(false);
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const results = contentMode ? null : matchMemoryFiles(files, query);
+  const content = useContentSearch(channelId, query, { regex, caseSensitive }, contentMode, grepMemoryFiles);
+  const contentActive = contentMode && query.trim() !== "";
+  const hits = content.state === "done" ? contentHits(content.result.files) : [];
+  const searchCount = contentMode ? hits.length : (results?.length ?? 0);
+
+  // A new query or result set starts at its first result.
+  const resultKey = results?.map((f) => f.file_path).join("\n");
+  useEffect(() => {
+    setActiveResult(0);
+  }, [resultKey, content]);
+
+  const openResult = (index: number, promote: boolean) => {
+    const f = results?.[index];
+    if (!f) return;
+    if (promote) onFileDoubleClick(f.file_path);
+    else onFileClick(f.file_path);
+  };
+  const openHit = (index: number) => {
+    const hit = hits[index];
+    if (hit) onOpenAtLine(hit.file.rel_path, hit.line);
+  };
 
   return (
     <>
@@ -217,19 +262,90 @@ export function MemoryFileList({
             </svg>
           </button>
         </div>
+        <SearchBar
+          testId="memory-search"
+          query={query}
+          onQuery={setQuery}
+          placeholders={{ names: "Search memory files", contents: "Search in memory files" }}
+          contentsTips={{
+            on: "Matching lines in every memory file, grouped by file; a click opens the file at the line",
+            off: "The search matches file paths; turn on to search inside the files",
+          }}
+          contentMode={contentMode}
+          onContentMode={() => setContentMode((v) => !v)}
+          regex={regex}
+          onRegex={() => setRegex((v) => !v)}
+          caseSensitive={caseSensitive}
+          onCaseSensitive={() => setCaseSensitive((v) => !v)}
+          onKeyDown={(e) => {
+            const next = nextSearchIndex(e.key, activeResult, searchCount);
+            if (next !== null) {
+              e.preventDefault();
+              setActiveResult(next);
+            } else if (e.key === "Enter") {
+              if (contentMode) openHit(activeResult);
+              else openResult(activeResult, e.metaKey || e.ctrlKey);
+            } else if (e.key === "Escape" && query) {
+              e.stopPropagation();
+              setQuery("");
+            }
+          }}
+        />
         <div style={{ flex: 1, overflow: "auto", padding: "2px 0" }}>
-          {tree.map((root) => (
-            <MemoryTreeNode
-              key={root.key}
-              node={root}
-              depth={0}
-              expandedDirs={expandedDirs}
-              selectedPath={selectedPath}
-              onDirToggle={onDirToggle}
-              onFileClick={onFileClick}
-              onFileDoubleClick={onFileDoubleClick}
-            />
-          ))}
+          {contentActive && (
+            <ContentResults content={content} activeHit={activeResult} selectedPath={selectedPath} label={hitLabel} onHover={setActiveResult} onOpen={openHit} onPromote={onFileDoubleClick} />
+          )}
+          {results && results.length === 0 && <div style={{ padding: "4px 8px", color: colors.textDim, fontSize: 11 }}>Nothing matches</div>}
+          {results?.map((f, i) => {
+            const { name, where } = memoryFileLabel(f.file_path);
+            const active = i === activeResult;
+            return (
+              <button
+                key={f.file_path}
+                type="button"
+                data-testid="memory-search-result"
+                data-path={f.file_path}
+                aria-selected={active}
+                title={f.file_path}
+                onClick={() => openResult(i, false)}
+                onDoubleClick={() => openResult(i, true)}
+                onMouseEnter={() => setActiveResult(i)}
+                style={{
+                  display: "flex",
+                  alignItems: "baseline",
+                  gap: 6,
+                  width: "100%",
+                  padding: "3px 8px",
+                  border: "none",
+                  background: f.file_path === selectedPath ? colors.selectedBg : active ? colors.hoverBg : "none",
+                  color: colors.textLight,
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontFamily: fonts.mono,
+                  textAlign: "left",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span style={{ flexShrink: 0 }}>{name}</span>
+                <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", color: colors.textDim, fontSize: 11 }}>{where}</span>
+              </button>
+            );
+          })}
+          {/* The tree hides while search results show in its place. */}
+          {!results &&
+            !contentActive &&
+            tree.map((root) => (
+              <MemoryTreeNode
+                key={root.key}
+                node={root}
+                depth={0}
+                expandedDirs={expandedDirs}
+                selectedPath={selectedPath}
+                onDirToggle={onDirToggle}
+                onFileClick={onFileClick}
+                onFileDoubleClick={onFileDoubleClick}
+              />
+            ))}
         </div>
       </div>
       {/* Tree resize handle */}

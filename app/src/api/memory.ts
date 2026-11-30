@@ -1,4 +1,5 @@
 import { apiFetch, getApiUrl } from "./api";
+import { fetchGrep, type GrepOptions, type GrepResult } from "./files";
 
 export interface MemoryFileInfo {
   file_path: string;
@@ -25,6 +26,12 @@ export async function searchMemoryFiles(channelId: string, query: string): Promi
   if (!res.ok) throw new Error(`Failed to search memory files: ${res.statusText}`);
   const data: { files: MemoryFileInfo[] } = await res.json();
   return data.files;
+}
+
+/** Searches the contents of the channel's memory files for q. A file's
+ * rel_path is its absolute path. */
+export async function grepMemoryFiles(channelId: string, q: string, opts: GrepOptions = {}): Promise<GrepResult> {
+  return fetchGrep("/api/memory/files/grep", new URLSearchParams({ channel_id: channelId, q }), opts);
 }
 
 export async function saveMemoryFileContent(channelId: string, filePath: string, content: string): Promise<void> {

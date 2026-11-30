@@ -2,7 +2,7 @@ import { EditorView } from "@codemirror/view";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchGlobalConfig } from "../../api/configApi";
-import { fetchMemoryFileContent, fetchMemoryFiles, type MemoryFileInfo, saveMemoryFileContent } from "../../api/loopApi";
+import { fetchMemoryFileContent, fetchMemoryFiles, grepMemoryFiles, type MemoryFileInfo, saveMemoryFileContent } from "../../api/loopApi";
 import { installRangeRects } from "../../test/panels-browser-memory-codemirror";
 import { loadTabs, MemoryPanel } from "./MemoryPanel";
 
@@ -12,12 +12,15 @@ vi.mock("../../api/loopApi", () => ({
   fetchMemoryFiles: vi.fn(),
   fetchMemoryFileContent: vi.fn(),
   saveMemoryFileContent: vi.fn(),
+  grepMemoryFiles: vi.fn(),
+  grepFiles: vi.fn(),
 }));
 
 const filesMock = vi.mocked(fetchMemoryFiles);
 const contentMock = vi.mocked(fetchMemoryFileContent);
 const saveMock = vi.mocked(saveMemoryFileContent);
 const configMock = vi.mocked(fetchGlobalConfig);
+const grepMock = vi.mocked(grepMemoryFiles);
 
 const TABS_KEY = "loop-memory-tabs";
 const WIDTH_KEY = "loop-memory-tree-width";
@@ -143,6 +146,25 @@ describe("MemoryPanel", { timeout: 20000 }, () => {
     expect(contentMock).toHaveBeenCalledWith("ch1", "/mem/proj/sub/c.md");
     expect(tabTitles()).toEqual(["/mem/proj/sub/c.md"]);
     expect(storedTabs()).toEqual({ ch1: { tabs: ["/mem/proj/sub/c.md"], selected: "/mem/proj/sub/c.md" } });
+  });
+
+  it("opens a content search match at its line", async () => {
+    contentMock.mockImplementation(async (_ch, p) => `content of ${p}\nsecond\nneedle here`);
+    grepMock.mockResolvedValue({
+      files: [{ root_index: 0, rel_path: "/mem/proj/b.md", matches: [{ line: 3, column: 1, length: 6, text: "needle here" }] }],
+      truncated: false,
+      engine: "builtin",
+    });
+    renderPanel();
+    await editorShows("content of /mem/proj/sub/c.md\nsecond\nneedle here");
+    fireEvent.click(screen.getByTestId("memory-search-contents"));
+    fireEvent.change(screen.getByTestId("memory-search"), { target: { value: "needle" } });
+    fireEvent.click(await screen.findByTestId("content-search-match"));
+
+    await editorShows("content of /mem/proj/b.md\nsecond\nneedle here");
+    expect(grepMock).toHaveBeenCalledWith("ch1", "needle", { regex: false, caseSensitive: false });
+    expect(tabTitles()).toEqual(["/mem/proj/sub/c.md", "/mem/proj/b.md"]);
+    await waitFor(() => expect(view().state.selection.main.head).toBe(view().state.doc.line(3).from));
   });
 
   it("collapses and re-expands a directory", async () => {

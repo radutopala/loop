@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/radutopala/loop/internal/db"
 )
@@ -107,6 +108,53 @@ func (s *Server) handleSearchMemoryFiles(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeHTTPJSON(w, http.StatusOK, memoryFilesResponse{Files: matched}, s.logger)
+}
+
+// handleGrepMemoryFiles searches the contents of the channel's memory
+// files, as the editor's content search does a root's. A file's RelPath is
+// its absolute path; RootIndex is always 0.
+func (s *Server) handleGrepMemoryFiles(w http.ResponseWriter, r *http.Request) {
+	if !requireConfigured(w, s.store, "store not configured") {
+		return
+	}
+	q := r.URL.Query()
+	g := grepQuery{q: q.Get("q"), regex: q.Get("regex") == "1", caseSensitive: q.Get("case") == "1"}
+	if utf8.RuneCountInString(g.q) < grepMinQuery {
+		writeHTTPJSON(w, http.StatusOK, grepResponse{Files: []grepFile{}, Engine: "builtin"}, s.logger)
+		return
+	}
+	re, err := g.pattern()
+	if err != nil {
+		http.Error(w, "invalid regex: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	channelID := q.Get("channel_id")
+	dirPath, err := s.workspace.resolveDirPath(r.Context(), q.Get("dir_path"), channelID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	files, err := s.listMemoryFiles(r.Context(), dirPath, channelID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	paths := make([]string, 0, len(files))
+	for _, f := range files {
+		paths = append(paths, f.FilePath)
+	}
+	slices.Sort(paths)
+	c := &grepCollector{files: []grepFile{}}
+	for _, path := range paths {
+		data, err := s.sys.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		if grepLines(c, 0, path, string(data), re) != nil {
+			break
+		}
+	}
+	writeHTTPJSON(w, http.StatusOK, grepResponse{Files: c.files, Truncated: c.truncated, Engine: "builtin"}, s.logger)
 }
 
 // validateMemoryFilePath validates that path is absolute, ends with .md, and

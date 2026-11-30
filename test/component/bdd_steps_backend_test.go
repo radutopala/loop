@@ -70,6 +70,7 @@ func registerBackendSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^I create a (\d+)-page PDF "([^"]*)" reading "([^"]*)" in the repo$`, tc.createPDF)
 	ctx.Step(`^I create a file "([^"]*)" in the repo with:$`, tc.createRepoFile)
 	ctx.Step(`^I delete the file "([^"]*)" in the repo$`, tc.deleteRepoFile)
+	ctx.Step(`^the memory index has the repo file "([^"]*)"$`, tc.indexRepoMemoryFile)
 	ctx.Step(`^I create a file "([^"]*)" in the repo with (\d+) numbered lines$`, tc.createNumberedRepoFile)
 	ctx.Step(`^the file "([^"]*)" in the repo should contain "([^"]*)"$`, tc.repoFileShouldContain)
 	ctx.Step(`^the file "([^"]*)" in the repo should be exactly "([^"]*)"$`, tc.repoFileShouldBe)
@@ -923,6 +924,31 @@ func (tc *TestContext) createRepoFile(name string, body *godog.DocString) error 
 		return fmt.Errorf("creating dirs for %s: %w", name, err)
 	}
 	return os.WriteFile(fpath, []byte(body.Content), 0o644)
+}
+
+// indexRepoMemoryFile records a repo file in the channel's memory index, as
+// the indexer leaves it. The indexer needs an embedder, so the row goes
+// straight into the daemon's database; the Memory panel lists the file and
+// reads it from disk.
+func (tc *TestContext) indexRepoMemoryFile(name string) error {
+	if tc.ChannelDir == "" {
+		return fmt.Errorf("no channel dir set; use 'I set up a test channel via API for git repo' step first")
+	}
+	fpath := filepath.Join(tc.ChannelDir, name)
+	data, err := os.ReadFile(fpath)
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", name, err)
+	}
+	sqlDB, err := openDaemonDB()
+	if err != nil {
+		return err
+	}
+	defer sqlDB.Close()
+	return db.NewSQLiteStoreFromDB(sqlDB).UpsertMemoryFile(context.Background(), &db.MemoryFile{
+		FilePath: fpath,
+		Content:  string(data),
+		DirPath:  tc.ChannelDir,
+	})
 }
 
 // createNumberedRepoFile writes a file of lines "line 1" … "line n".
