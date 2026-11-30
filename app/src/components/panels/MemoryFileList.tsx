@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { grepMemoryFiles, type MemoryFileInfo } from "../../api/loopApi";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
@@ -212,11 +212,15 @@ export function MemoryFileList({
   const hits = content.state === "done" ? contentHits(content.result.files) : [];
   const searchCount = contentMode ? hits.length : (results?.length ?? 0);
 
-  // A new query or result set starts at its first result.
+  // A new query or result set starts at its first result. It resets while
+  // rendering, not in an effect: an effect lands after the results show, and
+  // would undo a key pressed in between.
   const resultKey = results?.map((f) => f.file_path).join("\n");
-  useEffect(() => {
+  const [shown, setShown] = useState({ resultKey, content });
+  if (shown.resultKey !== resultKey || shown.content !== content) {
+    setShown({ resultKey, content });
     setActiveResult(0);
-  }, [resultKey, content]);
+  }
 
   const openResult = (index: number, promote: boolean) => {
     const f = results?.[index];
