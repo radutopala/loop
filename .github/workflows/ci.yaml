@@ -91,9 +91,18 @@ jobs:
       - name: Run Windows terminal tests
         run: go test -race -count=1 -v ./internal/terminal/
 
-  ensure-test-runner:
-    runs-on: ubuntu-latest
-    # The only job that pushes to ghcr; everything else runs read-only.
+  # Builds the test-runner image natively on each architecture, so it also
+  # runs without emulation on arm64 machines. Each arch's image is tagged by
+  # the Dockerfile's hash and only rebuilt when that changes.
+  test-runner-image:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    # These and ensure-test-runner are the only jobs that push to ghcr;
+    # everything else runs read-only.
     permissions:
       contents: read
       packages: write
@@ -105,23 +114,62 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Pull or build test-runner image
+      - name: Check or build the ${{ matrix.arch }} image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          IMAGE=ghcr.io/radutopala/loop/test-runner
+          HASH=$(sha256sum scripts/test-runner.Dockerfile | cut -c1-12)
+          TAG="df-${HASH}-${ARCH}"
+          if docker manifest inspect "${IMAGE}:${TAG}" >/dev/null 2>&1; then
+            echo "Image up-to-date (${TAG})"
+          else
+            echo "Dockerfile changed or image missing, building..."
+            docker build -t "${IMAGE}:${TAG}" -f scripts/test-runner.Dockerfile scripts/
+            docker push "${IMAGE}:${TAG}"
+          fi
+
+  # Publishes the per-arch images as one multi-arch image (the Dockerfile's
+  # hash tag and :latest).
+  ensure-test-runner:
+    needs: test-runner-image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the multi-arch test-runner image
         run: |
           IMAGE=ghcr.io/radutopala/loop/test-runner
           HASH=$(sha256sum scripts/test-runner.Dockerfile | cut -c1-12)
           TAG="df-${HASH}"
-          if docker pull "${IMAGE}:${TAG}" 2>/dev/null; then
+          if docker buildx imagetools inspect --raw "${IMAGE}:${TAG}" 2>/dev/null | grep -q '"arm64"'; then
             echo "Image up-to-date (${TAG})"
           else
-            echo "Dockerfile changed or image missing, building..."
-            docker build -t "${IMAGE}:${TAG}" -t "${IMAGE}:latest" \
-              -f scripts/test-runner.Dockerfile scripts/
-            docker push "${IMAGE}:${TAG}"
-            docker push "${IMAGE}:latest"
+            docker buildx imagetools create -t "${IMAGE}:${TAG}" -t "${IMAGE}:latest" \
+              "${IMAGE}:${TAG}-amd64" "${IMAGE}:${TAG}-arm64"
           fi
 
-  component-bdd:
+  # The BDD suite in parallel jobs: the backend features, and the frontend
+  # features split into BDD_SHARD shards (see runBDD).
+  component-bdd-shard:
     needs: ensure-test-runner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: backend, test: TestBDDBackendFeatures, shard: "" }
+          - { name: frontend 1/3, test: TestBDDFrontendFeatures, shard: "1/3" }
+          - { name: frontend 2/3, test: TestBDDFrontendFeatures, shard: "2/3" }
+          - { name: frontend 3/3, test: TestBDDFrontendFeatures, shard: "3/3" }
+    name: component-bdd (${{ matrix.name }})
     runs-on: ubuntu-latest
     # The job container is pulled with the job's GITHUB_TOKEN — it needs
     # packages:read for the ghcr test-runner image.
@@ -135,10 +183,61 @@ jobs:
       # same path on the host (see scripts/test-component.sh).
       volumes:
         - /tmp/loop-bdd-data:/tmp/loop-bdd-data
+    env:
+      GOMODCACHE: /go/pkg/mod
+      GOCACHE: /go/build-cache
     steps:
       - uses: actions/checkout@v7
+      # Every shard builds the same binaries. The backend shard saves the Go
+      # caches and frontend shard 1 the node modules; the rest only restore.
+      - name: Restore Go caches
+        id: go-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            /go/pkg/mod
+            /go/build-cache
+          key: bdd-go-${{ hashFiles('go.sum', 'scripts/test-runner.Dockerfile') }}
+      - name: Restore node modules
+        id: node-cache
+        if: matrix.shard != ''
+        uses: actions/cache/restore@v6
+        with:
+          path: app/node_modules
+          key: bdd-node-${{ hashFiles('app/package-lock.json', 'scripts/test-runner.Dockerfile') }}
       - name: Run BDD component tests
+        env:
+          TEST_RUN: ${{ matrix.test }}
+          BDD_SHARD: ${{ matrix.shard }}
         run: make test-component-bdd
+      - name: Save Go caches
+        if: always() && matrix.name == 'backend' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            /go/pkg/mod
+            /go/build-cache
+          key: bdd-go-${{ hashFiles('go.sum', 'scripts/test-runner.Dockerfile') }}
+      - name: Save node modules
+        if: always() && matrix.shard == '1/3' && steps.node-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: app/node_modules
+          key: bdd-node-${{ hashFiles('app/package-lock.json', 'scripts/test-runner.Dockerfile') }}
+
+  # The required check: passes only when every shard passed.
+  component-bdd:
+    needs: component-bdd-shard
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the BDD shards
+        env:
+          RESULT: ${{ needs.component-bdd-shard.result }}
+        run: |
+          echo "BDD shards: ${RESULT}"
+          test "${RESULT}" = success
 
   component-perf:
     needs: ensure-test-runner

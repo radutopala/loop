@@ -108,6 +108,7 @@ test-component-bdd: ## Run BDD component tests (via Docker on host, natively in 
 			$(if $(GODOG_TAGS),-e GODOG_TAGS="$(GODOG_TAGS)") \
 			$(if $(LOOP_DOCS_CAPTURE),-e LOOP_DOCS_CAPTURE="$(LOOP_DOCS_CAPTURE)" $(BDD_CONFIG_ARGS)) \
 			$(if $(GODOG_CONCURRENCY),-e GODOG_CONCURRENCY="$(GODOG_CONCURRENCY)") \
+			$(if $(BDD_SHARD),-e BDD_SHARD="$(BDD_SHARD)") \
 			ghcr.io/radutopala/loop/test-runner:latest bash scripts/test-component.sh >/dev/null || exit $$?; \
 		trap 'docker stop loop-bdd >/dev/null' INT; \
 		docker logs -f loop-bdd; \
@@ -177,8 +178,9 @@ TEST_RUNNER_IMAGE := ghcr.io/radutopala/loop/test-runner:latest
 test-runner-build: ## Build the test-runner Docker image
 	docker build -t $(TEST_RUNNER_IMAGE) -f scripts/test-runner.Dockerfile scripts/
 
-test-runner-push: test-runner-build ## Build and push the test-runner Docker image
-	docker push $(TEST_RUNNER_IMAGE)
+test-runner-push: ## Build and push the test-runner Docker image for amd64 and arm64
+	docker buildx build --platform linux/amd64,linux/arm64 -t $(TEST_RUNNER_IMAGE) \
+		-f scripts/test-runner.Dockerfile --push scripts/
 
 lint: sdk-gen-check lint-go lint-app ## Check the SDK's generated types, run golangci-lint + biome/tsc (with auto-fix)
 

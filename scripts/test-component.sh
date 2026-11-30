@@ -47,8 +47,9 @@ fi
 # server would transform its unbundled modules again for each load. Serve-only
 # mode, or LOOP_BDD_VITE_DEV=1, keeps the dev server for working on the UI.
 # Preview serves with the dev server's proxy (/api, /c/) from the same config.
+# A run of the backend features alone (TEST_RUN without "Frontend") skips it.
 VITE_PID=""
-if [ -d "app" ] && [ -z "$LOOP_APP_URL" ]; then
+if [ -d "app" ] && [ -z "$LOOP_APP_URL" ] && [[ "${TEST_RUN:-Frontend}" == *Frontend* ]]; then
     VITE_ARGS="--host 0.0.0.0 --port 5173 --strictPort --config vite.browser.config.ts"
     # Outside app/dist, which holds the Electron build.
     VITE_DIST="${TMPDIR:-/tmp}/loop-bdd-dist"
