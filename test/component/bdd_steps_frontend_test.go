@@ -26,6 +26,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/cucumber/godog"
 	"github.com/radutopala/loop/internal/browser"
 )
@@ -1905,28 +1906,34 @@ func (tc *TestContext) openFileInEditorTree(name string) error {
 }
 
 // appendToCodeEditor focuses the CodeMirror editor, moves the caret to the end
-// of the document, and types text there. CM6 renders a contenteditable (not a
-// textarea), so the caret is positioned via the DOM Selection API and then real
-// key events are sent — CM6 ingests them through its beforeinput/keydown path.
+// of the document, and types text there, then waits for it to show. CM6
+// renders a contenteditable (not a textarea) and takes real key events
+// through its beforeinput/keydown path.
 func (tc *TestContext) appendToCodeEditor(text string) error {
-	focusJS := `(() => {
-		const cm = document.querySelector('.cm-content');
-		if (!cm) return false;
-		cm.focus();
-		const sel = window.getSelection();
-		const range = document.createRange();
-		range.selectNodeContents(cm);
-		range.collapse(false); // collapse to the end of the document
-		sel.removeAllRanges();
-		sel.addRange(range);
-		return true;
-	})()`
+	// The cursor goes to the end with Ctrl+End, a key CodeMirror handles in
+	// order with the typing. A DOM selection set from script reaches its
+	// state asynchronously, so keys sent right after can land where the
+	// cursor was, at the start.
 	var ok bool
-	return chromedp.Run(tc.chromeTab.ctx,
+	if err := chromedp.Run(tc.chromeTab.ctx,
 		chromedp.Poll(`!!document.querySelector('.cm-content')`, nil, chromedp.WithPollingTimeout(15*time.Second)),
-		chromedp.Evaluate(focusJS, &ok),
+		chromedp.Evaluate(`(() => { document.querySelector('.cm-content').focus(); return true; })()`, &ok),
+		chromedp.KeyEvent(kb.End, chromedp.KeyModifiers(input.ModifierCtrl)),
 		chromedp.KeyEvent(text),
-	)
+	); err != nil {
+		return err
+	}
+	// The caller acts on the edit next (often writing the file on disk), so
+	// it has to be in the document first.
+	lastLineJS := `(() => { const lines = document.querySelectorAll('.cm-content .cm-line'); return lines.length ? lines[lines.length - 1].textContent : ""; })()`
+	if err := chromedp.Run(tc.chromeTab.ctx,
+		chromedp.Poll(fmt.Sprintf(`%s.endsWith(%q)`, lastLineJS, text), nil, chromedp.WithPollingTimeout(5*time.Second), chromedp.WithPollingInterval(50*time.Millisecond)),
+	); err != nil {
+		var last string
+		_ = chromedp.Run(tc.chromeTab.ctx, chromedp.Evaluate(lastLineJS, &last))
+		return fmt.Errorf("the editor's last line %q doesn't end with %q: %w", last, text, err)
+	}
+	return nil
 }
 
 // codeEditorScrollerJS finds the element the code editor scrolls in: the
