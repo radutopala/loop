@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchGlobalConfig } from "../../api/configApi";
 import { fetchMemoryFileContent, fetchMemoryFiles, type MemoryFileInfo, saveMemoryFileContent } from "../../api/loopApi";
 import { useTheme } from "../../ThemeContext";
+import { registerMemoryPanel } from "../../uiBridge/registry";
 import { logErr } from "../../utils/log";
 import { storageGet, storageGetJSON, storageSet, storageSetJSON } from "../../utils/storage";
 import { FilePanel } from "./FilePanel";
@@ -85,6 +86,7 @@ export function MemoryPanel({ channelId, dirPath, branch, embedded, openMemoryFi
   const viewRef = useRef<EditorView | null>(null);
   const selectedPathRef = useRef(selectedPath);
   selectedPathRef.current = selectedPath;
+  const shownPathRef = useRef<string | null>(null);
   const dirtyTabsRef = useRef(dirtyTabs);
   dirtyTabsRef.current = dirtyTabs;
   const autoSaveOnBlurRef = useRef(autoSaveOnBlur);
@@ -223,6 +225,8 @@ export function MemoryPanel({ channelId, dirPath, branch, embedded, openMemoryFi
       }
       setSelectedPath(path);
       setContentError(null);
+      // A file switched away from before its content came must not show it.
+      shownPathRef.current = path;
       const cached = dirtyContentRef.current.get(path);
       if (cached !== undefined) {
         setFileContent(cached);
@@ -230,10 +234,10 @@ export function MemoryPanel({ channelId, dirPath, branch, embedded, openMemoryFi
         setFileContent(null);
         fetchMemoryFileContent(channelIdRef.current, path)
           .then((content) => {
-            setFileContent(content);
+            if (shownPathRef.current === path) setFileContent(content);
           })
           .catch((err) => {
-            setContentError(err instanceof Error ? err.message : "Failed to load file");
+            if (shownPathRef.current === path) setContentError(err instanceof Error ? err.message : "Failed to load file");
           });
       }
     },
@@ -246,6 +250,20 @@ export function MemoryPanel({ channelId, dirPath, branch, embedded, openMemoryFi
       if (selectedPathRef.current !== path) switchToTab(path);
     },
     [switchToTab],
+  );
+
+  // UI commands (open_memory_file) open a file in a kept tab, at a line.
+  const openFileInTabRef = useRef(openFileInTab);
+  openFileInTabRef.current = openFileInTab;
+  useEffect(
+    () =>
+      registerMemoryPanel(channelId, {
+        open: (path, line) => {
+          openFileInTabRef.current(path);
+          if (line !== undefined) setRevealLine({ path, line });
+        },
+      }),
+    [channelId],
   );
 
   // Auto-open the first file once files are available and nothing is open yet —

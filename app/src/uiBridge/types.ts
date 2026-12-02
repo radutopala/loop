@@ -29,7 +29,8 @@ export interface UiStep {
   match?: string;
   /** wait_for: how long the terminal must be quiet. */
   quiet_ms?: number;
-  /** open_file: a path in one of the channel's roots. */
+  /** open_file: a path in one of the channel's roots; open_memory_file:
+   *  one of the channel's memory files. */
   path?: string;
   line?: number;
   /** open_file: open in the preview tab, which the next file opened
@@ -107,6 +108,9 @@ export interface PaneOptions {
 export interface WorkspaceController {
   view(): WorkspaceView;
   setTab(name: string): void;
+  /** Another tab, the first in the tab bar's order, with a pane of panel;
+   *  null when none has one. */
+  tabWith(panel: PanelType): string | null;
   /** Opens a new split tab, or a canvas one with canvas set, named name or
    *  the next "Layout N" ("Canvas N"); returns its name. */
   createTab(name?: string, canvas?: boolean): string;
@@ -178,6 +182,12 @@ export interface SideReader {
   explaining(): boolean;
 }
 
+/** A channel's mounted memory panel. */
+export interface MemoryOpener {
+  /** Opens one of its files in a kept tab, at line when given. */
+  open(path: string, line?: number): void;
+}
+
 /** What the executor needs from the app. */
 export interface UiHost {
   selectedChannelId(): string | null;
@@ -191,6 +201,10 @@ export interface UiHost {
   /** Opens a file of the channel's roots in its editor; rejects if there's
    *  no such file. */
   openFile(channelId: string, path: string, line?: number, preview?: boolean): Promise<void>;
+  /** The channel's memory files, as the memory panel lists them. */
+  memoryFiles(channelId: string): Promise<string[]>;
+  /** The channel's mounted memory panel, if a pane shows one. */
+  memoryPanel(channelId: string): MemoryOpener | undefined;
   /** Scrolls channelId's chat to a message and highlights it; false when
    *  the chat has no such message. */
   showMessage(channelId: string, messageId: number): Promise<boolean>;

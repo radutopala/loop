@@ -59,3 +59,44 @@ Feature: Memory Panel Search
     # A match opens its file with the cursor on its line
     When I click on "[data-testid='content-search-file'][data-path$='/notes/alpha.md'] [data-testid='content-search-match'][data-line='2']"
     Then the code editor cursor should be on the line "a needle here"
+
+  Scenario: A UI command opens a memory file at a line, in the Memory tab
+    Given I set up a test channel via API for git repo "bdd-memory-ui-open"
+    And I create a file "notes/alpha.md" in the repo with:
+      """
+      # Alpha
+      """
+    And I create a file "notes/beta.md" in the repo with:
+      """
+      first
+      second
+      the third line
+      """
+    And the memory index has the repo file "notes/alpha.md"
+    And the memory index has the repo file "notes/beta.md"
+    And I open the app in a browser
+    And I wait for text "bdd-memory-ui-open" to appear
+    When I click on "bdd-memory-ui-open" in the sidebar
+    And I wait for "textarea" to be visible
+    Then the element "[data-testid='memory-panel']" should not exist
+
+    # The open tab has no memory pane: the step opens the Memory tab and the file at its line
+    When I send a POST request to "/api/ui/commands" with body:
+      """
+      {"steps": [{"op": "open_memory_file", "path": "{repo_path}/notes/beta.md", "line": 3}]}
+      """
+    Then the response status should be 200
+    And the response JSON "results.0.ok" should be "true"
+    And the response JSON "results.0.pane" should be "memory"
+    And I wait for "[data-testid='memory-panel']" to be visible
+    And I wait for text "the third line" to appear
+    And the code editor cursor should be on the line "the third line"
+
+    # A file that isn't one of the channel's memory files is refused
+    When I send a POST request to "/api/ui/commands" with body:
+      """
+      {"steps": [{"op": "open_memory_file", "path": "{repo_path}/README.md"}]}
+      """
+    Then the response status should be 200
+    And the response JSON "results.0.ok" should be "false"
+    And the response should contain "no memory file"

@@ -1,17 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   getChatInput,
+  getMemoryPanel,
   getSideReader,
   getTerminalInput,
   getWorkspace,
   notifyUiChanged,
   registerChatInput,
+  registerMemoryPanel,
   registerSideReader,
   registerTerminalInput,
   registerWorkspace,
   subscribeUiChanged,
 } from "./registry";
-import type { ChatPaneInput, SideReader, TerminalInput, WorkspaceController } from "./types";
+import type { ChatPaneInput, MemoryOpener, SideReader, TerminalInput, WorkspaceController } from "./types";
 
 const workspace = () => ({}) as WorkspaceController;
 const terminal = () => ({}) as TerminalInput;
@@ -77,5 +79,17 @@ describe("registry", () => {
     expect(getSideReader("c2")).toBeUndefined();
     unregister();
     expect(getSideReader("c1")).toBeUndefined();
+  });
+
+  it("registers a channel's memory panel", () => {
+    const old: MemoryOpener = { open: () => {} };
+    const unregisterOld = registerMemoryPanel("c1", old);
+    const p: MemoryOpener = { open: () => {} };
+    const unregister = registerMemoryPanel("c1", p);
+    unregisterOld();
+    expect(getMemoryPanel("c1")).toBe(p);
+    expect(getMemoryPanel("c2")).toBeUndefined();
+    unregister();
+    expect(getMemoryPanel("c1")).toBeUndefined();
   });
 });

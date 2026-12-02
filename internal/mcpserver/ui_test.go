@@ -120,6 +120,7 @@ func (s *MCPServerSuite) TestUIRunErrors() {
 		{name: "no lines", args: map[string]any{"steps": []any{map[string]any{"op": "read_output", "pane": "chat", "lines": 0}}}, want: "/lines"},
 		{name: "too many lines", args: map[string]any{"steps": []any{map[string]any{"op": "read_output", "pane": "chat", "lines": 2001}}}, want: "/lines"},
 		{name: "line 0", args: map[string]any{"steps": []any{map[string]any{"op": "open_file", "path": "a.go", "line": 0}}}, want: "/line"},
+		{name: "memory line 0", args: map[string]any{"steps": []any{map[string]any{"op": "open_memory_file", "path": "/m/a.md", "line": 0}}}, want: "/line"},
 		{name: "message 0", args: map[string]any{"steps": []any{map[string]any{"op": "show_message", "message_id": 0}}}, want: "/message_id"},
 		{name: "negative quiet_ms", args: map[string]any{"steps": []any{map[string]any{"op": "wait_for", "pane": "chat", "quiet_ms": -1}}}, want: "/quiet_ms"},
 		{name: "walkthrough 0", args: map[string]any{"steps": []any{map[string]any{"op": "open_walkthrough", "walkthrough_id": 0}}}, want: "/walkthrough_id"},

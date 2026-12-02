@@ -1,4 +1,4 @@
-import type { ChatPaneInput, SideReader, TerminalInput, WorkspaceController } from "./types";
+import type { ChatPaneInput, MemoryOpener, SideReader, TerminalInput, WorkspaceController } from "./types";
 
 // Where the mounted workspace, its agent terminals and its chats make themselves
 // reachable to UI commands, and say when what a window reports changed.
@@ -7,6 +7,7 @@ const workspaces = new Map<string, WorkspaceController>();
 const terminals = new Map<string, TerminalInput>();
 const chats = new Map<string, ChatPaneInput>();
 const sides = new Map<string, SideReader>();
+const memoryPanels = new Map<string, MemoryOpener>();
 const listeners = new Set<() => void>();
 
 /** Registers the workspace of channelId; the returned function unregisters
@@ -66,6 +67,19 @@ export function registerSideReader(channelId: string, reader: SideReader): () =>
 
 export function getSideReader(channelId: string): SideReader | undefined {
   return sides.get(channelId);
+}
+
+/** Registers channelId's mounted memory panel; the returned function
+ *  unregisters it, unless another has registered since. */
+export function registerMemoryPanel(channelId: string, opener: MemoryOpener): () => void {
+  memoryPanels.set(channelId, opener);
+  return () => {
+    if (memoryPanels.get(channelId) === opener) memoryPanels.delete(channelId);
+  };
+}
+
+export function getMemoryPanel(channelId: string): MemoryOpener | undefined {
+  return memoryPanels.get(channelId);
 }
 
 /** Says the open channel, its tabs or its panes changed. */

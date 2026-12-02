@@ -14,6 +14,7 @@ import {
   reorderLayout,
   restoreDefaultLayouts,
   saveActiveLayout,
+  savedTabWithPanel,
   saveLayout,
   saveLayoutType,
 } from "./persistence";
@@ -63,6 +64,24 @@ describe("loadChannelLayouts", () => {
     );
     expect(loadChannelLayouts("c1")?.types).toEqual({ Canvas: "canvas" });
     expect(loadChannelLayouts("c2")?.types).toEqual({ Board: "canvas" });
+  });
+});
+
+describe("savedTabWithPanel", () => {
+  it("finds the first of the named tabs with a pane or tile of the panel", () => {
+    const split = { type: "split", id: "s", direction: "horizontal", flex: 1, children: [makeLeaf("chat", "chat"), makeLeaf("mem", "memory")] };
+    const canvas = { type: "canvas", viewport: { x: 0, y: 0, zoom: 1 }, tiles: [{ id: "m", panel: "memory" }] };
+    const bare = { type: "canvas", viewport: { x: 0, y: 0, zoom: 1 } };
+    localStorage.setItem(
+      "loop-workspace-layout",
+      JSON.stringify({
+        c1: { active: "Chat", order: [], types: {}, layouts: { Chat: makeLeaf("chat", "chat"), Notes: split, Board: canvas, Bare: bare, Leaf: { type: "leaf", id: "x", panel: "git" } } },
+      }),
+    );
+    expect(savedTabWithPanel("c1", "memory", ["Chat", "Gone", "Bare", "Leaf", "Notes", "Board"])).toBe("Notes");
+    expect(savedTabWithPanel("c1", "memory", ["Board", "Notes"])).toBe("Board");
+    expect(savedTabWithPanel("c1", "memory", ["Chat", "Leaf"])).toBeNull();
+    expect(savedTabWithPanel("c2", "memory", ["Chat"])).toBeNull();
   });
 });
 

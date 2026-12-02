@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchGlobalConfig } from "../../api/configApi";
 import { fetchMemoryFileContent, fetchMemoryFiles, grepMemoryFiles, type MemoryFileInfo, saveMemoryFileContent } from "../../api/loopApi";
 import { installRangeRects } from "../../test/panels-browser-memory-codemirror";
+import { getMemoryPanel } from "../../uiBridge/registry";
 import { loadTabs, MemoryPanel } from "./MemoryPanel";
 
 vi.mock("../../api/configApi", () => ({ fetchGlobalConfig: vi.fn() }));
@@ -165,6 +166,44 @@ describe("MemoryPanel", { timeout: 20000 }, () => {
     expect(grepMock).toHaveBeenCalledWith("ch1", "needle", { regex: false, caseSensitive: false });
     expect(tabTitles()).toEqual(["/mem/proj/sub/c.md", "/mem/proj/b.md"]);
     await waitFor(() => expect(view().state.selection.main.head).toBe(view().state.doc.line(3).from));
+  });
+
+  it("opens a file a UI command asks for in a kept tab, at its line", async () => {
+    contentMock.mockImplementation(async (_ch, p) => `content of ${p}\nsecond\nthird`);
+    const { unmount } = renderPanel();
+    await editorShows("content of /mem/proj/sub/c.md\nsecond\nthird");
+    act(() => getMemoryPanel("ch1")?.open("/mem/proj/b.md", 3));
+    await editorShows("content of /mem/proj/b.md\nsecond\nthird");
+    await waitFor(() => expect(view().state.selection.main.head).toBe(view().state.doc.line(3).from));
+    act(() => getMemoryPanel("ch1")?.open("/mem/proj/a.md"));
+    await editorShows("content of /mem/proj/a.md\nsecond\nthird");
+    expect(tabTitles()).toEqual(["/mem/proj/sub/c.md", "/mem/proj/b.md", "/mem/proj/a.md"]);
+    unmount();
+    expect(getMemoryPanel("ch1")).toBeUndefined();
+  });
+
+  it.each([
+    ["loads", (r: { resolve: (s: string) => void }) => r.resolve("late")],
+    ["fails", (r: { reject: (e: unknown) => void }) => r.reject(new Error("late"))],
+  ])("keeps the line of a file opened while the first file still %s", async (_name, finish) => {
+    const first: { resolve: (s: string) => void; reject: (e: unknown) => void } = { resolve: () => {}, reject: () => {} };
+    contentMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          first.resolve = resolve;
+          first.reject = reject;
+        }),
+    );
+    contentMock.mockImplementation(async (_ch, p) => `content of ${p}\nsecond\nthird`);
+    renderPanel();
+    await waitFor(() => expect(contentMock).toHaveBeenCalledTimes(1));
+    act(() => getMemoryPanel("ch1")?.open("/mem/proj/b.md", 3));
+    await editorShows("content of /mem/proj/b.md\nsecond\nthird");
+    await waitFor(() => expect(view().state.selection.main.head).toBe(view().state.doc.line(3).from));
+    await act(async () => finish(first));
+    expect(view().state.doc.toString()).toBe("content of /mem/proj/b.md\nsecond\nthird");
+    expect(view().state.selection.main.head).toBe(view().state.doc.line(3).from);
+    expect(screen.queryByText("File not available on disk")).toBeNull();
   });
 
   it("collapses and re-expands a directory", async () => {

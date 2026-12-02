@@ -2,12 +2,13 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getApiToken, refreshApiToken } from "../api/api";
+import { fetchMemoryFiles } from "../api/memory";
 import { fetchPlaygroundItems } from "../api/playground";
 import type { Walkthrough } from "../api/walkthroughs";
 import { closeWalkthrough, editorUiState, pauseWalkthrough, playWalkthrough, showWalkthrough } from "../hooks/walkthroughStore";
 import { openChannelFile } from "../utils/openChannelFile";
 import { DEFAULT_TIMEOUT_MS, runSteps } from "./executor";
-import { notifyUiChanged, registerWorkspace } from "./registry";
+import { notifyUiChanged, registerMemoryPanel, registerWorkspace } from "./registry";
 import type { UiHost, WorkspaceController } from "./types";
 import { useUiBridge } from "./useUiBridge";
 
@@ -17,6 +18,7 @@ vi.mock("../api/api", () => ({
   getWsUrl: () => "ws://daemon",
   wsProtocols: () => ["loop.v1"],
 }));
+vi.mock("../api/memory", () => ({ fetchMemoryFiles: vi.fn() }));
 vi.mock("../api/playground", () => ({ fetchPlaygroundItems: vi.fn() }));
 vi.mock("../api/walkthroughs", () => ({ fetchWalkthrough: vi.fn() }));
 vi.mock("../hooks/walkthroughStore", () => ({
@@ -395,6 +397,14 @@ describe("useUiBridge", () => {
 
     host.closeWalkthrough("ch-1");
     expect(closeWalkthrough).toHaveBeenCalledWith("ch-1");
+
+    vi.mocked(fetchMemoryFiles).mockResolvedValue([{ file_path: "/m/a.md", dir_path: "/m" }]);
+    await expect(host.memoryFiles("ch-1")).resolves.toEqual(["/m/a.md"]);
+    expect(fetchMemoryFiles).toHaveBeenCalledWith("ch-1");
+    const opener = { open: vi.fn() };
+    const unregister = registerMemoryPanel("ch-1", opener);
+    expect(host.memoryPanel("ch-1")).toBe(opener);
+    unregister();
 
     await expect(host.playgrounds("ch-1")).resolves.toEqual([{ name: "p1", scope: "channel" }]);
     expect(fetchPlaygroundItems).toHaveBeenCalledWith("ch-1");

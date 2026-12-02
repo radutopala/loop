@@ -346,6 +346,37 @@ async function runStep(step: UiStep, run: Run): Promise<StepOutput> {
       });
       return {};
     }
+    case "open_memory_file": {
+      const { channelId, ws } = workspaceOf(run);
+      const path = step.path;
+      if (!path) throw new StepError("path is required");
+      if (step.line !== undefined && (!Number.isInteger(step.line) || step.line < 1)) throw new StepError("line must be a whole number from 1");
+      const files = await host.memoryFiles(channelId).catch((err) => {
+        throw new StepError(err instanceof Error ? err.message : String(err));
+      });
+      if (!files.includes(path)) throw new StepError(`no memory file "${path}" in channel ${channelId}'s memory`);
+      stillOn(run);
+      // Without a memory pane in the open tab, the first tab with one opens,
+      // as the command palette does; with none, the open tab gets one.
+      const inTab = () => ws.view().panes.find((p) => p.panel === "memory");
+      const tab = inTab() ? null : ws.tabWith("memory");
+      if (tab) {
+        ws.setTab(tab);
+        await waitFor(run, `tab ${tab} to open`, () => ws.view().tab === tab);
+      }
+      // The side view and a maximized pane would hide the memory pane.
+      if (ws.view().side) {
+        ws.closeSide();
+        await waitFor(run, "the side view to close", () => !ws.view().side);
+      }
+      const shown = inTab();
+      const pane = shown ? shown.id : attempt(() => ws.addPane("memory", undefined, "horizontal", false));
+      const { maximized } = ws.view();
+      if (maximized && maximized !== pane) attempt(() => ws.maximize(null));
+      const panel = await waitForValue(run, "the memory panel to open", () => host.memoryPanel(channelId) ?? null);
+      panel.open(path, step.line);
+      return { pane };
+    }
     case "open_walkthrough": {
       const { channelId } = workspaceOf(run);
       const id = step.walkthrough_id;

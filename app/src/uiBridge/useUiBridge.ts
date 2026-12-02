@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
 import { getApiToken, getWsUrl, refreshApiToken, wsProtocols } from "../api/api";
+import { fetchMemoryFiles } from "../api/memory";
 import { fetchPlaygroundItems } from "../api/playground";
 import { fetchWalkthrough } from "../api/walkthroughs";
 import { closeWalkthrough, editorUiState, pauseWalkthrough, playWalkthrough, showWalkthrough } from "../hooks/walkthroughStore";
 import { openChannelFile } from "../utils/openChannelFile";
 import { DEFAULT_TIMEOUT_MS, runSteps } from "./executor";
-import { getChatInput, getSideReader, getTerminalInput, getWorkspace, subscribeUiChanged } from "./registry";
+import { getChatInput, getMemoryPanel, getSideReader, getTerminalInput, getWorkspace, subscribeUiChanged } from "./registry";
 import type { UiHost, UiStep } from "./types";
 
 const CLIENT_ID_KEY = "loop-ui-client-id";
@@ -63,6 +64,8 @@ export function useUiBridge(selectedId: string | null, selectChannel: (id: strin
       openFile: async (channelId, path, line, preview) => {
         await openChannelFile(channelId, path, line, !preview);
       },
+      memoryFiles: async (channelId) => (await fetchMemoryFiles(channelId)).map((f) => f.file_path),
+      memoryPanel: getMemoryPanel,
       walkthrough: fetchWalkthrough,
       showWalkthrough: async (channelId, w, index, autoplaySec) => {
         await showWalkthrough(channelId, { id: w.id, title: w.title, steps: w.steps ?? [] }, index, openChannelFile);
