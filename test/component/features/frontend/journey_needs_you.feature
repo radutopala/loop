@@ -41,6 +41,9 @@ Feature: Sessions that need you
     Then the element "[data-testid='context-menu']" should contain text "an approval"
     When I click on "gate" in the context menu
     Then the element "[data-testid='sidebar'] [data-pill='gate']" should not exist
+    # The menu saves the choice without waiting; each toggle waits for its
+    # save, so the next one or a reload doesn't cut it short.
+    And a GET to "/api/config" should soon have JSON "content.desktop.hidden_pills" equal to "[gate]"
     When I click on "[data-testid='sidebar-needs-you']"
     Then the element "[data-testid='sidebar']" should not contain text "bdd-nyp-waiting"
 
@@ -49,10 +52,12 @@ Feature: Sessions that need you
     And I click on "gate" in the context menu
     Then I wait up to "5s" for "[data-testid='sidebar'] [data-pill='gate']" to be visible
     And the element "[data-testid='sidebar']" should contain text "bdd-nyp-waiting"
+    And a GET to "/api/config" should soon have JSON "content.desktop.hidden_pills" equal to "[]"
 
     # The choice is in the global config, so a fresh page still has it.
     When I right-click on "[data-testid='sidebar-needs-you']"
     And I click on "cmt" in the context menu
+    And a GET to "/api/config" should soon have JSON "content.desktop.hidden_pills" equal to "[comment]"
     And I open the app in a browser
     And I wait up to "10s" for "[data-testid='sidebar-needs-you']" to be visible
     And I right-click on "[data-testid='sidebar-needs-you']"
@@ -60,6 +65,7 @@ Feature: Sessions that need you
     When I click on "cmt" in the context menu
     And I right-click on "[data-testid='sidebar-needs-you']"
     Then the element "[data-testid='context-menu'] [aria-checked='false']" should not exist
+    And a GET to "/api/config" should soon have JSON "content.desktop.hidden_pills" equal to "[]"
 
   Scenario: The bar's controls say what they do and how they're set
     Given I set up a test channel via API for directory "/tmp/bdd-needs-you-info"

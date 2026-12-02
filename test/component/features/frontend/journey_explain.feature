@@ -25,6 +25,8 @@ Feature: Explain a turn
     And the element "[data-testid='hover-tip']" should contain text "Explain is off"
     When I click on "[data-testid='explain-toggle']"
     Then I wait for "[data-testid='explain-toggle'][data-on='true']" to be visible
+    # The switch flips before its save lands; a reload can cut the save short.
+    And a GET to "/api/channels/{channel_id}/explain" should soon have JSON "explain" equal to "on"
     When I open the app in a browser
     And I click on "bdd-explain" in the sidebar
     Then I wait for "[data-testid='explain-toggle'][data-on='true']" to be visible
