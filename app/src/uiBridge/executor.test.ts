@@ -5,7 +5,7 @@ import type { PluginPaneOption } from "../plugins/PluginPanelsContext";
 import type { SessionStatus } from "../types";
 import type { PanelType } from "../types/panels";
 import { INPUT_QUIET_MS, MAX_LINES, runSteps, WAIT_QUIET_MS } from "./executor";
-import type { ChatLine, ChatPaneInput, PaneInfo, PaneOptions, PlaygroundPick, SideReader, TerminalInput, UiHost, UiStep, WorkspaceController } from "./types";
+import type { ChatLine, ChatPaneInput, MemoryOpener, PaneInfo, PaneOptions, PlaygroundPick, SideReader, TerminalInput, UiHost, UiStep, WorkspaceController } from "./types";
 
 /** A workspace that keeps its panes in a list. */
 class FakeWorkspace implements WorkspaceController {
@@ -30,7 +30,7 @@ class FakeWorkspace implements WorkspaceController {
   sideAfter: SideView | null | undefined;
 
   view() {
-    return { tab: this.tab, tabs: this.tabs, canvas: this.canvas, panes: this.panes, ...(this.side ? { side: this.side } : {}) };
+    return { tab: this.tab, tabs: this.tabs, canvas: this.canvas, panes: this.panes, ...(this.maximized ? { maximized: this.maximized } : {}), ...(this.side ? { side: this.side } : {}) };
   }
   openSide(view: SideView) {
     this.calls.push(`openSide ${view}`);
@@ -45,9 +45,15 @@ class FakeWorkspace implements WorkspaceController {
     this.calls.push(`maximize ${id ?? "-"}`);
     this.maximized = id;
   }
+  /** The panes other tabs show once opened. */
+  tabPanes: Record<string, PaneInfo[]> = {};
   setTab(name: string) {
     this.calls.push(`setTab ${name}`);
     this.tab = name;
+    if (this.tabPanes[name]) this.panes = this.tabPanes[name];
+  }
+  tabWith(panel: PanelType) {
+    return Object.entries(this.tabPanes).find(([t, panes]) => t !== this.tab && panes.some((p) => p.panel === panel))?.[0] ?? null;
   }
   replacePane(id: string, panel: PanelType, opts?: PaneOptions) {
     if (this.fail) throw new Error(this.fail);
@@ -175,6 +181,12 @@ class FakeHost implements UiHost {
   selected_: string[] = [];
   opened: string[] = [];
   files = new Set(["main.go"]);
+  memory = ["/m/notes.md", "/m/user.md"];
+  memoryFails = "";
+  /** The channels whose memory panel is mounted: a memory pane mounts one
+   *  the next sleep. */
+  memoryPanels = new Map<string, MemoryOpener>();
+  memoryOpened: string[] = [];
   messages = new Set([7]);
   shown: string[] = [];
   showing: "hangs" | "fails" | null = null;
@@ -229,6 +241,13 @@ class FakeHost implements UiHost {
     if (!this.files.has(path)) throw new Error(`no file "${path}" in the channel's roots`);
     this.opened.push(`${channelId} ${path}${line ? `:${line}` : ""}${preview ? " (preview)" : ""}`);
   }
+  async memoryFiles(_channelId: string) {
+    if (this.memoryFails) throw new Error(this.memoryFails);
+    return this.memory;
+  }
+  memoryPanel(channelId: string) {
+    return this.memoryPanels.get(channelId);
+  }
   async walkthrough(_channelId: string, id: number) {
     if (this.walkthroughFails) throw new Error(this.walkthroughFails);
     return this.walkthroughs.get(id) ?? null;
@@ -256,7 +275,10 @@ class FakeHost implements UiHost {
   }
   async sleep(ms: number) {
     this.clock += ms;
-    for (const w of this.workspaces.values()) {
+    for (const [channelId, w] of this.workspaces) {
+      if (w.panes.some((p) => p.panel === "memory") && !this.memoryPanels.has(channelId)) {
+        this.memoryPanels.set(channelId, { open: (path, line) => this.memoryOpened.push(`${channelId} ${path}${line ? `:${line}` : ""}`) });
+      }
       if (w.sideAfter === undefined) continue;
       w.side = w.sideAfter ?? undefined;
       w.sideAfter = undefined;
@@ -679,6 +701,68 @@ describe("more steps", () => {
     expect(host.opened).toEqual(["c1 main.go:12", "c1 main.go", "c1 main.go (preview)"]);
   });
 
+  it("opens a memory file in the memory pane the tab shows", async () => {
+    ws.panes = [...ws.panes, { id: "mem", panel: "memory" }];
+    expect(
+      await run([
+        { op: "open_memory_file", path: "/m/notes.md", line: 3 },
+        { op: "open_memory_file", path: "/m/user.md" },
+      ]),
+    ).toEqual([
+      { op: "open_memory_file", ok: true, pane: "mem" },
+      { op: "open_memory_file", ok: true, pane: "mem" },
+    ]);
+    expect(host.memoryOpened).toEqual(["c1 /m/notes.md:3", "c1 /m/user.md"]);
+    expect(ws.calls).toEqual([]);
+  });
+
+  it("adds a memory pane to open a memory file in, and shows it", async () => {
+    ws.side = "learn";
+    ws.maximized = "chat";
+    expect(await run([{ op: "open_memory_file", path: "/m/notes.md" }])).toEqual([{ op: "open_memory_file", ok: true, pane: "memory-0" }]);
+    expect(ws.calls).toEqual(["closeSide", "add memory - horizontal", "maximize -"]);
+    expect(host.memoryOpened).toEqual(["c1 /m/notes.md"]);
+  });
+
+  it("opens the first tab with a memory pane to open a memory file in", async () => {
+    ws.side = "learn";
+    ws.tabs = ["Chat", "Git", "Memory"];
+    ws.tabPanes = { Git: [{ id: "git", panel: "git" }], Memory: [{ id: "mem", panel: "memory" }] };
+    expect(await run([{ op: "open_memory_file", path: "/m/notes.md", line: 2 }])).toEqual([{ op: "open_memory_file", ok: true, pane: "mem" }]);
+    expect(ws.calls).toEqual(["setTab Memory", "closeSide"]);
+    expect(host.memoryOpened).toEqual(["c1 /m/notes.md:2"]);
+  });
+
+  it("keeps the open tab when it shows a memory pane", async () => {
+    ws.panes = [...ws.panes, { id: "mem", panel: "memory" }];
+    ws.tabPanes = { Memory: [{ id: "mem2", panel: "memory" }] };
+    expect(await run([{ op: "open_memory_file", path: "/m/notes.md" }])).toEqual([{ op: "open_memory_file", ok: true, pane: "mem" }]);
+    expect(ws.calls).toEqual([]);
+  });
+
+  it("keeps the memory pane maximized", async () => {
+    ws.panes = [...ws.panes, { id: "mem", panel: "memory" }];
+    ws.maximized = "mem";
+    expect(await run([{ op: "open_memory_file", path: "/m/notes.md" }])).toEqual([{ op: "open_memory_file", ok: true, pane: "mem" }]);
+    expect(ws.calls).toEqual([]);
+  });
+
+  it("times out when the memory panel doesn't mount", async () => {
+    ws.panes = [...ws.panes, { id: "mem", panel: "memory" }];
+    host.memoryPanel = () => undefined;
+    expect(await run([{ op: "open_memory_file", path: "/m/notes.md" }], 1_000)).toEqual([{ op: "open_memory_file", ok: false, error: "timed out waiting for the memory panel to open" }]);
+  });
+
+  it("fails opening a memory file when a memory pane can't be added", async () => {
+    ws.fail = "the tab is full";
+    expect(await run([{ op: "open_memory_file", path: "/m/notes.md" }])).toEqual([{ op: "open_memory_file", ok: false, error: "the tab is full" }]);
+  });
+
+  it("fails opening a memory file when listing them does", async () => {
+    host.memoryFails = "Failed to fetch memory files: Internal Server Error";
+    expect(await run([{ op: "open_memory_file", path: "/m/notes.md" }])).toEqual([{ op: "open_memory_file", ok: false, error: "Failed to fetch memory files: Internal Server Error" }]);
+  });
+
   it("opens a walkthrough of the open channel at a step", async () => {
     expect(await run([{ op: "open_walkthrough", walkthrough_id: 12 }, { op: "open_walkthrough", walkthrough_id: 12, walkthrough_step: 2, autoplay_sec: 5 }, { op: "close_walkthrough" }])).toEqual([
       { op: "open_walkthrough", ok: true },
@@ -744,6 +828,9 @@ describe("more steps", () => {
     { name: "open_file without a path", step: { op: "open_file" }, error: "path is required" },
     { name: "open_file at line 0", step: { op: "open_file", path: "main.go", line: 0 }, error: "line must be a whole number from 1" },
     { name: "open_file of no such file", step: { op: "open_file", path: "nope.go" }, error: `no file "nope.go" in the channel's roots` },
+    { name: "open_memory_file without a path", step: { op: "open_memory_file" }, error: "path is required" },
+    { name: "open_memory_file at line 0", step: { op: "open_memory_file", path: "/m/notes.md", line: 0 }, error: "line must be a whole number from 1" },
+    { name: "open_memory_file of no such file", step: { op: "open_memory_file", path: "/m/nope.md" }, error: `no memory file "/m/nope.md" in channel c1's memory` },
     { name: "item on a non-playground pane", step: { op: "add_pane", panel: "notes", item: "board" }, error: "item and scope are for playground and plugin panes" },
     { name: "a plugin pane without an item", step: { op: "add_pane", panel: "plugin" }, error: "item is required for a plugin pane: plugin/panel, or the plugin's id" },
     { name: "scope on a plugin pane", step: { op: "add_pane", panel: "plugin", item: "quiz", scope: "global" }, error: "scope is for playground panes" },
@@ -1308,6 +1395,8 @@ describe("runSteps, with a host that rejects with a non-Error", () => {
     host.walkthrough = () => Promise.reject("load failed");
     expect(await run([{ op: "open_file", path: "main.go" }])).toEqual([{ op: "open_file", ok: false, error: "file gone" }]);
     expect(await run([{ op: "open_walkthrough", walkthrough_id: 12 }])).toEqual([{ op: "open_walkthrough", ok: false, error: "load failed" }]);
+    host.memoryFiles = () => Promise.reject("list failed");
+    expect(await run([{ op: "open_memory_file", path: "/m/notes.md" }])).toEqual([{ op: "open_memory_file", ok: false, error: "list failed" }]);
   });
 
   it("reports a non-Error from showing a walkthrough", async () => {

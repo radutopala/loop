@@ -45,6 +45,7 @@ fails:
   {"op":"maximize_pane","pane":"docker-agent"}  make a pane fill the tab
   {"op":"restore_pane"}                       put it back
   {"op":"open_file","path":"cmd/main.go","line":12}
+  {"op":"open_memory_file","path":"/…/memory/notes.md","line":3}  a memory file, in the memory pane
   {"op":"show_message","message_id":1234}   scroll the chat to a message and highlight it
   {"op":"add_pane","panel":"playground","item":"board","scope":"project"}
   {"op":"add_pane","panel":"plugin","item":"cogtest/quiz"}  a plugin's panel (or its id)

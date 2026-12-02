@@ -1,5 +1,5 @@
 import type { LayoutRoot } from "../canvas/types";
-import type { PaneNode } from "../types/panels";
+import type { PanelType, PaneNode } from "../types/panels";
 
 const LAYOUT_KEY = "loop-workspace-layout";
 
@@ -216,6 +216,21 @@ function saveAll(all: Record<string, ChannelLayouts>): void {
 export function loadChannelLayouts(channelId: string): ChannelLayouts | null {
   const all = loadAll();
   return all[channelId] ?? null;
+}
+
+/** The first of a channel's saved tabs, of names in that order, with a pane
+ *  (or, on a canvas, a tile) of panel; null when none has one. */
+export function savedTabWithPanel(channelId: string, panel: PanelType, names: string[]): string | null {
+  const ch = loadChannelLayouts(channelId);
+  if (!ch) return null;
+  return names.find((name) => hasPanel(ch.layouts[name], panel)) ?? null;
+}
+
+function hasPanel(node: any, panel: PanelType): boolean {
+  if (!node) return false;
+  if (node.type === "leaf") return node.panel === panel;
+  if (node.type === "canvas") return Array.isArray(node.tiles) && node.tiles.some((t: any) => t.panel === panel);
+  return Array.isArray(node.children) && node.children.some((c: any) => hasPanel(c, panel));
 }
 
 export function loadLayout(channelId: string): LayoutRoot | null {

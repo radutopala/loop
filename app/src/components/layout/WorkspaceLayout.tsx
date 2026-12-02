@@ -30,6 +30,7 @@ import {
   reorderLayout,
   restoreDefaultLayouts,
   saveActiveLayout,
+  savedTabWithPanel,
   saveLayout,
   saveLayoutType,
 } from "../../layouts/persistence";
@@ -889,6 +890,12 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
         setMaximizedLeafId(id);
       },
       setTab: (name) => switchLayoutRef.current(name),
+      tabWith: (panel) =>
+        savedTabWithPanel(
+          channelId,
+          panel,
+          layoutNamesRef.current.filter((n) => n !== activeNameRef.current),
+        ),
       createTab: (name, canvas) => addLayoutRef.current(canvas ? "canvas" : "split", name),
       renameTab: (name, newName) => handleRenameLayoutRef.current(name, newName),
       removeTab: (name) => handleDeleteLayoutRef.current(name),

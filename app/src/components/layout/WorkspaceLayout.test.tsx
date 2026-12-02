@@ -1165,6 +1165,14 @@ describe("WorkspaceLayout UI bridge controller", () => {
     expect(ws().view().tabs).not.toContain("RenamedCanvas");
   });
 
+  it("reports another tab with a pane of a panel", () => {
+    renderLayout();
+    expect(ws().tabWith("memory")).toBe("Memory");
+    act(() => ws().setTab("Memory"));
+    expect(ws().tabWith("memory")).toBe("Canvas");
+    expect(ws().tabWith("audit")).toBeNull();
+  });
+
   it("reports pluginPanes on split and canvas, and null when plugins not loaded", () => {
     vi.mocked(useInstalledPlugins).mockReturnValue(null as any);
     renderLayout();
