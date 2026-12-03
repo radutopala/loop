@@ -39,12 +39,12 @@ func (s *ServerSuite) TestEditorConfig() {
 		want  editorConfigResponse
 	}{
 		{"defaults", func() { s.editorGlobal(config.DefaultEditorConfig()) },
-			editorConfigResponse{FollowActiveFile: true, FollowActiveFileFrom: "default", FormatOnSaveFrom: "default", TabSize: 4, InsertSpaces: true, PreviewTabs: true}},
+			editorConfigResponse{FollowActiveFile: true, FollowActiveFileFrom: "default", FormatOnSaveFrom: "default", TabSize: 4, InsertSpaces: true, PreviewTabs: true, CodeIntelligence: true, CodeIntelligenceFrom: "default", LanguageServers: map[string]bool{"go": true, "python": true, "rust": true, "typescript": true}}},
 		{"global", func() {
 			s.editorGlobal(config.EditorConfig{FollowActiveFileFrom: "global", FormatOnSave: true, FormatOnSaveFrom: "global", Formatters: []config.Formatter{{Glob: "*", Command: "x"}}, TabSize: 2, AutoSaveOnBlur: true})
-		}, editorConfigResponse{FollowActiveFileFrom: "global", FormatOnSave: true, FormatOnSaveFrom: "global", Formatters: 1, TabSize: 2, AutoSaveOnBlur: true}},
+		}, editorConfigResponse{FollowActiveFileFrom: "global", FormatOnSave: true, FormatOnSaveFrom: "global", Formatters: 1, TabSize: 2, AutoSaveOnBlur: true, LanguageServers: map[string]bool{"go": false, "python": false, "rust": false, "typescript": false}}},
 		{"global load fails", func() { s.srv.configs.load = func() (*config.Config, error) { return nil, os.ErrNotExist } },
-			editorConfigResponse{FollowActiveFile: true, FollowActiveFileFrom: "default", FormatOnSaveFrom: "default", TabSize: 4, InsertSpaces: true, PreviewTabs: true}},
+			editorConfigResponse{FollowActiveFile: true, FollowActiveFileFrom: "default", FormatOnSaveFrom: "default", TabSize: 4, InsertSpaces: true, PreviewTabs: true, CodeIntelligence: true, CodeIntelligenceFrom: "default", LanguageServers: map[string]bool{"go": true, "python": true, "rust": true, "typescript": true}}},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
@@ -63,7 +63,7 @@ func (s *ServerSuite) TestEditorConfig() {
 func (s *ServerSuite) TestEditorConfig_ProjectLayer() {
 	dir := s.editorChannel()
 	require.NoError(s.T(), os.MkdirAll(filepath.Join(dir, ".loop"), 0o755))
-	require.NoError(s.T(), os.WriteFile(filepath.Join(dir, ".loop", "config.json"), []byte(`{"editor": {"follow_active_file": false}}`), 0o644))
+	require.NoError(s.T(), os.WriteFile(filepath.Join(dir, ".loop", "config.json"), []byte(`{"editor": {"follow_active_file": false, "language_servers": {"rust": false}}}`), 0o644))
 	s.editorGlobal(config.DefaultEditorConfig())
 
 	rec := s.testRequest("GET", "/api/channels/ch-1/editor-config", "")
@@ -71,6 +71,7 @@ func (s *ServerSuite) TestEditorConfig_ProjectLayer() {
 	require.NoError(s.T(), json.Unmarshal(rec.Body.Bytes(), &got))
 	require.False(s.T(), got.FollowActiveFile)
 	require.Equal(s.T(), "project", got.FollowActiveFileFrom)
+	require.Equal(s.T(), map[string]bool{"go": true, "python": true, "rust": false, "typescript": true}, got.LanguageServers)
 }
 
 func (s *ServerSuite) TestEditorConfig_UnknownChannel() {

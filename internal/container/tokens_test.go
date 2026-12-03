@@ -80,6 +80,7 @@ func TestTokensSuite(t *testing.T) {
 
 func (s *TokensSuite) SetupTest() {
 	s.client = new(MockDockerClient)
+	s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 	s.sys = new(testutil.MockSystem)
 	s.sys.On("Getuid").Return(1001).Maybe()
 	s.sys.On("Getgid").Return(1002).Maybe()

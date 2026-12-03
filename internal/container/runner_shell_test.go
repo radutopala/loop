@@ -186,6 +186,7 @@ func (s *RunnerSuite) TestRunWithOnTurnErrors() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			s.client = new(MockDockerClient)
+			s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 			s.runner = NewDockerRunner(s.client, s.cfg, nil)
 			s.applyMockDefaults()
 

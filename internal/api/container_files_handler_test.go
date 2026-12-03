@@ -103,7 +103,9 @@ func (s *ServerSuite) TestContainerFilesContainerScope() {
 	}{
 		{name: "no container", channelID: "ch1", container: "", want: http.StatusNotFound},
 		{name: "unknown container", channelID: "ch1", container: "nope", want: http.StatusNotFound},
-		{name: "shell container", channelID: "ch1", container: "sh-1", want: http.StatusNotFound},
+		{name: "shell container", channelID: "ch1", container: "sh-1", want: http.StatusOK},
+		{name: "another channel's shell container", channelID: "ch2", container: "sh-1", want: http.StatusNotFound},
+		{name: "browser container", channelID: "ch1", container: "br-1", want: http.StatusNotFound},
 		{name: "own container", channelID: "ch1", container: "ctr-1", want: http.StatusOK},
 		{
 			name: "parent's container in a thread", channelID: "th1", container: "ctr-1",
@@ -131,6 +133,7 @@ func (s *ServerSuite) TestContainerFilesContainerScope() {
 				{ContainerID: "ctr-1", ChannelID: "ch1", Type: container.ContainerTypeAgent},
 				{ContainerID: "ctr-th", ChannelID: "th1", Type: container.ContainerTypeAgent},
 				{ContainerID: "sh-1", ChannelID: "ch1", Type: container.ContainerTypeShell},
+				{ContainerID: "br-1", ChannelID: "ch1", Type: container.ContainerTypeChrome},
 			}})
 			for _, id := range []string{"ch1", "ch2", "th1"} {
 				if ch, ok := tc.channels[id]; ok {

@@ -75,6 +75,7 @@ class FakeEditor implements CodeEditorHandle {
   getSelection = vi.fn(() => null);
   replaceSelection = vi.fn();
   scrollToLine = vi.fn();
+  cursorLine = vi.fn((): number | null => 1);
 }
 
 function deferred<T>() {
@@ -919,6 +920,111 @@ describe("useEditorState", () => {
       act(() => result.current.switchToTab("0:a.ts"));
       await flush();
       expect(editor.scrollToLine).toHaveBeenCalledWith(4);
+    });
+  });
+
+  describe("back and forward", () => {
+    it("goes back to where a jump left from, and forward again", async () => {
+      const { result, editor } = await mountWithOpen("0:a.ts");
+      editor.cursorLine.mockReturnValue(5);
+      act(() => result.current.navRecord());
+      act(() => result.current.openFileAtLine("0:b.ts", null));
+      await flush();
+      editor.cursorLine.mockReturnValue(9);
+
+      act(() => result.current.navBack());
+      await flush();
+      expect(result.current.selectedPath).toBe("0:a.ts");
+      expect(editor.scrollToLine).toHaveBeenLastCalledWith(5);
+      act(() => result.current.navBack());
+      expect(result.current.selectedPath).toBe("0:a.ts");
+
+      act(() => result.current.navForward());
+      await flush();
+      expect(result.current.selectedPath).toBe("0:b.ts");
+      expect(editor.scrollToLine).toHaveBeenLastCalledWith(9);
+    });
+
+    it("remembers a place once, and a new jump drops the way forward", async () => {
+      const { result, editor } = await mountWithOpen("0:a.ts");
+      act(() => result.current.navRecord());
+      act(() => result.current.navRecord());
+      editor.cursorLine.mockReturnValue(3);
+      act(() => result.current.navBack());
+      await flush();
+      expect(editor.scrollToLine).toHaveBeenLastCalledWith(1);
+      act(() => result.current.navRecord());
+      editor.scrollToLine.mockClear();
+      act(() => result.current.navForward());
+      expect(editor.scrollToLine).not.toHaveBeenCalled();
+      act(() => result.current.navBack());
+      act(() => result.current.navBack());
+      expect(editor.scrollToLine).toHaveBeenCalledTimes(1);
+    });
+
+    it("forgets the oldest places past its limit", async () => {
+      const { result, editor } = await mountWithOpen("0:a.ts");
+      for (let line = 1; line <= 101; line++) {
+        editor.cursorLine.mockReturnValue(line);
+        act(() => result.current.navRecord());
+      }
+      editor.scrollToLine.mockClear();
+      for (let i = 0; i < 101; i++) act(() => result.current.navBack());
+      expect(editor.scrollToLine).toHaveBeenCalledTimes(100);
+      expect(editor.scrollToLine).toHaveBeenLastCalledWith(2);
+    });
+
+    it("has nowhere to remember with no file shown, and takes line 1 with no editor", async () => {
+      const { result } = await mount();
+      act(() => result.current.navRecord());
+      act(() => result.current.navBack());
+      expect(result.current.selectedPath).toBeNull();
+
+      act(() => result.current.promoteFile("0:a.ts"));
+      await flush();
+      result.current.codeEditorRef.current = null;
+      act(() => result.current.navRecord());
+      act(() => result.current.promoteFile("0:b.ts"));
+      await flush();
+      const editor = new FakeEditor("x");
+      result.current.codeEditorRef.current = editor;
+      act(() => result.current.navBack());
+      await flush();
+      expect(result.current.selectedPath).toBe("0:a.ts");
+      expect(editor.scrollToLine).toHaveBeenCalledWith(1);
+    });
+
+    it("goes back to a closed tab's place, with nowhere to come forward to", async () => {
+      const { result, editor } = await mountWithOpen("0:a.ts");
+      editor.cursorLine.mockReturnValue(4);
+      act(() => result.current.navRecord());
+      act(() => result.current.closeTab("0:a.ts"));
+      expect(result.current.selectedPath).toBeNull();
+
+      act(() => result.current.navBack());
+      await flush();
+      expect(result.current.selectedPath).toBe("0:a.ts");
+      expect(editor.scrollToLine).toHaveBeenLastCalledWith(4);
+      editor.scrollToLine.mockClear();
+      act(() => result.current.navForward());
+      expect(editor.scrollToLine).not.toHaveBeenCalled();
+    });
+
+    it("starts over in another channel", async () => {
+      const editor = new FakeEditor("x");
+      const hook = renderHook(({ ch }) => useEditorState(ch), { initialProps: { ch: CH } });
+      await flush();
+      hook.result.current.codeEditorRef.current = editor;
+      act(() => hook.result.current.promoteFile("0:a.ts"));
+      await flush();
+      act(() => hook.result.current.navRecord());
+      hook.rerender({ ch: "other" });
+      await flush();
+      act(() => hook.result.current.promoteFile("0:b.ts"));
+      await flush();
+      act(() => hook.result.current.navBack());
+      await flush();
+      expect(hook.result.current.selectedPath).toBe("0:b.ts");
     });
   });
 

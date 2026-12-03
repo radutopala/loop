@@ -5,6 +5,7 @@ import { type BulkClose, tabsToClose } from "../../hooks/tabClose";
 import { useContentCapsEpoch } from "../../hooks/useContentCapsEpoch";
 import type { EditorStateApi } from "../../hooks/useEditorState";
 import { closeWalkthrough, getOpenWalkthrough, goToStep, pauseWalkthrough, playWalkthrough, setEditorSelection, useOpenWalkthrough } from "../../hooks/walkthroughStore";
+import { LSP_SERVER_NAMES, useLsp } from "../../lsp/useLsp";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import { parseContainerKey } from "../../utils/containerFileKey";
@@ -124,7 +125,18 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
     toggleHeadCompare,
     notice,
     dismissNotice,
+    editorConfig,
+    openFileAtLine,
+    navRecord,
+    navBack,
+    navForward,
   } = editorState;
+
+  const openServerFile = useCallback((tab: string) => openFileAtLine(tab, null), [openFileAtLine]);
+  const lsp = useLsp({ channelId: panelProps.channelId, rootPath: dirPath, roots, config: editorConfig, selectedPath, openFile: openServerFile, navRecord });
+  // The server trouble the user closed the line about, until it changes.
+  const [lspDismissed, setLspDismissed] = useState<string | null>(null);
+  const lspTrouble = lsp.connection && (lsp.state === "not_installed" || lsp.state === "exited" || lsp.state === "failed") ? `${lsp.connection.language}:${lsp.state}` : null;
 
   // The layout remounts per channel; the modes are saved so they survive it.
   const [previewModes, setPreviewModes] = useState(() => loadPreviewModes(panelProps.channelId));
@@ -540,6 +552,46 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
             </button>
           </div>
         )}
+        {lspTrouble && lspTrouble !== lspDismissed && (
+          <div
+            data-testid="lsp-status"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "6px 10px",
+              flexShrink: 0,
+              backgroundColor: `${colors.warning}18`,
+              borderBottom: `1px solid ${colors.border}`,
+              fontSize: 11,
+              fontFamily: fonts.sans,
+              color: colors.textLight,
+            }}
+          >
+            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {lsp.state === "not_installed"
+                ? `${LSP_SERVER_NAMES[lsp.connection!.language]} isn't in this project's image, so these files have no code intelligence.`
+                : `${LSP_SERVER_NAMES[lsp.connection!.language]} stopped.`}
+            </span>
+            {lsp.state !== "not_installed" && (
+              <button
+                data-testid="lsp-restart"
+                onClick={() => lsp.connection!.restart()}
+                style={{ background: "none", border: `1px solid ${colors.border}`, borderRadius: 4, color: colors.text, cursor: "pointer", fontSize: 11, padding: "1px 8px" }}
+              >
+                Restart
+              </button>
+            )}
+            <button
+              data-testid="lsp-status-dismiss"
+              aria-label="Dismiss"
+              onClick={() => setLspDismissed(lspTrouble)}
+              style={{ background: "none", border: "none", color: colors.textDim, cursor: "pointer", fontSize: 14, lineHeight: 1, padding: "0 2px" }}
+            >
+              &times;
+            </button>
+          </div>
+        )}
         {headDiff !== undefined && (
           <div
             data-testid="head-diff-banner"
@@ -775,6 +827,9 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
             tabSize={editorState.editorConfig.tab_size}
             insertSpaces={editorState.editorConfig.insert_spaces}
             readOnly={readOnly}
+            lspExtension={lsp.extension}
+            onNavBack={navBack}
+            onNavForward={navForward}
           />
         </div>
       </div>

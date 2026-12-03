@@ -2200,6 +2200,31 @@ WebSocket that reports changes on disk to the files and directories the client a
 
 ---
 
+### `GET /api/channels/{id}/lsp/status`
+
+For each language the editor has a server for, whether it runs. Owner only. It looks in the channel's running shell container and doesn't start one.
+
+**Response:**
+```json
+{"languages": {"go": "available", "python": "not_installed", "rust": "disabled", "typescript": "available"}, "container_id": "3f2a..."}
+```
+
+A language is `available` or `not_installed` (the project's image has its server or not), `disabled` (the config's `editor.code_intelligence` or `editor.language_servers` turns it off) or `unknown` (no shell container runs). `container_id` is the running shell container, absent when none runs; the servers run in it.
+
+**Errors:** `501` if code intelligence isn't configured (no Docker exec client).
+
+---
+
+### `GET /api/channels/{id}/lsp?language=`
+
+WebSocket to the language's server (`go`, `python`, `rust` or `typescript`, which also serves JavaScript), run in the channel's shell container, started if needed, in the channel's directory. Owner only. Each text frame carries one JSON-RPC message, either way. The shell container isn't removed while a server runs in it.
+
+The socket closes with `4404` when the project's image doesn't have the server, `4500` when the server exited, `4501` when it couldn't run, and a normal close when the client left.
+
+**Errors:** `400` for an unknown language or a request that isn't a WebSocket upgrade, `403` when the config turns the language off, `404` for an unknown channel, `503` when the shell container can't start, `501` if code intelligence isn't configured.
+
+---
+
 ### `GET /api/channels/{id}/files/search`
 
 Fuzzy search for files (and, with `dirs=1`, directories) across the channel's primary `dir_path` and any `extra_dirs`. Used by the chat composer's `@` file picker and the editor's file tree search.

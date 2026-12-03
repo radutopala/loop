@@ -104,7 +104,7 @@ The following environment variables are set on every container:
 | `LOOP_HOST_USER` | `$USER` from host | The host username |
 | `LOOP_HOST_UID`, `LOOP_HOST_GID` | Host uid/gid | The entrypoint creates the agent user with these numeric IDs so files it writes on bind mounts keep host ownership |
 | `TZ` | IANA timezone (e.g. `Europe/Bucharest`) | Detected from `$TZ`, `time.Now().Location()`, `/etc/timezone`, or `/etc/localtime` symlink; falls back to `UTC` |
-| `PATH` | `$HOME/.local/bin:$HOME/bin:$HOME/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` | Standard PATH with user-local bin and Go directories |
+| `PATH` | `$HOME/.local/bin:$HOME/bin:$HOME/go/bin`, then the image's own `PATH` (`/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` when it sets none) | User-local bin and Go directories, then whatever the image puts on its `PATH`: a [custom image](#custom-project-images)'s `ENV PATH=...` reaches agents, shells and language servers |
 | `LOOP_CHOWN_PATHS` | Colon-separated paths | Named volume mount targets and copy-file targets that need ownership adjustment by the container entrypoint |
 | `LOOP_GATE_ENABLED` | `1` | Set when the security gate is enabled. Entrypoint flips on this to `exec /usr/local/bin/loop syscallwrap -- "$@"` as root instead of plain `gosu "$AGENT_USER" "$@"` |
 | `LOOP_GATE_POLICY_FILE` | `/etc/loop/gate-policy.json` | Set when the security gate is enabled. Path inside the container to the gate's policy JSON (bind-mounted read-only from `{policyDir}/{CID}/gate-policy.json` on the host). Read by `loop syscallwrap` parent before installing the filter |

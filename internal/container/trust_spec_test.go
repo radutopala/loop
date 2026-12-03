@@ -78,6 +78,10 @@ func (c *specClient) CopyToContainer(_ context.Context, _, dst string, content i
 
 func (c *specClient) ContainerStart(context.Context, string) error { return nil }
 
+// ImageEnv: the image sets no environment, so the container keeps the
+// standard PATH.
+func (c *specClient) ImageEnv(context.Context, string) ([]string, error) { return nil, nil }
+
 func (c *specClient) ContainerWait(context.Context, string) (<-chan WaitResponse, <-chan error) {
 	waitCh := make(chan WaitResponse, 1)
 	waitCh <- WaitResponse{}

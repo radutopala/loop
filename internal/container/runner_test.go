@@ -135,6 +135,14 @@ func (m *MockDockerClient) RemoveImageAndContainers(ctx context.Context, imageNa
 	return args.Error(0)
 }
 
+func (m *MockDockerClient) ImageEnv(ctx context.Context, imageName string) ([]string, error) {
+	args := m.Called(ctx, imageName)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]string), args.Error(1)
+}
+
 func (m *MockDockerClient) ImageInspectLabels(ctx context.Context, imageName string) (map[string]string, error) {
 	args := m.Called(ctx, imageName)
 	if args.Get(0) == nil {
@@ -278,6 +286,7 @@ func TestRunnerSuite(t *testing.T) {
 
 func (s *RunnerSuite) SetupTest() {
 	s.client = new(MockDockerClient)
+	s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 	s.client.On("NetworkEnsure", mock.Anything, mock.Anything).Maybe().Return(nil)
 	s.sys = newDefaultMockSystem()
 	s.cfg = &config.Config{

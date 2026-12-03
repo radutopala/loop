@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -23,6 +24,8 @@ func DefaultEditorConfig() EditorConfig {
 		TabSize:              DefaultTabSize,
 		InsertSpaces:         true,
 		PreviewTabs:          true,
+		CodeIntelligence:     true,
+		CodeIntelligenceFrom: FromDefault,
 	}
 }
 
@@ -65,6 +68,17 @@ func (c EditorConfig) overlay(jc *jsonEditorConfig, from string) EditorConfig {
 	if jc.PreviewTabs != nil {
 		c.PreviewTabs = *jc.PreviewTabs
 	}
+	if jc.CodeIntelligence != nil {
+		c.CodeIntelligence, c.CodeIntelligenceFrom = *jc.CodeIntelligence, from
+	}
+	if len(jc.LanguageServers) > 0 {
+		merged := maps.Clone(c.LanguageServers)
+		if merged == nil {
+			merged = map[string]bool{}
+		}
+		maps.Copy(merged, jc.LanguageServers)
+		c.LanguageServers = merged
+	}
 	if len(jc.SearchExclude) > 0 {
 		merged := append([]string(nil), jc.SearchExclude...)
 		for _, g := range c.SearchExclude {
@@ -75,6 +89,13 @@ func (c EditorConfig) overlay(jc *jsonEditorConfig, from string) EditorConfig {
 		c.SearchExclude = merged
 	}
 	return c
+}
+
+// LanguageServerEnabled reports whether the editor runs language's server:
+// code intelligence is on and the language isn't turned off.
+func (c EditorConfig) LanguageServerEnabled(language string) bool {
+	on, set := c.LanguageServers[language]
+	return c.CodeIntelligence && (!set || on)
 }
 
 // Excluded reports whether a search skips the file or directory at the

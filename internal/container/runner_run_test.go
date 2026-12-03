@@ -60,6 +60,26 @@ func (s *RunnerSuite) TestRunHappyPath() {
 	s.client.AssertExpectations(s.T())
 }
 
+func (s *RunnerSuite) TestRunExtendsPathWithTheImages() {
+	ctx := context.Background()
+	for _, c := range s.client.ExpectedCalls {
+		if c.Method == "ImageEnv" {
+			c.Unset()
+		}
+	}
+	s.client.On("ImageEnv", ctx, "loop-agent:latest").
+		Return([]string{"CARGO_HOME=/usr/local/cargo", "PATH=/usr/local/cargo/bin:/usr/bin"}, nil)
+
+	s.setupMockRun(ctx, mock.MatchedBy(func(cfg *ContainerConfig) bool {
+		return slices.Contains(cfg.Env, "PATH=/home/testuser/.local/bin:/home/testuser/bin:/home/testuser/go/bin:/usr/local/cargo/bin:/usr/bin") &&
+			!slices.Contains(cfg.Env, "CARGO_HOME=/usr/local/cargo")
+	}), testContainerName, `{"type":"result","result":"ok","session_id":"sess-1","is_error":false}`)
+
+	_, err := s.runner.Run(ctx, &agent.AgentRequest{Messages: []agent.AgentMessage{{Role: "user", Content: "hi"}}, ChannelID: "ch-1"})
+	require.NoError(s.T(), err)
+	s.client.AssertExpectations(s.T())
+}
+
 func (s *RunnerSuite) TestRunForkSession() {
 	ctx := context.Background()
 	req := &agent.AgentRequest{
@@ -576,6 +596,7 @@ func (s *RunnerSuite) TestRunOutputErrors() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			s.client = new(MockDockerClient)
+			s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 			s.runner = NewDockerRunner(s.client, s.cfg, nil)
 			s.applyMockDefaults()
 
@@ -645,6 +666,7 @@ func (s *RunnerSuite) TestRunAuthConfig() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			s.client = new(MockDockerClient)
+			s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 			s.cfg.ClaudeCodeOAuthToken = tt.oauthToken
 			s.cfg.AnthropicAPIKey = tt.apiKey
 			s.runner = NewDockerRunner(s.client, s.cfg, nil)
@@ -703,6 +725,7 @@ func (s *RunnerSuite) TestRunProxyEnv() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			s.client = new(MockDockerClient)
+			s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 			s.runner = NewDockerRunner(s.client, s.cfg, nil)
 			s.applyMockDefaults()
 			// Re-register Getenv expectations with specific env vars first, catch-all last.

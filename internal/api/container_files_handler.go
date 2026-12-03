@@ -38,12 +38,20 @@ type containerFilesExistsResponse struct {
 	Results []containerFileExistsResult `json:"results"`
 }
 
-// channelContainer reports whether containerID is an agent container that
-// ran for channelID, for its parent, or for one of its threads: a task's
-// container runs for the channel while its replies go to a thread.
+// channelContainer reports whether containerID is the channel's shell
+// container, where the editor's language servers run, or an agent
+// container that ran for channelID, for its parent, or for one of its
+// threads: a task's container runs for the channel while its replies go to
+// a thread.
 func (s *Server) channelContainer(ctx context.Context, channelID, containerID string) bool {
 	info := s.containerRegistry.Get(containerID)
-	if info == nil || info.Type != container.ContainerTypeAgent {
+	if info == nil {
+		return false
+	}
+	if info.Type == container.ContainerTypeShell {
+		return info.ChannelID == channelID
+	}
+	if info.Type != container.ContainerTypeAgent {
 		return false
 	}
 	if info.ChannelID == channelID {

@@ -4,6 +4,8 @@ import { buildRawFileBase } from "../../api/files";
 import { DEFAULT_EDITOR_CONFIG, type RootEntry } from "../../api/loopApi";
 import type { EditorStateApi } from "../../hooks/useEditorState";
 import { closeWalkthrough, getOpenWalkthrough, goToStep, type OpenWalkthrough, pauseWalkthrough, playWalkthrough, setEditorSelection, useOpenWalkthrough } from "../../hooks/walkthroughStore";
+import type { LspConnection, LspConnectionState } from "../../lsp/connection";
+import { type LspView, useLsp } from "../../lsp/useLsp";
 import { ThemeProvider } from "../../ThemeContext";
 import { darkColors } from "../../theme";
 import { logErr } from "../../utils/log";
@@ -38,6 +40,11 @@ vi.mock("./askAgent", async (importOriginal) => ({
   askAgent: vi.fn(() => Promise.resolve()),
 }));
 
+vi.mock("../../lsp/useLsp", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lsp/useLsp")>()),
+  useLsp: vi.fn(() => ({ extension: null, connection: null, state: null })),
+}));
+
 vi.mock("../../utils/log", () => ({
   logErr: vi.fn(() => vi.fn()),
 }));
@@ -68,6 +75,9 @@ interface CapturedCodeEditorProps {
   tabSize: number;
   insertSpaces: boolean;
   readOnly?: boolean;
+  lspExtension?: unknown;
+  onNavBack?: () => void;
+  onNavForward?: () => void;
 }
 
 let lastCodeEditorProps: CapturedCodeEditorProps | null = null;
@@ -159,6 +169,9 @@ const makeState = (overrides: Partial<EditorStateApi> = {}): Api =>
     saveAllDirty: vi.fn(),
     clearError: vi.fn(),
     openFileAtLine: vi.fn(),
+    navRecord: vi.fn(),
+    navBack: vi.fn(),
+    navForward: vi.fn(),
     acceptPendingRefresh: vi.fn(),
     dismissPendingRefresh: vi.fn(),
     comparing: null,
@@ -613,6 +626,61 @@ describe("EditorPanel", () => {
       expect(screen.getByTestId("editor-notice").textContent).toContain("Format failed");
       fireEvent.click(screen.getByTestId("editor-notice-dismiss"));
       expect(state.dismissNotice).toHaveBeenCalled();
+    });
+
+    afterEach(() => {
+      vi.mocked(useLsp).mockReturnValue({ extension: null, connection: null, state: null });
+    });
+
+    it("gives the editor code intelligence and back and forward", () => {
+      const extension = { lsp: true };
+      vi.mocked(useLsp).mockReturnValue({ extension, connection: null, state: null } as unknown as LspView);
+      const { state } = mount({ selectedPath: "0:main.go" }, { channelId: "ch-7", dirPath: "/w/app" });
+      const opts = vi.mocked(useLsp).mock.lastCall![0];
+      expect(opts).toMatchObject({ channelId: "ch-7", rootPath: "/w/app", roots, config: state.editorConfig, selectedPath: "0:main.go", navRecord: state.navRecord });
+      opts.openFile("1:x.go");
+      expect(state.openFileAtLine).toHaveBeenCalledWith("1:x.go", null);
+      expect(lastCodeEditorProps!.lspExtension).toBe(extension);
+      expect(lastCodeEditorProps!.onNavBack).toBe(state.navBack);
+      expect(lastCodeEditorProps!.onNavForward).toBe(state.navForward);
+    });
+
+    describe("the language server's status", () => {
+      const restart = vi.fn();
+      const lspIn = (state: LspConnectionState | null, language = "go") => vi.mocked(useLsp).mockReturnValue({ extension: null, connection: { language, restart } as unknown as LspConnection, state });
+
+      it.each([null, "idle", "connecting", "ready", "closed"] as const)("says nothing while %s", (st) => {
+        lspIn(st);
+        mount();
+        expect(screen.queryByTestId("lsp-status")).toBeNull();
+      });
+
+      it("says a server isn't in the image, without a restart", () => {
+        lspIn("not_installed", "rust");
+        mount();
+        expect(screen.getByTestId("lsp-status").textContent).toContain("rust-analyzer isn't in this project's image");
+        expect(screen.queryByTestId("lsp-restart")).toBeNull();
+      });
+
+      it.each(["exited", "failed"] as const)("offers to restart a server that %s", (st) => {
+        lspIn(st, "python");
+        mount();
+        expect(screen.getByTestId("lsp-status").textContent).toContain("basedpyright stopped.");
+        fireEvent.click(screen.getByTestId("lsp-restart"));
+        expect(restart).toHaveBeenCalled();
+      });
+
+      it("stays closed until the trouble changes", () => {
+        lspIn("exited");
+        const { rerenderState } = mount();
+        fireEvent.click(screen.getByTestId("lsp-status-dismiss"));
+        expect(screen.queryByTestId("lsp-status")).toBeNull();
+        rerenderState({});
+        expect(screen.queryByTestId("lsp-status")).toBeNull();
+        lspIn("failed");
+        rerenderState({});
+        expect(screen.getByTestId("lsp-status")).toBeTruthy();
+      });
     });
 
     it("toggles HEAD diff and hides diff button for binary files", () => {

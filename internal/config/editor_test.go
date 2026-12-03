@@ -25,11 +25,13 @@ func (s *EditorConfigSuite) TestLoad() {
 		{"unset", ``, DefaultEditorConfig()},
 		{"empty block", `, "editor": {}`, DefaultEditorConfig()},
 		{"every field", `, "editor": {"follow_active_file": false, "format_on_save": true, "formatters": [{"glob": "*.go", "command": "gofmt"}]}`,
-			EditorConfig{FollowActiveFileFrom: FromGlobal, FormatOnSave: true, FormatOnSaveFrom: FromGlobal, Formatters: []Formatter{gofmt}, TabSize: DefaultTabSize, InsertSpaces: true, PreviewTabs: true}},
+			EditorConfig{FollowActiveFileFrom: FromGlobal, FormatOnSave: true, FormatOnSaveFrom: FromGlobal, Formatters: []Formatter{gofmt}, TabSize: DefaultTabSize, InsertSpaces: true, PreviewTabs: true, CodeIntelligence: true, CodeIntelligenceFrom: FromDefault}},
 		{"indent and save cleanups", `, "editor": {"tab_size": 2, "insert_spaces": false, "trim_trailing_whitespace": true, "insert_final_newline": true, "search_exclude": ["*.min.js"]}`,
-			EditorConfig{FollowActiveFile: true, FollowActiveFileFrom: FromDefault, FormatOnSaveFrom: FromDefault, TabSize: 2, TrimTrailingWhitespace: true, InsertFinalNewline: true, SearchExclude: []string{"*.min.js"}, PreviewTabs: true}},
+			EditorConfig{FollowActiveFile: true, FollowActiveFileFrom: FromDefault, FormatOnSaveFrom: FromDefault, TabSize: 2, TrimTrailingWhitespace: true, InsertFinalNewline: true, SearchExclude: []string{"*.min.js"}, PreviewTabs: true, CodeIntelligence: true, CodeIntelligenceFrom: FromDefault}},
 		{"tab behaviour", `, "editor": {"auto_save_on_blur": true, "preview_tabs": false}`,
-			EditorConfig{FollowActiveFile: true, FollowActiveFileFrom: FromDefault, FormatOnSaveFrom: FromDefault, TabSize: DefaultTabSize, InsertSpaces: true, AutoSaveOnBlur: true}},
+			EditorConfig{FollowActiveFile: true, FollowActiveFileFrom: FromDefault, FormatOnSaveFrom: FromDefault, TabSize: DefaultTabSize, InsertSpaces: true, AutoSaveOnBlur: true, CodeIntelligence: true, CodeIntelligenceFrom: FromDefault}},
+		{"code intelligence", `, "editor": {"code_intelligence": false, "language_servers": {"rust": false}}`,
+			EditorConfig{FollowActiveFile: true, FollowActiveFileFrom: FromDefault, FormatOnSaveFrom: FromDefault, TabSize: DefaultTabSize, InsertSpaces: true, PreviewTabs: true, CodeIntelligenceFrom: FromGlobal, LanguageServers: map[string]bool{"rust": false}}},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
@@ -86,6 +88,34 @@ func (s *EditorConfigSuite) TestOverlaySearchExclude() {
 	got := base.overlay(&jsonEditorConfig{SearchExclude: []string{"gen/**", "dist"}}, FromProject)
 	require.Equal(s.T(), []string{"gen/**", "dist", "*.min.js"}, got.SearchExclude)
 	require.Equal(s.T(), []string{"dist", "*.min.js"}, base.SearchExclude, "the layer below keeps its globs")
+}
+
+func (s *EditorConfigSuite) TestOverlayLanguageServers() {
+	base := DefaultEditorConfig().overlay(&jsonEditorConfig{LanguageServers: map[string]bool{"go": true, "rust": false}}, FromGlobal)
+	got := base.overlay(&jsonEditorConfig{LanguageServers: map[string]bool{"rust": true, "python": false}}, FromProject)
+	require.Equal(s.T(), map[string]bool{"go": true, "rust": true, "python": false}, got.LanguageServers)
+	require.Equal(s.T(), map[string]bool{"go": true, "rust": false}, base.LanguageServers, "the layer below keeps its entries")
+}
+
+func (s *EditorConfigSuite) TestLanguageServerEnabled() {
+	off := false
+	tests := []struct {
+		name     string
+		layer    *jsonEditorConfig
+		language string
+		want     bool
+	}{
+		{"default", nil, "go", true},
+		{"listed on", &jsonEditorConfig{LanguageServers: map[string]bool{"go": true}}, "go", true},
+		{"listed off", &jsonEditorConfig{LanguageServers: map[string]bool{"rust": false}}, "rust", false},
+		{"other listed", &jsonEditorConfig{LanguageServers: map[string]bool{"rust": false}}, "python", true},
+		{"all off", &jsonEditorConfig{CodeIntelligence: &off, LanguageServers: map[string]bool{"go": true}}, "go", false},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			require.Equal(s.T(), tc.want, DefaultEditorConfig().overlay(tc.layer, FromProject).LanguageServerEnabled(tc.language))
+		})
+	}
 }
 
 func (s *EditorConfigSuite) TestExcluded() {

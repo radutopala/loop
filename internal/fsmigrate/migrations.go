@@ -369,6 +369,13 @@ var migrations = []Migration{
 		Description: "refresh container/ files: Chrome sidecar without HeadlessChrome in its user agent",
 		Apply:       refreshContainerFiles,
 	},
+	{
+		// The editor's code intelligence runs basedpyright for Python files
+		// and tsgo for TypeScript and JavaScript in the shell container; the
+		// refreshed Dockerfile installs them.
+		Description: "refresh container/ files: basedpyright and tsgo for the editor's code intelligence",
+		Apply:       refreshContainerFiles,
+	},
 }
 
 // adoptProjectConfigs trusts the project config of every project checkout

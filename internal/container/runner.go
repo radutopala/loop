@@ -104,6 +104,7 @@ type DockerClient interface {
 	RemoveVolume(ctx context.Context, name string) error
 	RemoveImageAndContainers(ctx context.Context, imageName string) error
 	ImageInspectLabels(ctx context.Context, imageName string) (map[string]string, error)
+	ImageEnv(ctx context.Context, imageName string) ([]string, error)
 	ContainerList(ctx context.Context, labelKey, labelValue string) ([]string, error)
 	ListContainerInfos(ctx context.Context) ([]*ContainerInfo, error)
 	CopyToContainer(ctx context.Context, containerID, dstPath string, content io.Reader) error
@@ -737,7 +738,10 @@ func (r *DockerRunner) createAndStartContainer(
 
 	apiURL := AgentAPIBase(cfg)
 
-	env, err := r.buildContainerEnv(cfg, channelID, apiURL)
+	// An image that can't be inspected keeps the standard PATH; the create
+	// reports a missing image itself.
+	imageEnv, _ := r.client.ImageEnv(ctx, cfg.ContainerImage)
+	env, err := r.buildContainerEnv(cfg, channelID, apiURL, imageEnv)
 	if err != nil {
 		return "", "", "", false, err
 	}

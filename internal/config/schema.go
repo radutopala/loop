@@ -485,6 +485,23 @@ func buildSchema(goos string) *ConfigSchema {
 						Description: "Single-click opens files in a transient preview tab. Double-click or an edit keeps it.",
 						Default:     true,
 					},
+					"code_intelligence": {
+						Type:        "boolean",
+						Title:       "Code Intelligence",
+						Description: "Go to definition, references, hover, completion and diagnostics from language servers, run in the channel's shell container from the project's image.",
+						Default:     true,
+					},
+					"language_servers": {
+						Type:        "object",
+						Title:       "Language Servers",
+						Description: "Turn single languages' servers off (or back on): a project's entries override the global ones. A language not listed is on.",
+						Properties: map[string]*SchemaProperty{
+							"go":         {Type: "boolean", Title: "Go (gopls)", Default: true},
+							"python":     {Type: "boolean", Title: "Python (basedpyright)", Default: true},
+							"rust":       {Type: "boolean", Title: "Rust (rust-analyzer)", Default: true},
+							"typescript": {Type: "boolean", Title: "TypeScript and JavaScript (tsgo)", Default: true},
+						},
+					},
 				},
 			},
 

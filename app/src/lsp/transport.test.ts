@@ -1,0 +1,47 @@
+import { describe, expect, it, vi } from "vitest";
+import { asWebSocket, FakeSocket } from "../test/lsp-fake-socket";
+import { socketTransport } from "./transport";
+
+describe("socketTransport", () => {
+  it("holds messages until the socket opens and drops them once closed", () => {
+    const ws = new FakeSocket();
+    const onClose = vi.fn();
+    const t = socketTransport(asWebSocket(ws), onClose);
+    t.send("a");
+    t.send("b");
+    expect(ws.sent).toEqual([]);
+    ws.open();
+    expect(ws.sent).toEqual(["a", "b"]);
+    t.send("c");
+    expect(ws.sent).toEqual(["a", "b", "c"]);
+
+    ws.end(4404, "not_installed");
+    expect(onClose).toHaveBeenCalledWith(4404, "not_installed");
+    t.send("d");
+    expect(ws.sent).toEqual(["a", "b", "c"]);
+    t.close();
+    expect(ws.closed).toBe(true);
+  });
+
+  it("drops what was waiting when the socket never opens", () => {
+    const ws = new FakeSocket();
+    const t = socketTransport(asWebSocket(ws), () => {});
+    t.send("a");
+    ws.end(1006);
+    ws.open();
+    expect(ws.sent).toEqual([]);
+  });
+
+  it("hands text frames to its subscribers", () => {
+    const ws = new FakeSocket();
+    const t = socketTransport(asWebSocket(ws), () => {});
+    const h = vi.fn();
+    t.subscribe(h);
+    ws.receive("{}");
+    ws.receive(new ArrayBuffer(2));
+    expect(h).toHaveBeenCalledExactlyOnceWith("{}");
+    t.unsubscribe(h);
+    ws.receive("{}");
+    expect(h).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,0 +1,45 @@
+import type { Transport } from "@codemirror/lsp-client";
+
+/** A Transport over a WebSocket carrying one JSON-RPC message per text
+ *  frame. Messages sent before the socket opens wait for it; ones sent
+ *  after it closes are dropped. */
+export interface SocketTransport extends Transport {
+  /** Closes the socket. */
+  close(): void;
+}
+
+// WebSocket ready states.
+const CONNECTING = 0;
+const OPEN = 1;
+
+export function socketTransport(ws: WebSocket, onClose: (code: number, reason: string) => void): SocketTransport {
+  const handlers = new Set<(value: string) => void>();
+  let queued: string[] = [];
+  ws.onopen = () => {
+    for (const msg of queued) ws.send(msg);
+    queued = [];
+  };
+  ws.onmessage = (event: MessageEvent) => {
+    if (typeof event.data !== "string") return;
+    for (const h of handlers) h(event.data);
+  };
+  ws.onclose = (event: CloseEvent) => {
+    queued = [];
+    onClose(event.code, event.reason);
+  };
+  return {
+    send(message) {
+      if (ws.readyState === CONNECTING) queued.push(message);
+      else if (ws.readyState === OPEN) ws.send(message);
+    },
+    subscribe(handler) {
+      handlers.add(handler);
+    },
+    unsubscribe(handler) {
+      handlers.delete(handler);
+    },
+    close() {
+      ws.close();
+    },
+  };
+}

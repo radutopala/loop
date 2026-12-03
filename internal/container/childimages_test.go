@@ -39,6 +39,7 @@ func TestChildImagesSuite(t *testing.T) {
 
 func (s *ChildImagesSuite) SetupTest() {
 	s.client = new(MockDockerClient)
+	s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 	s.files = map[string][]byte{}
 	s.events = nil
 	s.writeErr = nil

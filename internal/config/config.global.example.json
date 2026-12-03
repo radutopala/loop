@@ -113,7 +113,9 @@
   //  "insert_final_newline": false,
   //  "search_exclude": ["*.min.js"],
   //  "auto_save_on_blur": false, // save the open tabs when the window loses focus
-  //  "preview_tabs": true // a click opens a transient tab
+  //  "preview_tabs": true, // a click opens a transient tab
+  //  "code_intelligence": true, // language servers in the shell container
+  //  "language_servers": { "rust": false } // turn single languages off
   //},
 
   // Profiling: serve the daemon's Go pprof profiles at
