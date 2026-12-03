@@ -142,6 +142,7 @@ func (s *Session) notifyChanges(events []FileEvent) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	if !s.initialized {
+		s.Logger.Debug("lsp: file changes before initialized, dropped", "count", len(events))
 		return
 	}
 	msg, _ := json.Marshal(map[string]any{

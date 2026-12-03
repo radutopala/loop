@@ -177,6 +177,7 @@ func (s *SessionSuite) TestBridgesAndShutsDown() {
 
 	// Changes before initialized are dropped; after, they are sent.
 	s.changes <- []FileEvent{{URI: "file:///p/early.go", Type: FileChanged}}
+	require.Eventually(s.T(), func() bool { return strings.Contains(s.log.String(), "before initialized, dropped") }, 5*time.Second, time.Millisecond)
 	s.conn.in <- []byte(`{"jsonrpc":"2.0","method":"initialized","params":{}}`)
 	require.Equal(s.T(), `{"jsonrpc":"2.0","method":"initialized","params":{}}`, s.readServerInput())
 	s.changes <- []FileEvent{{URI: "file:///p/a.go", Type: FileChanged}}
