@@ -115,6 +115,9 @@ type MessageEventData struct {
 	NotBefore int64 `json:"not_before,omitempty"`
 	// Forkable is set on an agent reply the conversation can be forked at.
 	Forkable bool `json:"forkable,omitempty"`
+	// ContainerID is the container the run's agent runs in: a path in this
+	// event names a file there.
+	ContainerID string `json:"container_id,omitempty"`
 }
 
 // MessagesProcessedData is the payload for messages.processed events.
@@ -187,11 +190,17 @@ type ToolUseEventData struct {
 	ToolUseID string `json:"tool_use_id,omitempty"`
 	ToolName  string `json:"tool_name"`
 	Input     string `json:"input"`
+	// ContainerID is the container the run's agent runs in: a path in this
+	// event names a file there.
+	ContainerID string `json:"container_id,omitempty"`
 }
 
 // AgentThinkingEventData is the payload for agent.thinking events.
 type AgentThinkingEventData struct {
 	Text string `json:"text"`
+	// ContainerID is the container the run's agent runs in: a path in this
+	// event names a file there.
+	ContainerID string `json:"container_id,omitempty"`
 }
 
 // ToolResultEventData is the payload for tool.result events. Output is already
@@ -201,6 +210,9 @@ type ToolResultEventData struct {
 	ToolUseID string `json:"tool_use_id,omitempty"`
 	Output    string `json:"output"`
 	IsError   bool   `json:"is_error,omitempty"`
+	// ContainerID is the container the run's agent runs in: a path in this
+	// event names a file there.
+	ContainerID string `json:"container_id,omitempty"`
 }
 
 // AgentActivityEventData is the payload for agent.activity events.

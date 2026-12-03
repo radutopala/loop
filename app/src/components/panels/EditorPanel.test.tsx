@@ -67,6 +67,7 @@ interface CapturedCodeEditorProps {
   compareSource: "disk" | "head";
   tabSize: number;
   insertSpaces: boolean;
+  readOnly?: boolean;
 }
 
 let lastCodeEditorProps: CapturedCodeEditorProps | null = null;
@@ -471,6 +472,34 @@ describe("EditorPanel", () => {
     });
   });
 
+  describe("a file in an agent container", () => {
+    const KEY = "ctr:abc:/tmp/run/page.html";
+
+    it("opens it read-only, with no HEAD diff or HTML base, and says where it is", async () => {
+      const { rerenderState } = mount({ openTabs: [KEY, "0:a.ts"], selectedPath: KEY, fileContent: "<p>x</p>" });
+      expect(lastCodeEditorProps?.readOnly).toBe(true);
+      expect(lastCodeEditorProps?.selectedRelPath).toBe("/tmp/run/page.html");
+      expect(lastCodeEditorProps?.htmlBaseURL).toBeNull();
+      expect(screen.queryByTitle(/HEAD/)).toBeNull();
+      expect(tabAt(0).textContent).toContain("page.html");
+      // A selection names the file by its path in the container.
+      lastCodeEditorProps?.onSelectionChange({ start_line: 1, end_line: 1, text: "x" });
+      expect(setEditorSelection).toHaveBeenCalledWith("ch-1", { path: "/tmp/run/page.html", start_line: 1, end_line: 1, text: "x" });
+
+      fireEvent.mouseEnter(tabAt(0).parentElement!);
+      expect(await screen.findByText(/read-only, in the agent's container/)).toBeTruthy();
+      expect(screen.getByText(/\/tmp\/run\/page\.html$/)).toBeTruthy();
+      fireEvent.mouseLeave(tabAt(0).parentElement!);
+
+      rerenderState({ deletedTabs: new Set([KEY]) });
+      fireEvent.mouseEnter(tabAt(0).parentElement!);
+      expect(await screen.findByText(/gone from the agent's container/)).toBeTruthy();
+
+      rerenderState({ selectedPath: "0:a.ts" });
+      expect(lastCodeEditorProps?.readOnly).toBe(false);
+    });
+  });
+
   describe("tab context menu", () => {
     it("opens menu for a clean non-preview tab, runs bulk/unpin/reveal/copy actions, and closes", () => {
       const { state } = mount({
@@ -538,6 +567,14 @@ describe("EditorPanel", () => {
       fireEvent.contextMenu(t3, { clientX: 50, clientY: 20 });
       fireEvent.click(menuItem("Copy absolute path"));
       expect(writeText).toHaveBeenCalledWith("/w/app/d.ts");
+    });
+
+    it("offers only closing and the path for a file in an agent container", () => {
+      mount({ openTabs: ["ctr:abc:/tmp/x.output"], selectedPath: "ctr:abc:/tmp/x.output", previewTabsEnabled: false });
+      fireEvent.contextMenu(screen.getByTestId("editor-tab"), { clientX: 10, clientY: 10 });
+      expect(menuLabels()).toEqual(["Close", "Close saved", "Copy path"]);
+      fireEvent.click(menuItem("Copy path"));
+      expect(writeText).toHaveBeenCalledWith("/tmp/x.output");
     });
 
     it("shows Pin tab for preview tab and omits Pin/Unpin when unsaved or previewTabsEnabled is false", () => {

@@ -132,14 +132,15 @@ type liveRun struct {
 
 // liveHookLog records what a live session reports through its hooks.
 type liveHookLog struct {
-	ended     chan string
-	restarted chan string
-	system    chan string
-	prompts   chan string
-	activity  chan string
-	begun     chan struct{}
-	done      chan liveRun
-	taken     chan string
+	ended      chan string
+	restarted  chan string
+	system     chan string
+	prompts    chan string
+	activity   chan string
+	begun      chan struct{}
+	done       chan liveRun
+	taken      chan string
+	containers chan string
 }
 
 func newLiveHookLog() *liveHookLog {
@@ -152,6 +153,8 @@ func newLiveHookLog() *liveHookLog {
 		begun:     make(chan struct{}, 16),
 		done:      make(chan liveRun, 16),
 		taken:     make(chan string, 16),
+		// containers gets the container each own turn reports.
+		containers: make(chan string, 16),
 	}
 }
 
@@ -164,7 +167,10 @@ func (l *liveHookLog) hooks(turns chan string) agent.LiveHooks {
 			if turns == nil {
 				return nil, nil
 			}
-			req := &agent.AgentRequest{OnTurn: func(text string, _ agent.TurnRef) { turns <- text }}
+			req := &agent.AgentRequest{
+				OnTurn:      func(text string, _ agent.TurnRef) { turns <- text },
+				OnContainer: func(id string) { l.containers <- id },
+			}
 			return req, func(resp *agent.AgentResponse, err error) { l.done <- liveRun{resp, err} }
 		},
 		Activity: func(activity, detail string) { l.activity <- activity + "=" + detail },
@@ -313,6 +319,7 @@ func (s *RunnerSuite) TestLiveSessionTurns() {
 		record("activity background_tasks=%s", agent.BackgroundSummary(tasks))
 	}
 	req.OnSession = func(id string) { record("session %s", id) }
+	req.OnContainer = func(id string) { record("container %s", id) }
 
 	run := s.goRun(context.Background(), &req)
 	require.Equal(s.T(), string(turnLine(liveTurnUUID, planModePromptPrefix+"hello")), waitFor(s.T(), proc.stdin))
@@ -330,6 +337,7 @@ func (s *RunnerSuite) TestLiveSessionTurns() {
 	}, got.resp)
 	mu.Lock()
 	require.Equal(s.T(), []string{
+		"container live-1",
 		"session sess-1",
 		"activity model=claude-x",
 		"turn Hello u1",
@@ -788,6 +796,7 @@ func (s *RunnerSuite) TestLiveOwnTurns() {
 		`{"type":"result","result":"finished","session_id":"sess-1","num_turns":1}`,
 	)
 	waitFor(s.T(), log.begun)
+	require.Equal(s.T(), "live-1", waitFor(s.T(), log.containers))
 	require.Equal(s.T(), "task done", waitFor(s.T(), turns))
 	got := waitFor(s.T(), log.done)
 	require.NoError(s.T(), got.err)

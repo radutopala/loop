@@ -207,6 +207,16 @@ func (m *mockDockerClient) LatestClaudeVersion() string {
 	return args.String(0)
 }
 
+// StatContainerFile and ReadContainerFile make mockDockerClient satisfy
+// api.ContainerFiles, as the real docker client does.
+func (m *mockDockerClient) StatContainerFile(context.Context, string, string) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockDockerClient) ReadContainerFile(context.Context, string, string, int64) ([]byte, error) {
+	return nil, nil
+}
+
 // OOMEvents makes mockDockerClient satisfy container.OOMEventStreamer, so
 // serve() exercises its OOM-watcher wiring path in tests. Not part of
 // container.DockerClient itself — a real docker client optionally

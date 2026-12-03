@@ -95,6 +95,9 @@ export interface Message {
   // Set on bot text rows that recorded where they sit in Claude's transcript:
   // the conversation can be forked at them. Pre-feature rows lack it.
   forkable?: boolean;
+  // The container the agent run that wrote the row ran in: a path in it
+  // names a file there. Missing on rows no run wrote and on older rows.
+  container_id?: string;
   // Unix-seconds timestamp before which a delayed (queue_message with a delay)
   // message runs. Missing/0 = immediate. While in the future the UI shows a
   // live countdown until it fires.
@@ -116,11 +119,11 @@ export interface Message {
 // canonical order the user saw live. The `compacting` kind is a marker
 // (no payload fields) emitted whenever the runner reports a /compact pass.
 export type TimelineItem =
-  | { kind: "message"; position: number; id: number; data: Message; trigger_msg_id?: string }
-  | { kind: "thinking"; position: number; id: number; text: string; truncated?: boolean; trigger_msg_id?: string }
-  | { kind: "tool_use"; position: number; id: number; tool_use_id: string; tool_name: string; tool_input: string; truncated?: boolean; trigger_msg_id?: string }
-  | { kind: "tool_result"; position: number; id: number; tool_use_id: string; text: string; is_error?: boolean; truncated?: boolean; trigger_msg_id?: string }
-  | { kind: "compacting"; position: number; id: number; trigger_msg_id?: string };
+  | { kind: "message"; position: number; id: number; data: Message; trigger_msg_id?: string; container_id?: string }
+  | { kind: "thinking"; position: number; id: number; text: string; truncated?: boolean; trigger_msg_id?: string; container_id?: string }
+  | { kind: "tool_use"; position: number; id: number; tool_use_id: string; tool_name: string; tool_input: string; truncated?: boolean; trigger_msg_id?: string; container_id?: string }
+  | { kind: "tool_result"; position: number; id: number; tool_use_id: string; text: string; is_error?: boolean; truncated?: boolean; trigger_msg_id?: string; container_id?: string }
+  | { kind: "compacting"; position: number; id: number; trigger_msg_id?: string; container_id?: string };
 
 export interface TimelineCursor {
   position: number;
@@ -155,6 +158,7 @@ export interface MessageCreatedData {
   trigger_msg_id?: string;
   forkable?: boolean;
   not_before?: number;
+  container_id?: string;
 }
 
 export interface MessageUpdatedData {
@@ -192,16 +196,22 @@ export interface ToolUseData {
   tool_use_id?: string;
   tool_name: string;
   input: string;
+  // The container the run's agent runs in.
+  container_id?: string;
 }
 
 export interface AgentThinkingData {
   text: string;
+  // The container the run's agent runs in.
+  container_id?: string;
 }
 
 export interface ToolResultData {
   tool_use_id?: string;
   output: string;
   is_error?: boolean;
+  // The container the run's agent runs in.
+  container_id?: string;
 }
 
 export interface AgentActivityData {

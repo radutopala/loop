@@ -5,11 +5,13 @@ import {
   buildFileUrl,
   buildRawFileBase,
   CopyTargetExistsError,
+  checkContainerFilesExist,
   checkFilesExist,
   copyFile,
   createDir,
   deleteFile,
   FileNotFoundError,
+  fetchContainerFile,
   fetchEditorConfig,
   fetchFileContent,
   fetchFiles,
@@ -288,6 +290,49 @@ describe("copyFile", () => {
     await expect(copyFile("ch1", "a", "b")).rejects.toThrow(/^outside the root$/);
     fail();
     await expect(copyFile("ch1", "a", "b")).rejects.toThrow("Failed to copy: Bad");
+  });
+});
+
+describe("checkContainerFilesExist", () => {
+  it("POSTs the container and paths and returns the results", async () => {
+    json({ results: [{ path: "/tmp/a", exists: true }] });
+    await expect(checkContainerFilesExist("ch1", "ctr", ["/tmp/a"])).resolves.toEqual([{ path: "/tmp/a", exists: true }]);
+    expect(sent()).toEqual({ url: `${API}/api/channels/ch1/container-files/exists`, method: "POST", body: '{"container_id":"ctr","paths":["/tmp/a"]}' });
+  });
+
+  it("returns an empty list when the reply has none", async () => {
+    json({});
+    await expect(checkContainerFilesExist("ch1", "ctr", ["/tmp/a"])).resolves.toEqual([]);
+  });
+
+  it("throws when the container can't be read", async () => {
+    fail(404);
+    await expect(checkContainerFilesExist("ch1", "ctr", ["/tmp/a"])).rejects.toThrow("Failed to check container files: Bad");
+  });
+});
+
+describe("fetchContainerFile", () => {
+  it("GETs the file from the container and returns the text", async () => {
+    respond("hello");
+    await expect(fetchContainerFile("ch1", "ctr", "/tmp/a b")).resolves.toEqual({ content: "hello", binary: false });
+    expect(sent().url).toBe(`${API}/api/channels/ch1/container-file?container_id=ctr&path=%2Ftmp%2Fa+b`);
+  });
+
+  it("reports a binary file without its content", async () => {
+    respond("\u0000", { headers: { "X-File-Binary": "true" } });
+    await expect(fetchContainerFile("ch1", "ctr", "/tmp/a")).resolves.toEqual({ content: "", binary: true });
+  });
+
+  it("throws FileNotFoundError on 404", async () => {
+    fail(404);
+    await expect(fetchContainerFile("ch1", "ctr", "/tmp/a")).rejects.toBeInstanceOf(FileNotFoundError);
+  });
+
+  it("throws a plain error on other failures", async () => {
+    fail();
+    const err = await fetchContainerFile("ch1", "ctr", "/tmp/a").catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(FileNotFoundError);
+    expect((err as Error).message).toBe("Failed to fetch file: Bad");
   });
 });
 

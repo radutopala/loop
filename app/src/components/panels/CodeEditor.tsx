@@ -194,6 +194,8 @@ interface CodeEditorProps {
   tabSize?: number;
   /** Indent with spaces rather than a tab. */
   insertSpaces?: boolean;
+  /** The file can't be edited: one in an agent's container. */
+  readOnly?: boolean;
 }
 
 export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
@@ -226,6 +228,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     compareSource = "disk",
     tabSize = 4,
     insertSpaces = true,
+    readOnly = false,
   },
   ref,
 ) {
@@ -238,6 +241,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const indentCompartment = useRef(new Compartment());
   const indentRef = useRef({ tabSize, insertSpaces });
   indentRef.current = { tabSize, insertSpaces };
+  // Read when the view is built: a file's view is rebuilt when another opens.
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   const compareWithRef = useRef(compareWith);
   compareWithRef.current = compareWith;
   const compareSourceRef = useRef(compareSource);
@@ -409,6 +415,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
 
     const lang = selectedRelPath ? getLangExtension(selectedRelPath) : null;
     if (lang) extensions.push(lang);
+    if (readOnlyRef.current) extensions.push(EditorState.readOnly.of(true));
 
     const state = EditorState.create({
       doc: fileContent,

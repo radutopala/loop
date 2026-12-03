@@ -332,6 +332,9 @@ type messageResponse struct {
 	EditHoldUntil int64 `json:"edit_hold_until,omitempty"`
 	// Forkable is set on an agent reply the conversation can be forked at.
 	Forkable bool `json:"forkable,omitempty"`
+	// ContainerID is the container the agent run that wrote the message ran
+	// in: a path in it names a file there.
+	ContainerID string `json:"container_id,omitempty"`
 }
 
 type messagesListResponse struct {
@@ -358,6 +361,7 @@ func toMessageResponse(m *db.Message) messageResponse {
 		NotBefore:     m.NotBefore,
 		EditHoldUntil: m.EditHoldUntil,
 		Forkable:      m.Forkable,
+		ContainerID:   m.ContainerID,
 	}
 }
 

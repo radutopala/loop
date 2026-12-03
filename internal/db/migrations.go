@@ -722,6 +722,9 @@ var migrations = []migration{
 		PRIMARY KEY (channel_id, tag_id)
 	)`),
 	sqlMigration(`CREATE INDEX IF NOT EXISTS idx_channel_tags_tag ON channel_tags(tag_id)`),
+	// container_id is the container the agent run that wrote the row ran
+	// in: a path a tool used there names a file in that container.
+	sqlMigration(`ALTER TABLE messages ADD COLUMN container_id TEXT NOT NULL DEFAULT ''`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

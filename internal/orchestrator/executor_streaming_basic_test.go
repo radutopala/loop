@@ -314,7 +314,7 @@ func (s *TaskExecutorSuite) TestStreamingThreadCreationFailsFallsBack() {
 	s.bot.On("CreateSimpleThread", s.ctx, "ch12", "task #12 (`0 * * * *`) fallback task", "").Return("", errors.New("thread error")).Once()
 	for _, kind := range []db.MessageKind{db.MessageKindToolUse, db.MessageKindThinking, db.MessageKindToolResult, db.MessageKindCompacting} {
 		s.store.On("InsertAgentEvent", mock.Anything, mock.MatchedBy(func(m *db.Message) bool {
-			return m.ChannelID == "ch12" && m.ChatID == 120 && m.Kind == kind
+			return m.ChannelID == "ch12" && m.ChatID == 120 && m.Kind == kind && m.ContainerID == "ctr-12"
 		})).Return(nil).Once()
 	}
 
@@ -322,6 +322,7 @@ func (s *TaskExecutorSuite) TestStreamingThreadCreationFailsFallsBack() {
 		return req.ChannelID == "ch12" && req.OnTurn != nil
 	})).Run(func(args mock.Arguments) {
 		req := args.Get(1).(*agent.AgentRequest)
+		req.OnContainer("ctr-12")
 		req.OnToolUse("toolu_f", "Read", "/x")
 		req.OnThinking("plan")
 		req.OnToolResult("toolu_f", "contents", false)
@@ -349,11 +350,11 @@ func (s *TaskExecutorSuite) TestStreamingThreadCreationFailsFallsBack() {
 		return d.ThreadID == "" && (d.Status == "running" || d.Status == "completed")
 	})).Twice()
 	eb.On("BroadcastToolUse", "ch12", mock.Anything).Once()
-	eb.On("BroadcastAgentThinking", "ch12", events.AgentThinkingEventData{Text: "plan"}).Once()
-	eb.On("BroadcastToolResult", "ch12", events.ToolResultEventData{ToolUseID: "toolu_f", Output: "contents"}).Once()
+	eb.On("BroadcastAgentThinking", "ch12", events.AgentThinkingEventData{Text: "plan", ContainerID: "ctr-12"}).Once()
+	eb.On("BroadcastToolResult", "ch12", events.ToolResultEventData{ToolUseID: "toolu_f", Output: "contents", ContainerID: "ctr-12"}).Once()
 	eb.On("BroadcastAgentActivity", "ch12", events.AgentActivityEventData{Activity: "compacting"}).Once()
 	eb.On("BroadcastMessageCreated", "ch12", mock.MatchedBy(func(d events.MessageEventData) bool {
-		return d.IsBot
+		return d.IsBot && d.ContainerID == "ctr-12"
 	})).Twice()
 
 	resp, err := s.executor.ExecuteTask(s.ctx, task)

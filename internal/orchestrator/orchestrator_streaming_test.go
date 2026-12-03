@@ -249,8 +249,13 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingOnToolUseBroadcasts() {
 	s.store.On("IsChannelActive", s.ctx, "ch1").Return(true, nil)
 	s.store.On("GetChannel", s.ctx, "ch1").Return(&db.Channel{ID: 1, ChannelID: "ch1", Active: true}, nil)
 	s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{ID: 1, ChannelID: "ch1", Active: true}, nil).Maybe()
-	s.store.On("InsertMessage", s.ctx, mock.Anything).Return(nil)
-	s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(nil).Maybe()
+	s.store.On("InsertMessage", s.ctx, mock.MatchedBy(func(m *db.Message) bool {
+		return !m.IsBot || m.ContainerID == "ctr-1"
+	})).Return(nil)
+	// The run's rows name the container it ran in.
+	s.store.On("InsertAgentEvent", mock.Anything, mock.MatchedBy(func(m *db.Message) bool {
+		return m.ContainerID == "ctr-1"
+	})).Return(nil).Once()
 	s.store.On("UpsertPausedChannel", mock.Anything, mock.Anything).Return(nil).Maybe()
 	s.bot.On("SendTyping", mock.Anything, "ch1").Return(nil).Maybe()
 	s.store.On("GetRecentMessages", s.ctx, "ch1", 50).Return([]*db.Message{}, nil)
@@ -259,6 +264,7 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingOnToolUseBroadcasts() {
 		if req.OnToolUse == nil {
 			return false
 		}
+		req.OnContainer("ctr-1")
 		req.OnToolUse("toolu_b", "Bash", "go test ./...")
 		req.OnTurn("done", agent.TurnRef{})
 		return true
@@ -274,10 +280,11 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingOnToolUseBroadcasts() {
 	eb.On("BroadcastMessageCreated", "ch1", mock.Anything).Return()
 	eb.On("BroadcastAgentStatus", "ch1", mock.Anything).Return()
 	eb.On("BroadcastToolUse", "ch1", mock.MatchedBy(func(d events.ToolUseEventData) bool {
-		return d.ToolName == "Bash" && d.Input == "go test ./..."
+		return d.ToolName == "Bash" && d.Input == "go test ./..." && d.ContainerID == "ctr-1"
 	})).Once()
 
 	s.orch.HandleMessage(s.ctx, msg)
+	s.store.AssertExpectations(s.T())
 
 	eb.AssertCalled(s.T(), "BroadcastToolUse", "ch1", mock.Anything)
 	eb.AssertExpectations(s.T())

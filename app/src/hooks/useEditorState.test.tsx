@@ -11,6 +11,7 @@ import {
   deleteFile,
   type EditorConfig,
   FileNotFoundError,
+  fetchContainerFile,
   fetchEditorConfig,
   fetchFileContent,
   fetchFiles,
@@ -33,6 +34,7 @@ vi.mock("../api/loopApi", async (importOriginal) => ({
   copyFile: vi.fn(),
   createDir: vi.fn(),
   deleteFile: vi.fn(),
+  fetchContainerFile: vi.fn(),
   fetchEditorConfig: vi.fn(),
   fetchFileContent: vi.fn(),
   fetchFiles: vi.fn(),
@@ -411,6 +413,56 @@ describe("useEditorState", () => {
       vi.mocked(buildFileUrl).mockClear();
       act(() => clearContentCaps());
       expect(buildFileUrl).toHaveBeenCalledWith(CH, "doc.pdf", 0, 0);
+    });
+  });
+
+  describe("a file in an agent container", () => {
+    const KEY = "ctr:abc:/tmp/shot.png";
+
+    it("reads the file from the container as text, with no media, git gutter or save", async () => {
+      vi.mocked(fetchContainerFile).mockResolvedValue({ content: "out", binary: false });
+      const { result } = await mount();
+      const editor = new FakeEditor("out");
+      result.current.codeEditorRef.current = editor;
+      vi.mocked(fetchDiff).mockClear();
+      act(() => result.current.promoteFile(KEY));
+      await flush();
+      expect(fetchContainerFile).toHaveBeenCalledWith(CH, "abc", "/tmp/shot.png");
+      expect(fetchFileContent).not.toHaveBeenCalledWith(CH, "/tmp/shot.png", expect.anything());
+      expect(result.current.fileContent).toBe("out");
+      expect(buildFileUrl).not.toHaveBeenCalled();
+      expect(fetchDiff).not.toHaveBeenCalled();
+
+      act(() => result.current.markDirty());
+      act(() => result.current.saveFile());
+      expect(saveFileContent).not.toHaveBeenCalled();
+
+      // Focus, a tree refresh and an agent's edit read it again from the container.
+      vi.mocked(fetchContainerFile).mockClear();
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await flush();
+      await act(() => result.current.refreshTree());
+      expect(fetchContainerFile).toHaveBeenCalledTimes(2);
+    });
+
+    it("reopens a kept container tab from the container", async () => {
+      vi.mocked(fetchContainerFile).mockResolvedValue({ content: "kept", binary: false });
+      persistTabs({ tabs: [KEY], selected: KEY });
+      const { result } = await mount();
+      expect(fetchContainerFile).toHaveBeenCalledWith(CH, "abc", "/tmp/shot.png");
+      expect(result.current.fileContent).toBe("kept");
+    });
+
+    it("says there's no HEAD to compare with", async () => {
+      vi.mocked(fetchContainerFile).mockResolvedValue({ content: "out", binary: false });
+      const { result } = await mount();
+      act(() => result.current.promoteFile(KEY));
+      await flush();
+      act(() => result.current.toggleHeadCompare());
+      expect(fetchFileContent).not.toHaveBeenCalledWith(CH, expect.anything(), expect.anything(), "HEAD");
+      expect(result.current.notice).toEqual({ pathKey: KEY, message: "A file in a container isn't in a git repository." });
     });
   });
 

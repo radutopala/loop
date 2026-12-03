@@ -841,6 +841,9 @@ func (a *app) serve() error {
 		qEngine.SetProgress(apiSrv.EmitQualityProgress)
 	}
 	apiSrv.SetContainerRegistry(containerReg)
+	if files, ok := dockerClient.(api.ContainerFiles); ok {
+		apiSrv.SetContainerFiles(files)
+	}
 	apiSrv.SetAgentRegistry(agentReg)
 	apiSrv.SetAuditDirResolver(runner)
 	if gateResolver != nil {

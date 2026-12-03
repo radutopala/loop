@@ -6,11 +6,14 @@
 // `getValidationStatus` to render conditionally and `subscribe` to update once
 // the result lands.
 
-import { checkFilesExist } from "../api/files";
+import { checkContainerFilesExist, checkFilesExist } from "../api/files";
 
 export interface FileLinkTarget {
   rootIndex: number;
   relPath: string;
+  /** Set when the file is in an agent container, not under a root: it
+   * opens read-only from there. */
+  container?: { id: string; path: string };
 }
 
 export interface ParsedCandidate {
@@ -27,6 +30,8 @@ export interface ParsedCandidate {
 // File path heuristic. Matches:
 //   - relative paths with at least one `/` and a file extension (src/foo.ts)
 //   - absolute paths starting with `/` (e.g. /Users/.../file.go)
+//   - absolute paths of two or more segments without an extension
+//     (/tmp/out1202), when the last doesn't end in "."
 // Optional `:NNN` (or `:LNNN`) line suffix is captured separately so callers can jump.
 //
 // Notes:
@@ -35,7 +40,7 @@ export interface ParsedCandidate {
 //   - Trailing punctuation (".", ",", ")", "]", "'", '"', ";", ":") is excluded
 //   - A match never starts right after `/`, `.` or a word char, so a path
 //     inside a URL (https://host/a/b.txt) isn't taken
-const PATH_REGEX = /(?<![\w./])((?:\/|(?:[\w.\-+@]+\/)+)[\w.\-+@]+(?:\/[\w.\-+@]+)*\.[a-zA-Z0-9]{1,8})(?::L?(\d+))?(?![\w/])/g;
+const PATH_REGEX = /(?<![\w./])((?:\/|(?:[\w.\-+@]+\/)+)[\w.\-+@]+(?:\/[\w.\-+@]+)*\.[a-zA-Z0-9]{1,8}|\/[\w.\-+@]+(?:\/[\w.\-+@]+)*\/[\w.\-+@]*[\w\-+@])(?::L?(\d+))?(?![\w/])/g;
 
 export function findCandidatePaths(text: string): ParsedCandidate[] {
   const out: ParsedCandidate[] = [];
@@ -58,9 +63,10 @@ export function findCandidatePaths(text: string): ParsedCandidate[] {
 }
 
 // A code span that is a path and nothing else: relative or absolute, with a
-// file extension, and an optional :line (or :Lline, and :column). Unlike text, a bare
-// name (`README.md`) counts too: the backticks already mark it as a name.
-const CODE_PATH_REGEX = /^(\/?(?:[\w.\-+@]+\/)*[\w.\-+@]+\.[a-zA-Z0-9]{1,8})(?::L?(\d+)(?::\d+)?)?$/;
+// file extension or absolute of two or more segments, and an optional :line
+// (or :Lline, and :column). Unlike text, a bare name (`README.md`) counts
+// too: the backticks already mark it as a name.
+const CODE_PATH_REGEX = /^(\/?(?:[\w.\-+@]+\/)*[\w.\-+@]+\.[a-zA-Z0-9]{1,8}|\/[\w.\-+@]+(?:\/[\w.\-+@]+)+)(?::L?(\d+)(?::\d+)?)?$/;
 
 /** The file an inline code span names, with its line, when the span is a
  *  path and nothing else; null otherwise. */
@@ -148,12 +154,16 @@ function joinPath(dir: string, rel: string): string {
 }
 
 // ── Per-channel validation cache ──
+//
+// A path shown in a message an agent run wrote is looked up in the channel's
+// roots first, then, when absolute, in the container the run ran in. Such
+// paths are cached apart from the same path with no container.
 
 type Status = { kind: "unknown" } | { kind: "pending" } | { kind: "valid"; target: FileLinkTarget } | { kind: "invalid" };
 
 interface ChannelCache {
   statuses: Map<string, Status>;
-  // How many links on screen show each path.
+  // How many links on screen show each key.
   shown: Map<string, number>;
   pending: Set<string>;
   flushTimer: ReturnType<typeof setTimeout> | null;
@@ -164,6 +174,16 @@ const channelCaches = new Map<string, ChannelCache>();
 const FLUSH_DELAY_MS = 50;
 const BATCH_LIMIT = 100;
 
+// A container id holds no newline, so the key splits back unambiguously.
+function cacheKey(raw: string, containerId: string): string {
+  return containerId ? `${containerId}\n${raw}` : raw;
+}
+
+function splitKey(key: string): { containerId: string; raw: string } {
+  const i = key.indexOf("\n");
+  return i < 0 ? { containerId: "", raw: key } : { containerId: key.slice(0, i), raw: key.slice(i + 1) };
+}
+
 function getCache(channelId: string): ChannelCache {
   let c = channelCaches.get(channelId);
   if (!c) {
@@ -173,9 +193,9 @@ function getCache(channelId: string): ChannelCache {
   return c;
 }
 
-export function getValidationStatus(channelId: string, raw: string): Status {
+export function getValidationStatus(channelId: string, raw: string, containerId = ""): Status {
   const c = getCache(channelId);
-  return c.statuses.get(raw) ?? { kind: "unknown" };
+  return c.statuses.get(cacheKey(raw, containerId)) ?? { kind: "unknown" };
 }
 
 export function subscribe(channelId: string, listener: () => void): () => void {
@@ -188,24 +208,29 @@ function notify(c: ChannelCache) {
   for (const l of c.listeners) l();
 }
 
-export function requestValidation(channelId: string, raw: string): void {
+function requestKey(channelId: string, key: string): void {
   const c = getCache(channelId);
-  if (c.statuses.has(raw)) return;
-  c.statuses.set(raw, { kind: "pending" });
-  c.pending.add(raw);
+  if (c.statuses.has(key)) return;
+  c.statuses.set(key, { kind: "pending" });
+  c.pending.add(key);
   if (c.flushTimer) return;
   c.flushTimer = setTimeout(() => flush(channelId), FLUSH_DELAY_MS);
 }
 
+export function requestValidation(channelId: string, raw: string, containerId = ""): void {
+  requestKey(channelId, cacheKey(raw, containerId));
+}
+
 /** Marks raw as shown by a link on screen, until the returned release
  * runs; revalidateMissing checks only paths that are shown. */
-export function retain(channelId: string, raw: string): () => void {
+export function retain(channelId: string, raw: string, containerId = ""): () => void {
   const c = getCache(channelId);
-  c.shown.set(raw, (c.shown.get(raw) ?? 0) + 1);
+  const key = cacheKey(raw, containerId);
+  c.shown.set(key, (c.shown.get(key) ?? 0) + 1);
   return () => {
-    const n = (c.shown.get(raw) ?? 1) - 1;
-    if (n > 0) c.shown.set(raw, n);
-    else c.shown.delete(raw);
+    const n = (c.shown.get(key) ?? 1) - 1;
+    if (n > 0) c.shown.set(key, n);
+    else c.shown.delete(key);
   };
 }
 
@@ -214,10 +239,10 @@ export function retain(channelId: string, raw: string): () => void {
 export function revalidateMissing(channelId: string): void {
   const c = channelCaches.get(channelId);
   if (!c) return;
-  for (const raw of c.shown.keys()) {
-    if (c.statuses.get(raw)?.kind !== "invalid") continue;
-    c.statuses.delete(raw);
-    requestValidation(channelId, raw);
+  for (const key of c.shown.keys()) {
+    if (c.statuses.get(key)?.kind !== "invalid") continue;
+    c.statuses.delete(key);
+    requestKey(channelId, key);
   }
 }
 
@@ -229,20 +254,45 @@ async function flush(channelId: string) {
   const batch = Array.from(c.pending).slice(0, BATCH_LIMIT);
   for (const p of batch) c.pending.delete(p);
 
+  const keys = batch.map((key) => ({ key, ...splitKey(key) }));
+  const rootHits = new Map<string, FileLinkTarget>();
   try {
-    const results = await checkFilesExist(channelId, batch);
-    const byPath = new Map(results.map((r) => [r.path, r]));
-    for (const p of batch) {
-      const r = byPath.get(p);
-      if (r && r.exists && r.rel_path !== undefined && r.root_index !== undefined) {
-        c.statuses.set(p, { kind: "valid", target: { rootIndex: r.root_index, relPath: r.rel_path } });
-      } else {
-        c.statuses.set(p, { kind: "invalid" });
-      }
+    const results = await checkFilesExist(channelId, [...new Set(keys.map((k) => k.raw))]);
+    for (const r of results) {
+      if (r.exists && r.rel_path !== undefined && r.root_index !== undefined) rootHits.set(r.path, { rootIndex: r.root_index, relPath: r.rel_path });
     }
   } catch {
-    for (const p of batch) c.statuses.set(p, { kind: "invalid" });
+    // Every path is missing from the roots; container paths are still checked.
   }
+  const byContainer = new Map<string, typeof keys>();
+  for (const k of keys) {
+    const target = rootHits.get(k.raw);
+    if (target) {
+      c.statuses.set(k.key, { kind: "valid", target });
+    } else if (k.containerId && k.raw.startsWith("/")) {
+      byContainer.set(k.containerId, [...(byContainer.get(k.containerId) ?? []), k]);
+    } else {
+      c.statuses.set(k.key, { kind: "invalid" });
+    }
+  }
+  await Promise.all(
+    Array.from(byContainer, async ([containerId, ks]) => {
+      let found = new Set<string>();
+      try {
+        const results = await checkContainerFilesExist(
+          channelId,
+          containerId,
+          ks.map((k) => k.raw),
+        );
+        found = new Set(results.filter((r) => r.exists).map((r) => r.path));
+      } catch {
+        // The container is gone: its paths stay plain text.
+      }
+      for (const k of ks) {
+        c.statuses.set(k.key, found.has(k.raw) ? { kind: "valid", target: { rootIndex: 0, relPath: k.raw, container: { id: containerId, path: k.raw } } } : { kind: "invalid" });
+      }
+    }),
+  );
   notify(c);
 
   if (c.pending.size > 0) {

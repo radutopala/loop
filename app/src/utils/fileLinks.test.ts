@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkFilesExist } from "../api/files";
+import { checkContainerFilesExist, checkFilesExist } from "../api/files";
 import {
   codeSpanPath,
   commandDirs,
@@ -14,7 +14,7 @@ import {
   subscribe,
 } from "./fileLinks";
 
-vi.mock("../api/files", () => ({ checkFilesExist: vi.fn() }));
+vi.mock("../api/files", () => ({ checkFilesExist: vi.fn(), checkContainerFilesExist: vi.fn() }));
 
 const raws = (text: string) => findCandidatePaths(text).map((c) => c.raw);
 
@@ -70,8 +70,18 @@ describe("findCandidatePaths", () => {
     expect(findCandidatePaths("just some prose with no paths at all")).toEqual([]);
   });
 
-  it("does not match a path without an extension", () => {
+  it("does not match a relative path without an extension", () => {
     expect(findCandidatePaths("src/components/index")).toEqual([]);
+  });
+
+  it("matches an absolute path of two or more segments without an extension", () => {
+    expect(raws("wrote /tmp/out1202 and /tmp/claude-501/p/s/tasks/x.output")).toEqual(["/tmp/out1202", "/tmp/claude-501/p/s/tasks/x.output"]);
+    expect(raws("see /tmp/out1202.")).toEqual(["/tmp/out1202"]);
+    expect(findCandidatePaths("/tmp/out:12")[0]).toMatchObject({ raw: "/tmp/out", line: 12 });
+  });
+
+  it("doesn't match a one-segment absolute path, a dir with a trailing slash or a word pair", () => {
+    expect(findCandidatePaths("in /tmp and /tmp/dir/ or and/or")).toEqual([]);
   });
 
   it("does not treat a decimal number as a path", () => {
@@ -253,6 +263,88 @@ describe("validation cache", () => {
     revalidateMissing("ch");
     await settle();
     expect(exists).not.toHaveBeenCalled();
+  });
+});
+
+describe("container paths", () => {
+  const exists = vi.mocked(checkFilesExist);
+  const inContainer = vi.mocked(checkContainerFilesExist);
+  const settle = async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetFileLinkCache();
+    exists.mockReset();
+    inContainer.mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("looks an absolute path up in the roots first, then in the container", async () => {
+    exists.mockResolvedValue([
+      { path: "/repo/a.go", exists: true, root_index: 0, rel_path: "a.go" },
+      { path: "/tmp/x.output", exists: false },
+      { path: "/tmp/gone", exists: false },
+      { path: "rel/b.go", exists: false },
+    ]);
+    inContainer.mockResolvedValue([
+      { path: "/tmp/x.output", exists: true },
+      { path: "/tmp/gone", exists: false },
+    ]);
+    for (const p of ["/repo/a.go", "/tmp/x.output", "/tmp/gone", "rel/b.go"]) requestValidation("ch", p, "ctr");
+    requestValidation("ch", "/tmp/x.output");
+    await settle();
+    expect(exists).toHaveBeenCalledWith("ch", ["/repo/a.go", "/tmp/x.output", "/tmp/gone", "rel/b.go"]);
+    expect(inContainer).toHaveBeenCalledTimes(1);
+    expect(inContainer).toHaveBeenCalledWith("ch", "ctr", ["/tmp/x.output", "/tmp/gone"]);
+    expect(getValidationStatus("ch", "/repo/a.go", "ctr")).toEqual({ kind: "valid", target: { rootIndex: 0, relPath: "a.go" } });
+    expect(getValidationStatus("ch", "/tmp/x.output", "ctr")).toEqual({
+      kind: "valid",
+      target: { rootIndex: 0, relPath: "/tmp/x.output", container: { id: "ctr", path: "/tmp/x.output" } },
+    });
+    expect(getValidationStatus("ch", "/tmp/gone", "ctr").kind).toBe("invalid");
+    expect(getValidationStatus("ch", "rel/b.go", "ctr").kind).toBe("invalid");
+    // The same path with no container is cached apart.
+    expect(getValidationStatus("ch", "/tmp/x.output").kind).toBe("invalid");
+  });
+
+  it("checks each container once, and still checks them when the roots' check fails", async () => {
+    exists.mockRejectedValue(new Error("down"));
+    inContainer.mockImplementation(async (_ch, ctr, paths) => paths.map((path) => ({ path, exists: ctr === "c1" })));
+    requestValidation("ch", "/tmp/a", "c1");
+    requestValidation("ch", "/tmp/b", "c1");
+    requestValidation("ch", "/tmp/a", "c2");
+    await settle();
+    expect(inContainer).toHaveBeenCalledTimes(2);
+    expect(getValidationStatus("ch", "/tmp/a", "c1").kind).toBe("valid");
+    expect(getValidationStatus("ch", "/tmp/b", "c1").kind).toBe("valid");
+    expect(getValidationStatus("ch", "/tmp/a", "c2").kind).toBe("invalid");
+  });
+
+  it("leaves a gone container's paths plain text", async () => {
+    exists.mockResolvedValue([]);
+    inContainer.mockRejectedValue(new Error("container not found"));
+    requestValidation("ch", "/tmp/a", "ctr");
+    await settle();
+    expect(getValidationStatus("ch", "/tmp/a", "ctr").kind).toBe("invalid");
+  });
+
+  it("checks a shown container path again when it wasn't found", async () => {
+    exists.mockResolvedValue([]);
+    inContainer.mockResolvedValueOnce([{ path: "/tmp/a", exists: false }]);
+    const release = retain("ch", "/tmp/a", "ctr");
+    requestValidation("ch", "/tmp/a", "ctr");
+    await settle();
+    expect(getValidationStatus("ch", "/tmp/a", "ctr").kind).toBe("invalid");
+
+    inContainer.mockResolvedValueOnce([{ path: "/tmp/a", exists: true }]);
+    revalidateMissing("ch");
+    await settle();
+    expect(inContainer).toHaveBeenLastCalledWith("ch", "ctr", ["/tmp/a"]);
+    expect(getValidationStatus("ch", "/tmp/a", "ctr").kind).toBe("valid");
+    release();
   });
 });
 

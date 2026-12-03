@@ -119,17 +119,17 @@ describe("useTimeline", () => {
     it("appends live items with decreasing negative ids and trigger attribution", async () => {
       const { result } = await loaded(page([]));
       act(() => {
-        result.current.appendLiveThinking("hmm", "u1");
-        result.current.appendLiveToolUse("tu1", "Bash", "ls", "u1");
+        result.current.appendLiveThinking("hmm", "u1", "c1");
+        result.current.appendLiveToolUse("tu1", "Bash", "ls", "u1", "c1");
         result.current.appendLiveToolUse(undefined, "Read", "f");
-        result.current.appendLiveToolResult("tu1", "out", false, "u1");
+        result.current.appendLiveToolResult("tu1", "out", false, "u1", "c1");
         result.current.appendLiveToolResult(undefined, "err", true);
       });
       expect(result.current.liveTail).toEqual([
-        { kind: "thinking", position: 0, id: -1, text: "hmm", truncated: false, trigger_msg_id: "u1" },
-        { kind: "tool_use", position: 0, id: -2, tool_use_id: "tu1", tool_name: "Bash", tool_input: "ls", trigger_msg_id: "u1" },
+        { kind: "thinking", position: 0, id: -1, text: "hmm", truncated: false, trigger_msg_id: "u1", container_id: "c1" },
+        { kind: "tool_use", position: 0, id: -2, tool_use_id: "tu1", tool_name: "Bash", tool_input: "ls", trigger_msg_id: "u1", container_id: "c1" },
         { kind: "tool_use", position: 0, id: -3, tool_use_id: "", tool_name: "Read", tool_input: "f", trigger_msg_id: undefined },
-        { kind: "tool_result", position: 0, id: -4, tool_use_id: "tu1", text: "out", is_error: false, trigger_msg_id: "u1" },
+        { kind: "tool_result", position: 0, id: -4, tool_use_id: "tu1", text: "out", is_error: false, trigger_msg_id: "u1", container_id: "c1" },
         { kind: "tool_result", position: 0, id: -5, tool_use_id: "", text: "err", is_error: true, trigger_msg_id: undefined },
       ]);
     });
@@ -138,12 +138,12 @@ describe("useTimeline", () => {
       const { result } = await loaded(page([]));
       act(() => {
         result.current.appendLiveThinking("x");
-        result.current.appendLiveMessage(message("m1", { trigger_msg_id: "u0" }));
+        result.current.appendLiveMessage(message("m1", { trigger_msg_id: "u0", container_id: "c1" }));
         result.current.appendLiveMessage(message("m1"));
         result.current.appendLiveMessage(message("m2"));
       });
       expect(result.current.liveTail.map((it) => it.kind)).toEqual(["thinking", "message", "message"]);
-      expect(result.current.liveTail[1]).toMatchObject({ id: -2, trigger_msg_id: "u0" });
+      expect(result.current.liveTail[1]).toMatchObject({ id: -2, trigger_msg_id: "u0", container_id: "c1" });
     });
 
     it("coalesces repeated compacting markers", async () => {

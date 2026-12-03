@@ -661,6 +661,9 @@ func (r *DockerRunner) runOnce(ctx context.Context, req *agent.AgentRequest) (*a
 	if err != nil {
 		return nil, err
 	}
+	if req.OnContainer != nil {
+		req.OnContainer(containerID)
+	}
 
 	claudeResp, err := r.collectOutput(ctx, containerID, requestCallbacks(req))
 	if err != nil {

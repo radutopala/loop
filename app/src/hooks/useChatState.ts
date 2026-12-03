@@ -260,6 +260,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
           trigger_msg_id: data.trigger_msg_id,
           forkable: data.forkable,
           not_before: data.not_before,
+          container_id: data.container_id,
           created_at: new Date(event.timestamp).toISOString(),
         });
         // A new user message may have just been queued (incl. priority-bumped
@@ -315,19 +316,19 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
       if (event.type === "tool.use") {
         const data = event.data as ToolUseData;
         setToolActivity({ tool_name: data.tool_name, input: data.input });
-        appendLiveToolUse(data.tool_use_id, data.tool_name, data.input, processingMsgIdRef.current ?? undefined);
+        appendLiveToolUse(data.tool_use_id, data.tool_name, data.input, processingMsgIdRef.current ?? undefined, data.container_id);
         if (data.tool_name === "EnterPlanMode") setMode("plan");
         if (data.tool_name === "ExitPlanMode") setMode("agent");
         return;
       }
       if (event.type === "agent.thinking") {
         const data = event.data as AgentThinkingData;
-        appendLiveThinking(data.text, processingMsgIdRef.current ?? undefined);
+        appendLiveThinking(data.text, processingMsgIdRef.current ?? undefined, data.container_id);
         return;
       }
       if (event.type === "tool.result") {
         const data = event.data as ToolResultData;
-        appendLiveToolResult(data.tool_use_id, data.output, data.is_error ?? false, processingMsgIdRef.current ?? undefined);
+        appendLiveToolResult(data.tool_use_id, data.output, data.is_error ?? false, processingMsgIdRef.current ?? undefined, data.container_id);
         // The tool may have made files its own call, or earlier ones, name.
         revalidateMissing(event.channel_id);
         return;

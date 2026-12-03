@@ -164,6 +164,11 @@ describe("CodeEditor", () => {
       expect(onPreviewUpdate).toHaveBeenCalledWith("");
     });
 
+    it("refuses edits to a read-only file", () => {
+      const { view } = renderEditor({ readOnly: true });
+      expect(view()?.state.readOnly).toBe(true);
+    });
+
     it("reports an empty preview for a file without a path", () => {
       const onPreviewUpdate = vi.fn();
       renderEditor({ selectedRelPath: null, onPreviewUpdate });

@@ -646,6 +646,9 @@ func (r *DockerRunner) runLive(ctx context.Context, req *agent.AgentRequest) (re
 		}
 		return nil, true, err
 	}
+	if req.OnContainer != nil {
+		req.OnContainer(s.containerID)
+	}
 
 	prompt := req.Prompt
 	if prompt == "" && len(req.Messages) > 0 {
@@ -924,6 +927,9 @@ func (r *DockerRunner) beginOwnTurn(s *liveSession, started bool) *liveTurn {
 		// Without a request (the channel is busy) the turn goes unstreamed,
 		// and done still gets its answer.
 		req, done := s.hooks.BeginTurn()
+		if req != nil && req.OnContainer != nil {
+			req.OnContainer(s.containerID)
+		}
 		s.mu.Lock()
 		if req != nil {
 			turn.cb = requestCallbacks(req)

@@ -136,7 +136,7 @@ func (s *ServerSuite) TestHandleTimelineRendersInlineEventContent() {
 	now := time.Now().UTC()
 	rows := []*db.Message{
 		{ID: 30, ChannelID: "ch-1", IsBot: true, CreatedAt: now, Kind: db.MessageKindToolResult, ChainPosition: 3, ToolUseID: "toolu_1", Content: "file contents", IsError: false},
-		{ID: 20, ChannelID: "ch-1", IsBot: true, CreatedAt: now, Kind: db.MessageKindToolUse, ChainPosition: 2, ToolUseID: "toolu_1", ToolName: "Read", Content: `{"path":"/x"}`},
+		{ID: 20, ChannelID: "ch-1", IsBot: true, CreatedAt: now, Kind: db.MessageKindToolUse, ChainPosition: 2, ToolUseID: "toolu_1", ToolName: "Read", Content: `{"path":"/x"}`, ContainerID: "ctr-1"},
 		{ID: 10, ChannelID: "ch-1", IsBot: true, CreatedAt: now, Kind: db.MessageKindThinking, ChainPosition: 1, Content: "deep thoughts"},
 	}
 	s.store.On("GetTimeline", mock.Anything, "ch-1", int64(0), int64(0), 51).Return(rows, nil)
@@ -157,6 +157,7 @@ func (s *ServerSuite) TestHandleTimelineRendersInlineEventContent() {
 	require.Equal(s.T(), "Read", resp.Items[1].ToolName)
 	require.Contains(s.T(), resp.Items[1].ToolInput, "/x")
 	require.Equal(s.T(), "toolu_1", resp.Items[1].ToolUseID)
+	require.Equal(s.T(), "ctr-1", resp.Items[1].ContainerID)
 
 	require.Equal(s.T(), "thinking", resp.Items[2].Kind)
 	require.Equal(s.T(), "deep thoughts", resp.Items[2].Text)

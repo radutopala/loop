@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/radutopala/loop/internal/agent"
@@ -15,12 +16,13 @@ import (
 // triggerMsgID is the msg_id of the user message that triggered the run that
 // produced this bot reply; pass "" for bot rows that aren't run-emitted.
 func storeBotMessage(ctx context.Context, store db.Store, broadcaster events.Broadcaster, channelID, content, triggerMsgID string) {
-	storeBotTurn(ctx, store, broadcaster, channelID, content, triggerMsgID, agent.TurnRef{})
+	storeBotTurn(ctx, store, broadcaster, channelID, content, triggerMsgID, agent.TurnRef{}, "")
 }
 
 // storeBotTurn is storeBotMessage for a streamed text turn: the row also
-// records ref, where the text sits in the session's transcript.
-func storeBotTurn(ctx context.Context, store db.Store, broadcaster events.Broadcaster, channelID, content, triggerMsgID string, ref agent.TurnRef) {
+// records ref, where the text sits in the session's transcript, and
+// containerID, the container the run's agent runs in.
+func storeBotTurn(ctx context.Context, store db.Store, broadcaster events.Broadcaster, channelID, content, triggerMsgID string, ref agent.TurnRef, containerID string) {
 	msgID := generateMessageID()
 	var rowID int64
 	if store != nil {
@@ -38,6 +40,7 @@ func storeBotTurn(ctx context.Context, store db.Store, broadcaster events.Broadc
 				CreatedAt:      time.Now().UTC(),
 				SessionID:      ref.SessionID,
 				TranscriptUUID: ref.UUID,
+				ContainerID:    containerID,
 			}
 			_ = store.InsertMessage(ctx, row)
 			rowID = row.ID
@@ -53,6 +56,7 @@ func storeBotTurn(ctx context.Context, store db.Store, broadcaster events.Broadc
 			IsProcessed:  true,
 			TriggerMsgID: triggerMsgID,
 			Forkable:     ref.SessionID != "" && ref.UUID != "",
+			ContainerID:  containerID,
 		})
 	}
 }
@@ -138,6 +142,21 @@ func storeAgentEvent(ctx context.Context, store db.Store, chatID int64, channelI
 	if err := store.InsertAgentEvent(ctx, evt); err != nil && logFn != nil {
 		logFn("inserting agent event", "error", err, "kind", evt.Kind, "channel_id", channelID)
 	}
+}
+
+// runContainer is the container a run's agent runs in, as the runner
+// reports it (see agent.AgentRequest.OnContainer). The run's stream
+// callbacks read it from the runner's goroutines.
+type runContainer struct{ id atomic.Pointer[string] }
+
+func (c *runContainer) set(id string) { c.id.Store(&id) }
+
+// get is the container's id, or "" before the runner reported one.
+func (c *runContainer) get() string {
+	if p := c.id.Load(); p != nil {
+		return *p
+	}
+	return ""
 }
 
 // formatMention formats a Discord mention for a user or role.

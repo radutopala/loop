@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useTheme } from "../../ThemeContext";
 import { type FileLinkTarget, getValidationStatus, requestValidation, retain, subscribe } from "../../utils/fileLinks";
+import { ContainerContext } from "./containerContext";
 
 export interface FileLinkOpenDetail {
   channelId: string;
@@ -24,21 +25,22 @@ export interface FileLinkProps {
 
 export function FileLink({ channelId, raw, line, checkPath, label }: FileLinkProps) {
   const { colors } = useTheme();
+  const containerId = useContext(ContainerContext);
   const path = checkPath ?? raw;
-  const [status, setStatus] = useState(() => getValidationStatus(channelId, path));
+  const [status, setStatus] = useState(() => getValidationStatus(channelId, path, containerId));
 
   useEffect(() => {
-    const release = retain(channelId, path);
-    requestValidation(channelId, path);
+    const release = retain(channelId, path, containerId);
+    requestValidation(channelId, path, containerId);
     const unsub = subscribe(channelId, () => {
-      setStatus(getValidationStatus(channelId, path));
+      setStatus(getValidationStatus(channelId, path, containerId));
     });
-    setStatus(getValidationStatus(channelId, path));
+    setStatus(getValidationStatus(channelId, path, containerId));
     return () => {
       unsub();
       release();
     };
-  }, [channelId, path]);
+  }, [channelId, path, containerId]);
 
   const display = label ?? (line ? `${raw}:${line}` : raw);
 

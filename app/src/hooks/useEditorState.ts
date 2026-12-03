@@ -10,6 +10,7 @@ import {
   type EditorConfig,
   type FileEntry,
   FileNotFoundError,
+  fetchContainerFile,
   fetchEditorConfig,
   fetchFileContent,
   fetchFiles,
@@ -26,6 +27,7 @@ import { makePathKey, parsePathKey } from "../components/panels/EditorFileTree";
 import { emptyGitLineChanges, type GitLineChanges, gitLineChangesForFile } from "../components/panels/editorGitGutter";
 import { loadTabViews, saveTabViews, type TabView } from "../components/panels/editorTabViews";
 import type { ToolResultData, ToolUseData, WSEvent } from "../types";
+import { isContainerKey, parseContainerKey } from "../utils/containerFileKey";
 import { logErr } from "../utils/log";
 import { storageGetJSON, storageSetJSON } from "../utils/storage";
 import { copyName, editToolFilePath, matchAbsPathToKey, parentDirKey } from "./editorPaths";
@@ -69,6 +71,21 @@ function saveEditorTabs(channelId: string, state: EditorTabsState, key: string) 
 interface UseEditorStateOptions {
   tabsStorageKey?: string;
   subscribeChatEvents?: (listener: ChatEventListener) => () => void;
+}
+
+/** Reads an open tab's file: from its root, or from the agent container a
+ * container key names. */
+function readTab(channelId: string, pathKey: string): Promise<{ content: string; binary: boolean }> {
+  const ctr = parseContainerKey(pathKey);
+  if (ctr) return fetchContainerFile(channelId, ctr.containerId, ctr.path);
+  const { rootIndex, relativePath } = parsePathKey(pathKey);
+  return fetchFileContent(channelId, relativePath, rootIndex);
+}
+
+/** Whether a tab shows its file as media: never a container file's, which
+ * the media URLs can't serve. */
+function isMediaKey(pathKey: string): boolean {
+  return !isContainerKey(pathKey) && isMediaPath(parsePathKey(pathKey).relativePath);
 }
 
 export interface EditorStateApi {
@@ -345,6 +362,10 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
       setHeadCompare(null);
       return;
     }
+    if (isContainerKey(pathKey)) {
+      setNotice({ pathKey, message: "A file in a container isn't in a git repository." });
+      return;
+    }
     const { rootIndex: ri, relativePath: rp } = parsePathKey(pathKey);
     fetchFileContent(channelId, rp, ri, "HEAD")
       .then((result) => {
@@ -415,14 +436,14 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
   useEffect(() => {
     if (!selectedPath) return;
     const { rootIndex: ri, relativePath: rp } = parsePathKey(selectedPath);
-    if (isMediaPath(rp)) {
+    if (isMediaKey(selectedPath)) {
       showMedia(rp, ri);
       setFileContent(null);
       setIsBinary(false);
       return;
     }
     setLoading(true);
-    fetchFileContent(channelId, rp, ri)
+    readTab(channelId, selectedPath)
       .then((result) => {
         if (result.binary) {
           setIsBinary(true);
@@ -454,7 +475,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
       return;
     }
     const { rootIndex: ri, relativePath: rp } = parsePathKey(pathKey);
-    if (isMediaPath(rp)) {
+    if (isContainerKey(pathKey) || isMediaPath(rp)) {
       setGitChanges(emptyGitLineChanges());
       return;
     }
@@ -503,7 +524,8 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
       const savePath = filePath ?? selectedPathRef.current;
       if (!savePath) return;
       const editor = codeEditorRef.current;
-      if (!editor || savePath !== selectedPathRef.current) return;
+      // A container file is read-only.
+      if (!editor || savePath !== selectedPathRef.current || isContainerKey(savePath)) return;
       editor.appendNewlineIfMissing();
       const content = editor.getContent();
       if (content === null) return;
@@ -570,7 +592,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
       setIsBinary(false);
       loadSeqRef.current++;
       const { rootIndex: ri, relativePath: rp } = parsePathKey(pathKey);
-      if (isMediaPath(rp)) {
+      if (isMediaKey(pathKey)) {
         showMedia(rp, ri);
         setFileContent(null);
         setLoading(false);
@@ -587,7 +609,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
       // Tabs opened in quick succession each fetch; only the last one's
       // content may land, or an earlier, slower fetch shows under its tab.
       const load = ++loadSeqRef.current;
-      fetchFileContent(channelId, rp, ri)
+      readTab(channelId, pathKey)
         .then((result) => {
           if (load !== loadSeqRef.current) return;
           if (result.binary) {
@@ -762,13 +784,13 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
     const pathKey = selectedPathRef.current;
     if (pathKey) {
       const { rootIndex: ri, relativePath: rp } = parsePathKey(pathKey);
-      if (isMediaPath(rp)) {
+      if (isMediaKey(pathKey)) {
         imageVersionRef.current++;
         showMedia(rp, ri);
         return;
       }
       try {
-        const result = await fetchFileContent(channelId, rp, ri);
+        const result = await readTab(channelId, pathKey);
         if (selectedPathRef.current !== pathKey || result.binary) return;
         diskContentRef.current.set(pathKey, result.content);
         const editor = codeEditorRef.current;
@@ -1071,7 +1093,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
           next.add(pathKey);
           return next;
         });
-      if (isMediaPath(rp)) {
+      if (isMediaKey(pathKey)) {
         markEdited();
         if (pathKey === selectedPathRef.current) {
           imageVersionRef.current++;
@@ -1079,7 +1101,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
         }
         return;
       }
-      fetchFileContent(channelId, rp, ri)
+      readTab(channelId, pathKey)
         .then((result) => {
           if (result.binary || !openTabsRef.current.includes(pathKey)) return;
           setDeleted(pathKey, false);
@@ -1147,7 +1169,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
       const pathKey = selectedPathRef.current;
       if (!pathKey) return;
       const { rootIndex: ri, relativePath: rp } = parsePathKey(pathKey);
-      if (isMediaPath(rp)) {
+      if (isMediaKey(pathKey)) {
         imageVersionRef.current++;
         showMedia(rp, ri);
         return;

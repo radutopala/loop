@@ -112,6 +112,20 @@ func (m *mockDockerAPI) CopyToContainer(ctx context.Context, containerID, dstPat
 	return args.Error(0)
 }
 
+func (m *mockDockerAPI) CopyFromContainer(ctx context.Context, containerID, srcPath string) (io.ReadCloser, containertypes.PathStat, error) {
+	args := m.Called(ctx, containerID, srcPath)
+	var rc io.ReadCloser
+	if v := args.Get(0); v != nil {
+		rc = v.(io.ReadCloser)
+	}
+	return rc, containertypes.PathStat{}, args.Error(1)
+}
+
+func (m *mockDockerAPI) ContainerStatPath(ctx context.Context, containerID, path string) (containertypes.PathStat, error) {
+	args := m.Called(ctx, containerID, path)
+	return args.Get(0).(containertypes.PathStat), args.Error(1)
+}
+
 func (m *mockDockerAPI) ContainerStop(ctx context.Context, containerID string, options containertypes.StopOptions) error {
 	args := m.Called(ctx, containerID, options)
 	return args.Error(0)

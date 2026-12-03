@@ -178,6 +178,7 @@ type Server struct {
 	cmdBuilder              InteractiveCmdBuilder
 	termDelays              terminalDelays // how long terminal panes wait before acting on their output
 	containerRegistry       ContainerManager
+	containerFiles          ContainerFiles
 	containerKeepAlive      time.Duration  // how long a deleted channel's containers stay before removal
 	shellMu                 sync.Mutex     // orders releaseShell and claimShell
 	reviewStarting          sync.Map       // channel id → struct{} while handleReviewStart runs
@@ -604,6 +605,8 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/channels/{id}/file/copy", s.handleCopyFile)
 	mux.HandleFunc("GET /api/channels/{id}/raw/{root}/{path...}", s.handleRawFile)
 	mux.HandleFunc("POST /api/channels/{id}/files/exists", s.handleFilesExists)
+	mux.HandleFunc("POST /api/channels/{id}/container-files/exists", s.handleContainerFilesExists)
+	mux.HandleFunc("GET /api/channels/{id}/container-file", s.handleReadContainerFile)
 	mux.HandleFunc("POST /api/channels/{id}/dir", s.handleCreateDir)
 	mux.HandleFunc("POST /api/channels/{id}/paste-image", s.handlePasteImage)
 }
