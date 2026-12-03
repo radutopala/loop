@@ -12,6 +12,7 @@ import type { MenuItem } from "../shared/ContextMenu";
 import { ContextMenu } from "../shared/ContextMenu";
 import { CopyButton } from "../shared/CopyButton";
 import { buildActivityStyle, buildMessageStyles, ChannelContext, FILE_PATH_TOOLS, renderInputWithLinks } from "./chatShared";
+import { ContainerContext } from "./containerContext";
 import { DelayCountdown } from "./DelayCountdown";
 import { ExplainButton } from "./ExplainButton";
 import { ForkMessageButton } from "./ForkMessageButton";
@@ -262,7 +263,9 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         )}
         <div style={styles.content}>
-          <MarkdownContent content={message.content} />
+          <ContainerContext.Provider value={message.container_id ?? ""}>
+            <MarkdownContent content={message.content} />
+          </ContainerContext.Provider>
         </div>
         {/* The turn's Explain and Learn actions, below its reply, and
             +fork on any reply the conversation can fork at. They carry the
@@ -1180,6 +1183,17 @@ export function ExitPlanCard({ plan, channelId, setMode, onSent }: { plan: ExitP
 }
 
 export function renderTimelineItem(it: TimelineItem, resultsByToolUseID: Map<string, { text: string; is_error: boolean; truncated: boolean }>, skippedToolResultIDs: Set<string>): React.ReactNode {
+  const node = renderTimelineEvent(it, resultsByToolUseID, skippedToolResultIDs);
+  if (!node || !it.container_id) return node;
+  // The paths an event shows are looked up in the container it ran in.
+  return (
+    <ContainerContext.Provider key={`ctr-${it.kind}-${it.id}`} value={it.container_id}>
+      {node}
+    </ContainerContext.Provider>
+  );
+}
+
+function renderTimelineEvent(it: TimelineItem, resultsByToolUseID: Map<string, { text: string; is_error: boolean; truncated: boolean }>, skippedToolResultIDs: Set<string>): React.ReactNode {
   if (it.kind === "thinking") {
     return <ThinkingBubble key={`t-${it.id}`} text={it.text} truncated={it.truncated ?? false} />;
   }

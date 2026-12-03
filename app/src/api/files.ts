@@ -237,6 +237,37 @@ export async function checkFilesExist(channelId: string, paths: string[]): Promi
   return data.results ?? [];
 }
 
+export interface ContainerFileExistsResult {
+  path: string;
+  exists: boolean;
+}
+
+/** Which absolute paths are regular files in an agent container the
+ * channel ran; throws when the container can't be read. */
+export async function checkContainerFilesExist(channelId: string, containerId: string, paths: string[]): Promise<ContainerFileExistsResult[]> {
+  const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/container-files/exists`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ container_id: containerId, paths }),
+  });
+  if (!res.ok) throw new Error(`Failed to check container files: ${res.statusText}`);
+  const data: { results: ContainerFileExistsResult[] } = await res.json();
+  return data.results ?? [];
+}
+
+/** Reads a file from an agent container the channel ran, running or
+ * stopped. */
+export async function fetchContainerFile(channelId: string, containerId: string, path: string): Promise<{ content: string; binary: boolean }> {
+  const params = new URLSearchParams({ container_id: containerId, path });
+  const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/container-file?${params}`);
+  if (res.status === 404) throw new FileNotFoundError(`Failed to fetch file: ${res.statusText}`);
+  if (!res.ok) throw new Error(`Failed to fetch file: ${res.statusText}`);
+  if (res.headers.get("X-File-Binary") === "true") {
+    return { content: "", binary: true };
+  }
+  return { content: await res.text(), binary: false };
+}
+
 // ── File search (for @file picker) ──
 
 export interface FileSearchResult {

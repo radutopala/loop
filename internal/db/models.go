@@ -249,6 +249,10 @@ type Message struct {
 	// other rows and older messages.
 	SessionID      string `json:"-"`
 	TranscriptUUID string `json:"-"`
+	// ContainerID is the container the agent run that wrote the row ran in:
+	// a path in it names a file there. Empty on rows no run wrote and on
+	// older rows.
+	ContainerID string `json:"container_id,omitempty"`
 	// Forkable reports that the conversation can be forked at this message:
 	// it records where it sits in the transcript.
 	Forkable bool `json:"forkable,omitempty"`

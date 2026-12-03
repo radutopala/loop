@@ -1,18 +1,21 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkFilesExist } from "../../api/files";
+import { checkContainerFilesExist, checkFilesExist } from "../../api/files";
 import { resetFileLinkCache } from "../../utils/fileLinks";
+import { ContainerContext } from "./containerContext";
 import { FileLink, type FileLinkOpenDetail } from "./FileLink";
 
-vi.mock("../../api/files", () => ({ checkFilesExist: vi.fn() }));
+vi.mock("../../api/files", () => ({ checkFilesExist: vi.fn(), checkContainerFilesExist: vi.fn() }));
 
 const checkMock = vi.mocked(checkFilesExist);
+const containerMock = vi.mocked(checkContainerFilesExist);
 
 describe("FileLink", () => {
   beforeEach(() => {
     resetFileLinkCache();
     checkMock.mockReset();
+    containerMock.mockReset();
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -51,5 +54,22 @@ describe("FileLink", () => {
     render(<FileLink channelId="ch-1" raw="b.go" line={null} />);
     expect(screen.getByRole("link", { name: "b.go" })).toBeTruthy();
     expect(checkMock).toHaveBeenCalledOnce();
+  });
+
+  it("finds a path in the container its message ran in and opens it from there", async () => {
+    checkMock.mockResolvedValue([{ path: "/tmp/x.output", exists: false }]);
+    containerMock.mockResolvedValue([{ path: "/tmp/x.output", exists: true }]);
+    const opened = vi.fn();
+    window.addEventListener("loop:open-file", opened);
+    render(
+      <ContainerContext.Provider value="ctr-1">
+        <FileLink channelId="ch-1" raw="/tmp/x.output" line={null} />
+      </ContainerContext.Provider>,
+    );
+    await userEvent.click(await screen.findByRole("link", { name: "/tmp/x.output" }));
+    window.removeEventListener("loop:open-file", opened);
+    expect(containerMock).toHaveBeenCalledWith("ch-1", "ctr-1", ["/tmp/x.output"]);
+    const detail = (opened.mock.calls[0]![0] as CustomEvent<FileLinkOpenDetail>).detail;
+    expect(detail.target).toEqual({ rootIndex: 0, relPath: "/tmp/x.output", container: { id: "ctr-1", path: "/tmp/x.output" } });
   });
 });

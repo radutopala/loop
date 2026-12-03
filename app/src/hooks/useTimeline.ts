@@ -24,9 +24,9 @@ interface UseTimelineResult {
   // user message was appended in between (otherwise they'd attach to the wrong
   // user row by array position).
   appendLiveMessage: (msg: Message) => void;
-  appendLiveThinking: (text: string, triggerMsgId?: string) => void;
-  appendLiveToolUse: (toolUseID: string | undefined, toolName: string, input: string, triggerMsgId?: string) => void;
-  appendLiveToolResult: (toolUseID: string | undefined, output: string, isError: boolean, triggerMsgId?: string) => void;
+  appendLiveThinking: (text: string, triggerMsgId?: string, containerId?: string) => void;
+  appendLiveToolUse: (toolUseID: string | undefined, toolName: string, input: string, triggerMsgId?: string, containerId?: string) => void;
+  appendLiveToolResult: (toolUseID: string | undefined, output: string, isError: boolean, triggerMsgId?: string, containerId?: string) => void;
   appendLiveCompacting: (triggerMsgId?: string) => void;
   // Mutators for chat-row events that already affected DB state.
   markProcessed: (msgIds: string[]) => void;
@@ -142,21 +142,21 @@ export function useTimeline(channelId: string | null, cache: TimelineCache = las
       setLiveTail((prev) => {
         // Dedup by msg_id — message.created can fire twice across reconnect/resume.
         if (prev.some((it) => it.kind === "message" && it.data.msg_id === msg.msg_id)) return prev;
-        return [...prev, { kind: "message", position: 0, id: nextLiveId(), data: msg, trigger_msg_id: msg.trigger_msg_id }];
+        return [...prev, { kind: "message", position: 0, id: nextLiveId(), data: msg, trigger_msg_id: msg.trigger_msg_id, container_id: msg.container_id }];
       });
     },
     [nextLiveId],
   );
 
   const appendLiveThinking = useCallback(
-    (text: string, triggerMsgId?: string) => {
-      setLiveTail((prev) => [...prev, { kind: "thinking", position: 0, id: nextLiveId(), text, truncated: false, trigger_msg_id: triggerMsgId }]);
+    (text: string, triggerMsgId?: string, containerId?: string) => {
+      setLiveTail((prev) => [...prev, { kind: "thinking", position: 0, id: nextLiveId(), text, truncated: false, trigger_msg_id: triggerMsgId, container_id: containerId }]);
     },
     [nextLiveId],
   );
 
   const appendLiveToolUse = useCallback(
-    (toolUseID: string | undefined, toolName: string, input: string, triggerMsgId?: string) => {
+    (toolUseID: string | undefined, toolName: string, input: string, triggerMsgId?: string, containerId?: string) => {
       setLiveTail((prev) => [
         ...prev,
         {
@@ -167,6 +167,7 @@ export function useTimeline(channelId: string | null, cache: TimelineCache = las
           tool_name: toolName,
           tool_input: input,
           trigger_msg_id: triggerMsgId,
+          container_id: containerId,
         },
       ]);
     },
@@ -174,7 +175,7 @@ export function useTimeline(channelId: string | null, cache: TimelineCache = las
   );
 
   const appendLiveToolResult = useCallback(
-    (toolUseID: string | undefined, output: string, isError: boolean, triggerMsgId?: string) => {
+    (toolUseID: string | undefined, output: string, isError: boolean, triggerMsgId?: string, containerId?: string) => {
       setLiveTail((prev) => [
         ...prev,
         {
@@ -185,6 +186,7 @@ export function useTimeline(channelId: string | null, cache: TimelineCache = las
           text: output,
           is_error: isError,
           trigger_msg_id: triggerMsgId,
+          container_id: containerId,
         },
       ]);
     },

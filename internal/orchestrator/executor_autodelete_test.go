@@ -401,13 +401,13 @@ func (s *TaskExecutorSuite) TestStoreBotTurnForkable() {
 			eb := new(MockEventBroadcaster)
 			s.store.On("GetChannel", s.ctx, "ch1").Return(&db.Channel{ID: 5, ChannelID: "ch1"}, nil)
 			s.store.On("InsertMessage", s.ctx, mock.MatchedBy(func(m *db.Message) bool {
-				return m.SessionID == tc.ref.SessionID && m.TranscriptUUID == tc.ref.UUID
+				return m.SessionID == tc.ref.SessionID && m.TranscriptUUID == tc.ref.UUID && m.ContainerID == "ctr-1"
 			})).Return(nil)
 			eb.On("BroadcastMessageCreated", "ch1", mock.MatchedBy(func(d events.MessageEventData) bool {
-				return d.Forkable == tc.want
+				return d.Forkable == tc.want && d.ContainerID == "ctr-1"
 			}))
 
-			storeBotTurn(s.ctx, s.store, eb, "ch1", "reply", "user-abc", tc.ref)
+			storeBotTurn(s.ctx, s.store, eb, "ch1", "reply", "user-abc", tc.ref, "ctr-1")
 
 			s.store.AssertExpectations(s.T())
 			eb.AssertExpectations(s.T())

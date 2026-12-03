@@ -207,6 +207,11 @@ describe("renderTimelineItem", () => {
     expect(screen.queryByText("truncated")).toBeNull();
   });
 
+  it("looks the paths an event shows up in the container it ran in", () => {
+    const { container } = renderItem({ kind: "thinking", position: 1, id: 1, text: "deep", container_id: "ctr-1" });
+    expect(container.textContent).toContain("deep");
+  });
+
   it("merges a skipped tool result into its tool use", () => {
     renderItem({ kind: "tool_use", position: 1, id: 1, tool_use_id: "skip", tool_name: "Grep", tool_input: "foo" });
     expect(screen.getByText("Grep")).toBeTruthy();

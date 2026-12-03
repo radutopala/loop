@@ -320,7 +320,7 @@ func (s *SQLiteStore) withTx(ctx context.Context, fn func(tx *sql.Tx) error) err
 
 // Column lists for SELECT queries.
 const (
-	messageColumns = `id, chat_id, channel_id, msg_id, author_id, author_name, content, is_bot, is_processed, is_triggered, is_running, priority, mode, created_at, kind, chain_position, tool_use_id, tool_name, is_error, trigger_msg_id, not_before, edit_hold_until, session_id, transcript_uuid, add_uuid, tags`
+	messageColumns = `id, chat_id, channel_id, msg_id, author_id, author_name, content, is_bot, is_processed, is_triggered, is_running, priority, mode, created_at, kind, chain_position, tool_use_id, tool_name, is_error, trigger_msg_id, not_before, edit_hold_until, session_id, transcript_uuid, add_uuid, tags, container_id`
 	channelColumns = `id, channel_id, guild_id, name, dir_path, parent_id, platform, active, session_id, permissions, worktree, base_branch, locked, model_override, effort_override, fork_pending, task_id, description, ticket_url, learn_override, explain_override, kind, created_at, updated_at, ` + channelTagsColumn
 	// channelTagsColumn reads a channel's tags as a JSON array; the queries
 	// using channelColumns select FROM channels without an alias.
@@ -401,7 +401,7 @@ func scanMessageRow(scanner rowScanner) (*Message, error) {
 		&kind, &msg.ChainPosition,
 		&msg.ToolUseID, &msg.ToolName, &isError,
 		&msg.TriggerMsgID, &msg.NotBefore, &msg.EditHoldUntil,
-		&msg.SessionID, &msg.TranscriptUUID, &msg.AddUUID, &tags,
+		&msg.SessionID, &msg.TranscriptUUID, &msg.AddUUID, &tags, &msg.ContainerID,
 	); err != nil {
 		return nil, err
 	}

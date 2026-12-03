@@ -69,6 +69,7 @@ import { getChatInput, getTerminalInput, notifyUiChanged, registerSideReader, re
 import { editsText, explainText, learnText, SIDE_PANE } from "../../uiBridge/sideText";
 import type { PaneOptions, WorkspaceController } from "../../uiBridge/types";
 import { useChatPaneInput } from "../../uiBridge/useChatPaneInput";
+import { makeContainerKey } from "../../utils/containerFileKey";
 import { homeOf } from "../../utils/homePath";
 import { logErr } from "../../utils/log";
 import { storageSetJSON } from "../../utils/storage";
@@ -1072,7 +1073,7 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
       setLearnOpen(false);
       if (side?.open) side.close();
       const { target, line, pin } = ce.detail;
-      const pathKey = makePathKey(target.rootIndex, target.relPath);
+      const pathKey = target.container ? makeContainerKey(target.container.id, target.container.path) : makePathKey(target.rootIndex, target.relPath);
 
       const current = treeRef.current;
       const hasEditor = current ? collectLeaves(current).some((l) => l.panel === "editor") : false;

@@ -347,6 +347,8 @@ func (s *ServerSuite) SetupTest() {
 	s.mux.HandleFunc("POST /api/channels/{id}/file/copy", s.srv.handleCopyFile)
 	s.mux.HandleFunc("GET /api/channels/{id}/raw/{root}/{path...}", s.srv.handleRawFile)
 	s.mux.HandleFunc("POST /api/channels/{id}/files/exists", s.srv.handleFilesExists)
+	s.mux.HandleFunc("POST /api/channels/{id}/container-files/exists", s.srv.handleContainerFilesExists)
+	s.mux.HandleFunc("GET /api/channels/{id}/container-file", s.srv.handleReadContainerFile)
 	s.mux.HandleFunc("POST /api/channels/{id}/dir", s.srv.handleCreateDir)
 	s.mux.HandleFunc("POST /api/channels/{id}/paste-image", s.srv.handlePasteImage)
 	s.mux.HandleFunc("GET /api/readme", s.srv.handleGetReadme)

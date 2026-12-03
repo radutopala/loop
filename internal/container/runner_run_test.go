@@ -34,6 +34,8 @@ func (s *RunnerSuite) TestRunHappyPath() {
 		SystemPrompt: "You are helpful",
 		ChannelID:    "ch-1",
 	}
+	var ranIn string
+	req.OnContainer = func(id string) { ranIn = id }
 
 	s.setupMockRun(ctx, mock.MatchedBy(func(cfg *ContainerConfig) bool {
 		hasResume := slices.Contains(cfg.Cmd, "--resume") && slices.Contains(cfg.Cmd, "sess-1")
@@ -53,6 +55,7 @@ func (s *RunnerSuite) TestRunHappyPath() {
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "Hello! How can I help?", resp.Response)
 	require.Equal(s.T(), "sess-new-1", resp.SessionID)
+	require.Equal(s.T(), testContainerID, ranIn)
 
 	s.client.AssertExpectations(s.T())
 }

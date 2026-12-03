@@ -101,13 +101,15 @@ describe("renderInputWithLinks", () => {
   it("checks a relative path in a shell command against the dir it cd'd to", async () => {
     renderInput("cd /repo/app && cat src/a.ts", "Bash");
     expect(await screen.findByRole("link", { name: "src/a.ts" })).toBeTruthy();
-    expect(existsMock).toHaveBeenCalledWith("ch-1", ["/repo/app/src/a.ts"]);
+    // The dir is looked up too, as an extensionless absolute path; a dir
+    // never counts as a file.
+    expect(existsMock).toHaveBeenCalledWith("ch-1", ["/repo/app", "/repo/app/src/a.ts"]);
   });
 
   it("ignores a cd in input that isn't a shell command", async () => {
     renderInput("cd /repo/app && cat src/a.ts", "Grep");
     expect(await screen.findByRole("link", { name: "src/a.ts" })).toBeTruthy();
-    expect(existsMock).toHaveBeenCalledWith("ch-1", ["src/a.ts"]);
+    expect(existsMock).toHaveBeenCalledWith("ch-1", ["/repo/app", "src/a.ts"]);
   });
 
   it("shows a path that doesn't exist as plain text", async () => {

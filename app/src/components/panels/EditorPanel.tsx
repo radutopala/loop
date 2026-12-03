@@ -7,6 +7,7 @@ import type { EditorStateApi } from "../../hooks/useEditorState";
 import { closeWalkthrough, getOpenWalkthrough, goToStep, pauseWalkthrough, playWalkthrough, setEditorSelection, useOpenWalkthrough } from "../../hooks/walkthroughStore";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
+import { parseContainerKey } from "../../utils/containerFileKey";
 import { logErr } from "../../utils/log";
 import { openChannelFile } from "../../utils/openChannelFile";
 import { HoverTip } from "../chat/HoverTip";
@@ -77,6 +78,14 @@ const TAB_TIP_WIDTH = 420;
 // the strip ignores drags from elsewhere.
 const EDITOR_TAB_DRAG_MIME = "application/x-loop-editor-tab";
 
+// The file a tab shows. A container file's tab is under no root: it reads
+// as its path in the container, and is read-only.
+function tabFile(tab: string): { rootIndex: number; relativePath: string; containerPath?: string } {
+  const ctr = parseContainerKey(tab);
+  if (ctr) return { rootIndex: -1, relativePath: ctr.path, containerPath: ctr.path };
+  return parsePathKey(tab);
+}
+
 export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ...panelProps }: EditorPanelProps) {
   const { colors } = useTheme();
   const {
@@ -134,7 +143,8 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
   }, []);
   const [dropAt, setDropAt] = useState<{ path: string; after: boolean } | null>(null);
 
-  const selected = selectedPath ? parsePathKey(selectedPath) : null;
+  const selected = selectedPath ? tabFile(selectedPath) : null;
+  const readOnly = selected?.containerPath !== undefined;
   const selectedRelPath = selected ? selected.relativePath : null;
   const isMd = selectedRelPath ? isMarkdownFile(selectedRelPath) : false;
   const isHtml = selectedRelPath ? isHtmlFile(selectedRelPath) : false;
@@ -145,7 +155,7 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
     setPreviewModes(next);
     savePreviewModes(panelProps.channelId, next);
   };
-  const htmlBaseURL = useHtmlBaseURL(isHtml && selected ? { channelId: panelProps.channelId, path: selected.relativePath, root: selected.rootIndex } : null, previewHtml);
+  const htmlBaseURL = useHtmlBaseURL(isHtml && selected && !readOnly ? { channelId: panelProps.channelId, path: selected.relativePath, root: selected.rootIndex } : null, previewHtml);
   const hasMultipleRoots = roots.length > 1;
 
   const handlePreviewUpdate = useCallback((html: string) => {
@@ -163,15 +173,17 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
   const compareWith = comparing === selectedPath ? pendingForActive : undefined;
   // The diff against HEAD gives way to a comparison with the disk version.
   const headDiff = compareWith === undefined && headCompare && headCompare.pathKey === selectedPath ? headCompare.content : undefined;
-  const canDiffHead = selectedRelPath !== null && fileContent !== null && !isBinary && compareWith === undefined;
+  const canDiffHead = selectedRelPath !== null && !readOnly && fileContent !== null && !isBinary && compareWith === undefined;
 
   const absolutePath = (tab: string) => {
-    const { rootIndex, relativePath } = parsePathKey(tab);
+    const { rootIndex, relativePath, containerPath } = tabFile(tab);
+    if (containerPath !== undefined) return containerPath;
     return (roots.find((r) => r.index === rootIndex)?.path ?? dirPath) + "/" + relativePath;
   };
   // The same path with the home directory shown as ~, for reading.
   const displayPath = (tab: string) => {
-    const { rootIndex, relativePath } = parsePathKey(tab);
+    const { rootIndex, relativePath, containerPath } = tabFile(tab);
+    if (containerPath !== undefined) return containerPath;
     const root = roots.find((r) => r.index === rootIndex);
     return (root?.display_path ?? root?.path ?? dirPath) + "/" + relativePath;
   };
@@ -260,7 +272,7 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
   );
 
   const tabMenuItems = (tab: string): MenuItem[] => {
-    const { relativePath } = parsePathKey(tab);
+    const { relativePath, containerPath } = tabFile(tab);
     const unsaved = (t: string) => dirtyTabs.has(t) || deletedTabs.has(t);
     const items: MenuItem[] = [{ label: "Close", onClick: () => closeTab(tab) }];
     const bulk: [BulkClose, string][] = [
@@ -276,6 +288,11 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
     if (tab === previewTab) items.push({ label: "Pin tab", separator: true, title: "Keep this tab open when another file opens", onClick: () => promoteFile(tab) });
     else if (previewTabsEnabled && !unsaved(tab))
       items.push({ label: "Unpin tab", separator: true, title: "Make this the preview tab: the next file opened replaces it", onClick: () => unpinFile(tab) });
+    if (containerPath !== undefined) {
+      // A container file is in no tree and has no path relative to a root.
+      items.push({ label: "Copy path", separator: true, onClick: () => void navigator.clipboard.writeText(containerPath) });
+      return items;
+    }
     items.push({
       label: "Reveal in tree",
       separator: items.length === bulkEnd,
@@ -291,7 +308,7 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
 
   const descriptions = tabDescriptions(
     openTabs.map((tab) => {
-      const { rootIndex, relativePath } = parsePathKey(tab);
+      const { rootIndex, relativePath } = tabFile(tab);
       return { key: tab, rootName: roots.find((r) => r.index === rootIndex)?.name ?? "", relativePath };
     }),
     hasMultipleRoots,
@@ -341,10 +358,19 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
                 const hasPending = pendingRefresh.has(tab);
                 const agentEdited = agentEditedTabs.has(tab);
                 const isDeleted = deletedTabs.has(tab);
-                const tabRelPath = parsePathKey(tab).relativePath;
+                const { relativePath: tabRelPath, containerPath } = tabFile(tab);
                 const fileName = tabRelPath.split("/").pop() || tabRelPath;
                 const description = descriptions.get(tab);
-                const tabState = isDeleted ? " — deleted on disk" : hasPending || agentEdited ? " — changed on disk" : "";
+                const tabState =
+                  containerPath !== undefined
+                    ? isDeleted
+                      ? " — gone from the agent's container"
+                      : " — read-only, in the agent's container"
+                    : isDeleted
+                      ? " — deleted on disk"
+                      : hasPending || agentEdited
+                        ? " — changed on disk"
+                        : "";
                 return (
                   <HoverTip key={tab} text={`${fileName}${tabState}\n${displayPath(tab)}`} mono width={TAB_TIP_WIDTH}>
                     <button
@@ -748,6 +774,7 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
             compareSource={compareWith !== undefined ? "disk" : "head"}
             tabSize={editorState.editorConfig.tab_size}
             insertSpaces={editorState.editorConfig.insert_spaces}
+            readOnly={readOnly}
           />
         </div>
       </div>

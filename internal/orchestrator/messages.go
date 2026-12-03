@@ -661,6 +661,8 @@ func (o *Orchestrator) executeAgentRun(ctx context.Context, msg *bot.IncomingMes
 	// The run's first reply that records its transcript entry: it leads
 	// back to the prompt, recorded once the run ends.
 	var firstReply agent.TurnRef
+	// The container the run's agent runs in, stamped on what the run writes.
+	var ctr runContainer
 	tracker := newStreamTracker(func(text string, ref agent.TurnRef) {
 		if ref.SessionID != "" {
 			ranSession = ref.SessionID
@@ -675,13 +677,15 @@ func (o *Orchestrator) executeAgentRun(ctx context.Context, msg *bot.IncomingMes
 		}); err != nil {
 			o.logger.Error("streaming send failed", "error", err, "channel_id", msg.ChannelID)
 		}
-		storeBotTurn(ctx, o.store, o.events, msg.ChannelID, text, o.turnTrigger(msg), ref)
+		storeBotTurn(ctx, o.store, o.events, msg.ChannelID, text, o.turnTrigger(msg), ref, ctr.get())
 	})
 	req.OnTurn = tracker.OnTurn
 	req.OnSession = func(sessionID string) { ranSession = sessionID }
+	req.OnContainer = ctr.set
 	if o.events != nil {
 		req.OnToolUse = func(toolUseID, name, input string) {
 			storeAgentEvent(ctx, o.store, chatID, msg.ChannelID, &db.Message{
+				ContainerID:  ctr.get(),
 				Kind:         db.MessageKindToolUse,
 				ToolUseID:    toolUseID,
 				ToolName:     name,
@@ -689,9 +693,10 @@ func (o *Orchestrator) executeAgentRun(ctx context.Context, msg *bot.IncomingMes
 				TriggerMsgID: o.turnTrigger(msg),
 			}, o.logger.Warn)
 			o.events.BroadcastToolUse(msg.ChannelID, events.ToolUseEventData{
-				ToolUseID: toolUseID,
-				ToolName:  name,
-				Input:     input,
+				ContainerID: ctr.get(),
+				ToolUseID:   toolUseID,
+				ToolName:    name,
+				Input:       input,
 			})
 			// A read-only run (learn, explain) has neither AskUserQuestion
 			// nor ExitPlanMode. A call to either fails there, so it must not
@@ -747,14 +752,16 @@ func (o *Orchestrator) executeAgentRun(ctx context.Context, msg *bot.IncomingMes
 		}
 		req.OnThinking = func(text string) {
 			storeAgentEvent(ctx, o.store, chatID, msg.ChannelID, &db.Message{
+				ContainerID:  ctr.get(),
 				Kind:         db.MessageKindThinking,
 				Content:      text,
 				TriggerMsgID: o.turnTrigger(msg),
 			}, o.logger.Warn)
-			o.events.BroadcastAgentThinking(msg.ChannelID, events.AgentThinkingEventData{Text: text})
+			o.events.BroadcastAgentThinking(msg.ChannelID, events.AgentThinkingEventData{Text: text, ContainerID: ctr.get()})
 		}
 		req.OnToolResult = func(toolUseID, output string, isError bool) {
 			storeAgentEvent(ctx, o.store, chatID, msg.ChannelID, &db.Message{
+				ContainerID:  ctr.get(),
 				Kind:         db.MessageKindToolResult,
 				ToolUseID:    toolUseID,
 				Content:      output,
@@ -772,15 +779,17 @@ func (o *Orchestrator) executeAgentRun(ctx context.Context, msg *bot.IncomingMes
 				runCancel()
 			}
 			o.events.BroadcastToolResult(msg.ChannelID, events.ToolResultEventData{
-				ToolUseID: toolUseID,
-				Output:    output,
-				IsError:   isError,
+				ContainerID: ctr.get(),
+				ToolUseID:   toolUseID,
+				Output:      output,
+				IsError:     isError,
 			})
 		}
 		req.OnActivity = func(activity, detail string) {
 			data := activityData(activity, detail)
 			if activity == "compacting" {
 				storeAgentEvent(ctx, o.store, chatID, msg.ChannelID, &db.Message{
+					ContainerID:  ctr.get(),
 					Kind:         db.MessageKindCompacting,
 					TriggerMsgID: o.turnTrigger(msg),
 				}, o.logger.Warn)
@@ -802,6 +811,9 @@ func (o *Orchestrator) executeAgentRun(ctx context.Context, msg *bot.IncomingMes
 	}
 
 	resp, err := run(runCtx, req)
+	if resp != nil {
+		resp.ContainerID = ctr.get()
+	}
 	o.recordPrompt(ctx, channel, msg.MessageID, firstReply)
 	if err != nil {
 		if selfInitiatedPlan.Load() {
@@ -909,7 +921,7 @@ func (o *Orchestrator) deliverResponse(ctx context.Context, msg *bot.IncomingMes
 		}); err != nil {
 			o.logger.Error("sending response", "error", err, "channel_id", msg.ChannelID)
 		}
-		storeBotMessage(ctx, o.store, o.events, msg.ChannelID, resp.Response, o.turnTrigger(msg))
+		storeBotTurn(ctx, o.store, o.events, msg.ChannelID, resp.Response, o.turnTrigger(msg), agent.TurnRef{}, resp.ContainerID)
 	}
 
 	// Mark the trigger and any older non-queued history as processed. Skip

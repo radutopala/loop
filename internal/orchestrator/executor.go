@@ -444,6 +444,8 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 	runCtx, runCancel := context.WithTimeout(ctx, containerTimeout)
 	defer runCancel()
 
+	// The container the run's agent runs in, stamped on what the run writes.
+	var ctr runContainer
 	tracker := newStreamTracker(func(text string, ref agent.TurnRef) {
 		targetID := threadID
 		if targetID == "" {
@@ -455,7 +457,7 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 		}); err != nil {
 			e.logger.Error("streaming send failed", "error", err, "channel_id", targetID)
 		}
-		storeBotTurn(ctx, e.store, e.events, targetID, text, "", ref)
+		storeBotTurn(ctx, e.store, e.events, targetID, text, "", ref, ctr.get())
 	})
 	req.OnTurn = func(text string, ref agent.TurnRef) {
 		// Strip [EPHEMERAL] before the tracker records it, so IsDuplicate
@@ -464,6 +466,7 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 		tracker.OnTurn(text, ref)
 	}
 	req.OnSession = func(sessionID string) { ranSession = sessionID }
+	req.OnContainer = ctr.set
 	if e.events != nil {
 		req.OnToolUse = func(toolUseID, name, input string) {
 			targetID := threadID
@@ -471,15 +474,17 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 				targetID = task.ChannelID
 			}
 			storeAgentEvent(ctx, e.store, resolveTargetChatID(targetID), targetID, &db.Message{
-				Kind:      db.MessageKindToolUse,
-				ToolUseID: toolUseID,
-				ToolName:  name,
-				Content:   input,
+				ContainerID: ctr.get(),
+				Kind:        db.MessageKindToolUse,
+				ToolUseID:   toolUseID,
+				ToolName:    name,
+				Content:     input,
 			}, e.logger.Warn)
 			e.events.BroadcastToolUse(targetID, events.ToolUseEventData{
-				ToolUseID: toolUseID,
-				ToolName:  name,
-				Input:     input,
+				ContainerID: ctr.get(),
+				ToolUseID:   toolUseID,
+				ToolName:    name,
+				Input:       input,
 			})
 			// Show the card where the run's replies go and park there, like
 			// a chat run, so the answer resumes this session on any platform.
@@ -526,10 +531,11 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 				targetID = task.ChannelID
 			}
 			storeAgentEvent(ctx, e.store, resolveTargetChatID(targetID), targetID, &db.Message{
-				Kind:    db.MessageKindThinking,
-				Content: text,
+				ContainerID: ctr.get(),
+				Kind:        db.MessageKindThinking,
+				Content:     text,
 			}, e.logger.Warn)
-			e.events.BroadcastAgentThinking(targetID, events.AgentThinkingEventData{Text: text})
+			e.events.BroadcastAgentThinking(targetID, events.AgentThinkingEventData{Text: text, ContainerID: ctr.get()})
 		}
 		req.OnToolResult = func(toolUseID, output string, isError bool) {
 			targetID := threadID
@@ -537,10 +543,11 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 				targetID = task.ChannelID
 			}
 			storeAgentEvent(ctx, e.store, resolveTargetChatID(targetID), targetID, &db.Message{
-				Kind:      db.MessageKindToolResult,
-				ToolUseID: toolUseID,
-				Content:   output,
-				IsError:   isError,
+				ContainerID: ctr.get(),
+				Kind:        db.MessageKindToolResult,
+				ToolUseID:   toolUseID,
+				Content:     output,
+				IsError:     isError,
 			}, e.logger.Warn)
 			if inputRaw, ok := pendingTaskCreates.LoadAndDelete(toolUseID); ok && !isError {
 				if list, ok := e.tasks.applyCreate(targetID, inputRaw.(string), output); ok {
@@ -553,9 +560,10 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 				runCancel()
 			}
 			e.events.BroadcastToolResult(targetID, events.ToolResultEventData{
-				ToolUseID: toolUseID,
-				Output:    output,
-				IsError:   isError,
+				ContainerID: ctr.get(),
+				ToolUseID:   toolUseID,
+				Output:      output,
+				IsError:     isError,
 			})
 		}
 		activityTarget := func() string {
@@ -568,7 +576,8 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 			targetID := activityTarget()
 			if activity == "compacting" {
 				storeAgentEvent(ctx, e.store, resolveTargetChatID(targetID), targetID, &db.Message{
-					Kind: db.MessageKindCompacting,
+					ContainerID: ctr.get(),
+					Kind:        db.MessageKindCompacting,
 				}, e.logger.Warn)
 			}
 			e.events.BroadcastAgentActivity(targetID, activityData(activity, detail))
@@ -671,7 +680,7 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 		}); err != nil {
 			e.logger.Error("sending task response", "error", err, "channel_id", task.ChannelID)
 		}
-		storeBotMessage(ctx, e.store, e.events, targetChannelID, resp.Response, "")
+		storeBotTurn(ctx, e.store, e.events, targetChannelID, resp.Response, "", agent.TurnRef{}, ctr.get())
 	}
 
 	// Broadcast completed status to both thread and parent (with thread_id

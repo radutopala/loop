@@ -29,6 +29,8 @@ type timelineItem struct {
 	ToolInput    string           `json:"tool_input,omitempty"`  // tool_use
 	IsError      bool             `json:"is_error,omitempty"`    // tool_result
 	TriggerMsgID string           `json:"trigger_msg_id,omitempty"`
+	// ContainerID is the container the run that wrote the row ran in.
+	ContainerID string `json:"container_id,omitempty"`
 }
 
 type timelineCursor struct {
@@ -90,7 +92,7 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 // Content for agent-event rows lives inline on the row (Content, ToolName,
 // IsError) — written by the docker-stream callbacks at run time.
 func buildTimelineItem(m *db.Message) timelineItem {
-	base := timelineItem{Position: m.ChainPosition, ID: m.ID, TriggerMsgID: m.TriggerMsgID}
+	base := timelineItem{Position: m.ChainPosition, ID: m.ID, TriggerMsgID: m.TriggerMsgID, ContainerID: m.ContainerID}
 	switch m.Kind {
 	case db.MessageKindMessage, "":
 		resp := toMessageResponse(m)

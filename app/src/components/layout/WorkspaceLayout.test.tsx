@@ -1455,6 +1455,10 @@ describe("WorkspaceLayout cross-component events (open-panel and open-file)", ()
     openFile({ channelId: "learn-ch", target: { rootIndex: 0, relPath: "b.ts" }, line: 5 });
     expect(h.editor.openFileAtLine).toHaveBeenCalledWith("0:b.ts", 5, undefined);
 
+    // A file in an agent container opens under its container key
+    openFile({ channelId: CH, target: { rootIndex: 0, relPath: "/tmp/x.output", container: { id: "abc", path: "/tmp/x.output" } }, line: null });
+    expect(h.editor.openFileAtLine).toHaveBeenCalledWith("ctr:abc:/tmp/x.output", null, undefined);
+
     // Split without chat anchors to first leaf
     seed("OnlyGit", leaf("git", "git"));
     act(() => ws().setTab("OnlyGit"));

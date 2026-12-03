@@ -113,6 +113,10 @@ type AgentRequest struct {
 	// writes to a new session before it has said anything, and a run stopped
 	// at an ask or plan card may never send a text turn or a final result.
 	OnSession func(sessionID string) `json:"-"`
+	// OnContainer is called with the id of the container the run's agent
+	// runs in, before any of the run's events: a new container's, or the
+	// live session's when the run is one of its turns.
+	OnContainer func(containerID string) `json:"-"`
 	// Live runs the request as a turn of the channel's live session when one
 	// is running (see LiveHooks); without one it runs as usual.
 	Live bool `json:"live,omitempty"`
@@ -243,6 +247,9 @@ type AgentResponse struct {
 	NumTurns   int    `json:"num_turns,omitempty"`
 	StopReason string `json:"stop_reason,omitempty"`
 	Model      string `json:"model,omitempty"`
+	// ContainerID is the container the run's agent ran in, as reported to
+	// AgentRequest.OnContainer; the orchestrator sets it.
+	ContainerID string `json:"-"`
 }
 
 // BuildPrompt returns the prompt text for this request.

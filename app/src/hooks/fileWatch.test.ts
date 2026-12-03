@@ -15,6 +15,10 @@ describe("fileWatchMessage", () => {
       ],
     });
   });
+
+  it("doesn't watch a file in an agent container", () => {
+    expect(JSON.parse(fileWatchMessage(["ctr:abc:/tmp/a.txt", "0:a.ts"], new Set())).files).toEqual([{ root: 0, path: "a.ts" }]);
+  });
 });
 
 describe("parseFileWatchChange", () => {
