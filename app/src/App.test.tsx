@@ -163,6 +163,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
   window.history.replaceState(null, "", "/");
+  // The title outlives a test; the next one must not read the last one's.
+  document.title = "";
   vi.mocked(isInboxWindow).mockReturnValue(false);
   vi.mocked(initApiUrl).mockResolvedValue(undefined as never);
   vi.mocked(fetchGlobalConfig).mockResolvedValue({ content: {} } as never);
@@ -225,7 +227,7 @@ describe("selection", () => {
     expect(store().markRead).toHaveBeenCalledWith("dm-id");
     expect(window.location.hash).toBe("#dm-id");
     expect(localStorage.getItem("loop-last-channel")).toBe("dm-id");
-    expect(document.title).toBe("dm — Loop");
+    await waitFor(() => expect(document.title).toBe("dm — Loop"));
   });
 
   it("creates the DM channel once when there is none", async () => {
@@ -242,7 +244,7 @@ describe("selection", () => {
     await renderApp();
     await waitFor(() => expect(sidebar().channels).toEqual([proj]));
     expect(screen.queryByTestId("workspace")).toBeNull();
-    expect(document.title).toBe("Loop");
+    await waitFor(() => expect(document.title).toBe("Loop"));
   });
 
   it("opens the channel in the hash, scrolled to its message", async () => {
@@ -258,7 +260,7 @@ describe("selection", () => {
     const first = await renderApp();
     await screen.findByTestId("workspace");
     expect(workspace().channelId).toBe("wt");
-    expect(document.title).toBe("proj › feature — Loop");
+    await waitFor(() => expect(document.title).toBe("proj › feature — Loop"));
     expect(workspace().parentIsWorktree).toBe(false);
     first.unmount();
     window.history.replaceState(null, "", "/");
@@ -272,7 +274,7 @@ describe("selection", () => {
     vi.mocked(fetchChannels).mockResolvedValue([dm, proj, wt, thread, ch("lone", { parent_id: "gone" })]);
     await renderApp();
     await screen.findByTestId("workspace");
-    expect(document.title).toBe("feature › talk — Loop");
+    await waitFor(() => expect(document.title).toBe("feature › talk — Loop"));
     expect(workspace().parentIsWorktree).toBe(true);
     act(() => sidebar().onSelect("lone"));
     expect(document.title).toBe("lone — Loop");
@@ -282,7 +284,8 @@ describe("selection", () => {
   it("titles a selected channel not in the list yet as Loop", async () => {
     window.history.replaceState(null, "", "/#missing");
     await renderApp();
-    expect(document.title).toBe("Loop");
+    // The title is set by an effect, which may run after the sidebar shows.
+    await waitFor(() => expect(document.title).toBe("Loop"));
     expect(screen.queryByTestId("workspace")).toBeNull();
   });
 
