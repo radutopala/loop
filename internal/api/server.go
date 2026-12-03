@@ -179,8 +179,10 @@ type Server struct {
 	termDelays              terminalDelays // how long terminal panes wait before acting on their output
 	containerRegistry       ContainerManager
 	containerFiles          ContainerFiles
-	containerKeepAlive      time.Duration  // how long a deleted channel's containers stay before removal
-	shellMu                 sync.Mutex     // orders releaseShell and claimShell
+	containerKeepAlive      time.Duration // how long a deleted channel's containers stay before removal
+	shellMu                 sync.Mutex    // orders releaseShell and claimShell
+	languageServers         LanguageServers
+	lspSessions             map[string]int // shell container id → editor language servers running in it, under shellMu
 	reviewStarting          sync.Map       // channel id → struct{} while handleReviewStart runs
 	termClaims              terminalClaims // when the app last held each terminal session
 	activeChatLister        ActiveChatLister
@@ -598,6 +600,8 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/channels/{id}/files/grep", s.handleGrepFiles)
 	mux.HandleFunc("GET /api/channels/{id}/editor-config", s.handleEditorConfig)
 	mux.HandleFunc("GET /api/channels/{id}/files/watch", s.handleFileWatch)
+	mux.HandleFunc("GET /api/channels/{id}/lsp", s.handleLSP)
+	mux.HandleFunc("GET /api/channels/{id}/lsp/status", s.handleLSPStatus)
 	mux.HandleFunc("GET /api/channels/{id}/file", s.handleReadFile)
 	mux.HandleFunc("PUT /api/channels/{id}/file", s.handleWriteFile)
 	mux.HandleFunc("DELETE /api/channels/{id}/file", s.handleDeleteFile)

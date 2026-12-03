@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type ComponentProps, createRef } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider } from "../../ThemeContext";
-import { CodeEditor, type CodeEditorHandle, formatSize, getLangExtension, isHtmlFile, isMarkdownFile, previewSource } from "./CodeEditor";
+import { CodeEditor, type CodeEditorHandle, formatSize, getLangExtension, isHtmlFile, isMarkdownFile, navKeymap, navMouse, previewSource } from "./CodeEditor";
 import { emptyGitLineChanges } from "./editorGitGutter";
 import type { WalkthroughCard } from "./editorWalkthrough";
 
@@ -57,6 +57,33 @@ describe("getLangExtension", () => {
 
   it("gives none for an unknown file", () => {
     expect(getLangExtension("notes.txt")).toBeNull();
+  });
+});
+
+describe("back and forward", () => {
+  it("runs the handler a key asks for, or leaves the key", () => {
+    const back = vi.fn();
+    const nav = { current: { back } as { back?: () => void; forward?: () => void } };
+    const [left, right] = navKeymap(nav);
+    expect(left!.run()).toBe(true);
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(right!.run()).toBe(false);
+  });
+
+  it.each([
+    [3, "back"],
+    [4, "forward"],
+  ] as const)("takes mouse button %d as %s", (button, which) => {
+    const nav = { back: vi.fn(), forward: vi.fn() };
+    const e = new MouseEvent("mousedown", { button, cancelable: true });
+    expect(navMouse(e, nav)).toBe(true);
+    expect(e.defaultPrevented).toBe(true);
+    expect(nav[which]).toHaveBeenCalled();
+  });
+
+  it("leaves other buttons, and buttons without a handler", () => {
+    expect(navMouse(new MouseEvent("mousedown", { button: 0 }), { back: vi.fn() })).toBe(false);
+    expect(navMouse(new MouseEvent("mousedown", { button: 4 }), { back: vi.fn() })).toBe(false);
   });
 });
 
@@ -251,9 +278,34 @@ describe("CodeEditor", () => {
       expect(container.querySelector(".cm-gitChange-modified")).toBeTruthy();
     });
 
+    it("attaches and drops code intelligence without rebuilding", () => {
+      const lsp = EditorView.editorAttributes.of({ "data-lsp": "on" });
+      const { view, rerender, container } = renderEditor({ lspExtension: lsp });
+      const first = view();
+      expect(container.querySelector("[data-lsp=on]")).toBeTruthy();
+      rerender({ lspExtension: null });
+      expect(container.querySelector("[data-lsp=on]")).toBeNull();
+      rerender({ lspExtension: lsp });
+      expect(container.querySelector("[data-lsp=on]")).toBeTruthy();
+      expect(view()).toBe(first);
+    });
+
+    it("goes back and forward from the keys and mouse buttons", () => {
+      const onNavBack = vi.fn();
+      const onNavForward = vi.fn();
+      const { view, rerender } = renderEditor({ onNavBack });
+      const content = view()!.contentDOM;
+      fireEvent.keyDown(content, { key: "ArrowLeft", ctrlKey: true, altKey: true });
+      expect(onNavBack).toHaveBeenCalledTimes(1);
+      // The handlers are read when used, so new ones need no rebuild.
+      rerender({ onNavForward });
+      fireEvent.mouseDown(content, { button: 4 });
+      expect(onNavForward).toHaveBeenCalledTimes(1);
+    });
+
     it("leaves the reconfiguring effects alone while no file is open", () => {
       const { rerender, view } = renderEditor({ fileContent: null });
-      rerender({ gitChanges: emptyGitLineChanges(), compareWith: "x", tabSize: 2 });
+      rerender({ gitChanges: emptyGitLineChanges(), compareWith: "x", tabSize: 2, lspExtension: [] });
       expect(view()).toBeNull();
     });
 
@@ -330,6 +382,14 @@ describe("CodeEditor", () => {
       expect(line()).toBe(4);
       act(() => ref.current!.scrollToLine(-3));
       expect(line()).toBe(1);
+    });
+
+    it("says which line the cursor is on, and none without a file", () => {
+      const { ref, rerender } = renderEditor();
+      act(() => ref.current!.scrollToLine(3));
+      expect(ref.current!.cursorLine()).toBe(3);
+      rerender({ fileContent: null });
+      expect(ref.current!.cursorLine()).toBeNull();
     });
   });
 

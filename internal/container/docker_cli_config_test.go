@@ -266,6 +266,7 @@ func (s *RunnerSuite) TestWriteDockerCLIConfigSkipped() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			client := new(MockDockerClient)
+			client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 			runner := &DockerRunner{client: client, sys: newDefaultMockSystem()}
 
 			require.NoError(s.T(), runner.writeDockerCLIConfig(ctx, testContainerID, tc.env))
@@ -295,6 +296,7 @@ func (s *RunnerSuite) TestWriteDockerCLIConfigErrors() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			client := new(MockDockerClient)
+			client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 			tc.setup(client)
 			runner := &DockerRunner{client: client, sys: newDefaultMockSystem()}
 

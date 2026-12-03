@@ -35,6 +35,7 @@ import (
 	"github.com/radutopala/loop/internal/gitlabapi"
 	"github.com/radutopala/loop/internal/local"
 	"github.com/radutopala/loop/internal/logging"
+	"github.com/radutopala/loop/internal/lsp"
 	"github.com/radutopala/loop/internal/memory"
 	"github.com/radutopala/loop/internal/monitor"
 	"github.com/radutopala/loop/internal/orchestrator"
@@ -859,6 +860,9 @@ func (a *app) serve() error {
 		termMgr := terminal.NewManager(execClient, logger)
 		apiSrv.SetTerminalManager(terminal.NewManagerAdapter(termMgr))
 		apiSrv.SetInteractiveCmdBuilder(container.NewClaudeCmdBuilder(cfg, reloadConfig))
+		if stdio, ok := execClient.(stdioExecer); ok {
+			apiSrv.SetLanguageServers(lsp.NewManager(lspStart(stdio), os.DirFS, logger))
+		}
 	}
 
 	hostExecClient := a.newHostExecClient()

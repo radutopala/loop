@@ -65,7 +65,7 @@ Language extensions are selected based on file extension:
 | `.js`, `.jsx`, `.mjs`, `.cjs` | JavaScript |
 | `.ts`, `.tsx` | TypeScript (with JSX for `.tsx`) |
 | `.go` | Go |
-| `.py` | Python |
+| `.py`, `.pyi` | Python |
 | `.json`, `.jsonl` | JSON |
 | `.md`, `.mdx` | Markdown |
 | `.css`, `.scss` | CSS |
@@ -73,6 +73,44 @@ Language extensions are selected based on file extension:
 | `.yaml`, `.yml` | YAML |
 
 Files with unrecognized extensions are opened without syntax highlighting.
+
+---
+
+## Code Intelligence
+
+Go, Python, Rust, TypeScript and JavaScript files get go-to-definition, references, hover, completion, signature help and diagnostics from a language server:
+
+| Language | Server | In the base image |
+|----------|--------|-------------------|
+| Go | `gopls` | Yes |
+| Python | `basedpyright-langserver` | Yes |
+| Rust | `rust-analyzer` | No: a project's image installs it |
+| TypeScript, JavaScript | `tsgo` (TypeScript 7, the native compiler) | Yes |
+
+One `tsgo` serves the `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` files; it reads the project's `tsconfig.json` or `jsconfig.json`. It is installed apart from the project's own `tsc`, which it doesn't replace. It reports a file's diagnostics only when asked, so the editor asks once the file opens and after each edit.
+
+Rust isn't in the base image: `rust-analyzer` needs the toolchain, `cargo` and the standard library's sources, about a gigabyte. A Rust project adds them in its [custom image](containers.md#custom-project-images), `.loop/container/Dockerfile`:
+
+```dockerfile
+FROM loop-agent:latest
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal \
+        --component rust-src,rust-analyzer \
+    && chmod -R a+rwX "$RUSTUP_HOME" "$CARGO_HOME"
+```
+
+The server runs as your user, not root, so the directories are left writable: `cargo` writes the crates it downloads there.
+
+The server runs in the channel's shell container, the one the terminal uses, built from the project's image. It runs in the channel's directory, which the container mounts at the same path, so it sees the project's toolchain, modules and virtualenv as the agent does. The editor talks to it over [`GET /api/channels/{id}/lsp?language=`](api.md#get-apichannelsidlsplanguage), a WebSocket carrying one JSON-RPC message per text frame; the daemon tells it about files changed on disk.
+
+- **Starting:** a server starts when the editor first shows a file in its language, and runs while an editor pane for the channel is open. It holds the shell container like a terminal pane does: a closed terminal doesn't remove the container while a server runs in it.
+- **Going to a definition:** a definition in another project file opens in a tab. A definition outside the project, in the Go root or the module cache for example, opens read-only, read from the shell container.
+- **When it stops:** a line above the editor says so when the project's image doesn't have the server, or when the server stopped, with **Restart** for the latter.
+- **Resources:** each server is a process in the shell container, using its CPU and memory. `gopls`, `rust-analyzer` and `tsgo` load the whole workspace when they start, which takes a while, and `tsgo` a lot of memory, on a big project.
+
+Renaming a symbol isn't offered: the editor only holds the open files, so a rename would miss the others.
+
+[`GET /api/channels/{id}/lsp/status`](api.md#get-apichannelsidlspstatus) reports, for each language, `available`, `not_installed`, `disabled` (the config turns it off) or `unknown` (no shell container runs yet to look in).
 
 ---
 
@@ -418,6 +456,8 @@ The `editor` section of the global config (`~/.loop/config.json`) and of a proje
 | `search_exclude` | `[]` | Globs the [name](#search) and [content](#search-in-file-contents) searches skip, on top of `.gitignore`. Each matches a file or directory name, or the root-relative path when it holds a `/`; braces list alternatives. A project's add to the global ones. |
 | `auto_save_on_blur` | `false` | The open tabs [save](#auto-save-on-blur) when the window loses focus. |
 | `preview_tabs` | `true` | A click opens a file in a preview tab, which the next file opened replaces; a double-click or an edit keeps it. Off, every file opens in its own tab. |
+| `code_intelligence` | `true` | Run [language servers](#code-intelligence) for the editor. |
+| `language_servers` | `{}` | Per language (`go`, `python`, `rust`, `typescript`: TypeScript and JavaScript), `false` turns its server off while `code_intelligence` is on. A project's entries go over the global ones, language by language. |
 
 The save cleanups run in the daemon before the formatter, on the editor's saves only; when they change the file, the editor shows the saved content. A project sets each flag and `tab_size` over the global value; a key it leaves out inherits it. The daemon reports the result, with the layer each value came from, at `GET /api/channels/{id}/editor-config`, which the editor reads on open and on window focus.
 
@@ -435,6 +475,11 @@ The save cleanups run in the daemon before the formatter, on the editor's saves 
 | `Tab` | Editor focused | Insert indentation (`indentWithTab`) |
 | `Cmd+Z` / `Ctrl+Z` | Editor focused | Undo |
 | `Cmd+Shift+Z` / `Ctrl+Y` | Editor focused | Redo |
+| `F12`, `Cmd+B` / `Ctrl+B`, `Cmd`-click / `Ctrl`-click | [Code intelligence](#code-intelligence) | Go to the definition |
+| `Shift+F12`, `Alt+F7` | Code intelligence | List the references (`Escape` closes the list) |
+| `Ctrl+Space` | Code intelligence | Complete |
+| `Cmd+Alt+Left` / `Ctrl+Alt+Left`, mouse back button | Editor focused | Go back to where the last jump left from |
+| `Cmd+Alt+Right` / `Ctrl+Alt+Right`, mouse forward button | Editor focused | Go forward again |
 
 ### Editor Context Menu
 

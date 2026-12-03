@@ -34,6 +34,7 @@ func TestGateSuite(t *testing.T) {
 
 func (s *GateSuite) SetupTest() {
 	s.client = new(MockDockerClient)
+	s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 	s.runner = NewDockerRunner(s.client, &config.Config{}, nil)
 }
 

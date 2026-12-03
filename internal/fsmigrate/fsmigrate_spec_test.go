@@ -126,6 +126,7 @@ var migrationClasses = []migrationClass{
 	{description: "refresh container/ files: retry GitHub release lookups and downloads"},
 	{description: "move auto_save_on_blur and preview_tabs from desktop to editor"},
 	{description: "refresh container/ files: Chrome sidecar without HeadlessChrome in its user agent"},
+	{description: "refresh container/ files: basedpyright and tsgo for the editor's code intelligence"},
 }
 
 // --- generated trees ---

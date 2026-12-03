@@ -257,9 +257,36 @@ func buildMCPConfig(channelID, apiURL, workDir, authorID, agentID string, mcpArg
 	return mcpConfig{MCPServers: servers}
 }
 
+// systemPath is the container's PATH after the user's own directories when
+// its image sets none.
+const systemPath = "/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+// containerPath is the user's own bin directories, then the image's PATH, so
+// tools a custom image installs outside the standard directories are found.
+func containerPath(hostHome string, imageEnv []string) string {
+	rest := systemPath
+	for _, kv := range imageEnv {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok && v != "" {
+			rest = v
+		}
+	}
+	dirs := []string{hostHome + "/.local/bin", hostHome + "/bin", hostHome + "/go/bin"}
+	seen := map[string]bool{}
+	var out []string
+	for _, d := range append(dirs, strings.Split(rest, ":")...) {
+		if d == "" || seen[d] {
+			continue
+		}
+		seen[d] = true
+		out = append(out, d)
+	}
+	return strings.Join(out, ":")
+}
+
 // buildContainerEnv assembles environment variables for the container,
 // including auth credentials, proxy settings, timezone, and custom envs.
-func (r *DockerRunner) buildContainerEnv(cfg *config.Config, channelID, apiURL string) ([]string, error) {
+// imageEnv is the environment the image sets: its PATH extends the container's.
+func (r *DockerRunner) buildContainerEnv(cfg *config.Config, channelID, apiURL string, imageEnv []string) ([]string, error) {
 	hostHome, err := r.sys.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("getting home directory: %w", err)
@@ -273,7 +300,7 @@ func (r *DockerRunner) buildContainerEnv(cfg *config.Config, channelID, apiURL s
 		fmt.Sprintf("LOOP_HOST_UID=%d", r.sys.Getuid()),
 		fmt.Sprintf("LOOP_HOST_GID=%d", r.sys.Getgid()),
 		"TZ=" + r.localTimezone(),
-		"PATH=" + hostHome + "/.local/bin:" + hostHome + "/bin:" + hostHome + "/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"PATH=" + containerPath(hostHome, imageEnv),
 		// Default Claude to the no-flicker (alternate-screen) renderer for any
 		// claude launched in the container — including a manual `claude` in a
 		// Docker Shell — so its TUI stays pinned instead of scrolling away. A

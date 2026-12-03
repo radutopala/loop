@@ -6,6 +6,8 @@ describe("langIdFor", () => {
     ["src/app.js", "javascript"],
     ["a.mjs", "javascript"],
     ["a.ts", "typescript"],
+    ["lib/types.mts", "typescript"],
+    ["config.cts", "typescript"],
     ["src/App.tsx", "tsx"],
     ["cmd/loop/main.go", "go"],
     ["a.py", "python"],

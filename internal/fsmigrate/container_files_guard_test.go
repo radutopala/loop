@@ -17,7 +17,7 @@ import (
 // migration leaves every existing install on the old copy — that is exactly
 // how the golang:1.26 Dockerfile survived the Go 1.27 upgrade. Update this
 // constant in the same commit as the new migration entry.
-const versionedContainerFilesDigest = "a085890a98438635303513ceecd51d7c1352e00283aca519611711fb25b668a5"
+const versionedContainerFilesDigest = "5b62086c8cdb3d2e0573d09aac5644e96a4e5bacc2d45bb045befa61e32df9b1"
 
 type ContainerFilesGuardSuite struct {
 	suite.Suite

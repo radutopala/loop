@@ -378,6 +378,14 @@ type EditorConfig struct {
 	// PreviewTabs opens a single-clicked file in a transient tab, which a
 	// double-click or an edit keeps. On by default.
 	PreviewTabs bool
+	// CodeIntelligence runs language servers for the editor's files, in
+	// the channel's shell container. On by default.
+	CodeIntelligence     bool
+	CodeIntelligenceFrom string
+	// LanguageServers turns single languages' servers on or off, by
+	// language (go, python, rust); a project's entries override the
+	// global ones. A language not listed is on.
+	LanguageServers map[string]bool
 }
 
 // Formatter formats the files its glob matches: Command runs on the host
@@ -393,16 +401,18 @@ type Formatter struct {
 // jsonEditorConfig is the JSON form of EditorConfig, with pointers telling
 // "unset" (inherit the outer layer) from an explicit value.
 type jsonEditorConfig struct {
-	FollowActiveFile       *bool       `json:"follow_active_file"`
-	FormatOnSave           *bool       `json:"format_on_save"`
-	Formatters             []Formatter `json:"formatters"`
-	TabSize                *int        `json:"tab_size"`
-	InsertSpaces           *bool       `json:"insert_spaces"`
-	TrimTrailingWhitespace *bool       `json:"trim_trailing_whitespace"`
-	InsertFinalNewline     *bool       `json:"insert_final_newline"`
-	SearchExclude          []string    `json:"search_exclude"`
-	AutoSaveOnBlur         *bool       `json:"auto_save_on_blur"`
-	PreviewTabs            *bool       `json:"preview_tabs"`
+	FollowActiveFile       *bool           `json:"follow_active_file"`
+	FormatOnSave           *bool           `json:"format_on_save"`
+	Formatters             []Formatter     `json:"formatters"`
+	TabSize                *int            `json:"tab_size"`
+	InsertSpaces           *bool           `json:"insert_spaces"`
+	TrimTrailingWhitespace *bool           `json:"trim_trailing_whitespace"`
+	InsertFinalNewline     *bool           `json:"insert_final_newline"`
+	SearchExclude          []string        `json:"search_exclude"`
+	AutoSaveOnBlur         *bool           `json:"auto_save_on_blur"`
+	PreviewTabs            *bool           `json:"preview_tabs"`
+	CodeIntelligence       *bool           `json:"code_intelligence"`
+	LanguageServers        map[string]bool `json:"language_servers"`
 }
 
 // PprofConfig serves Go's net/http/pprof profiles of the daemon on their own

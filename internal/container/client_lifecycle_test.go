@@ -243,6 +243,49 @@ func (s *ClientSuite) TestImageInspectLabels_InspectError() {
 	s.api.AssertExpectations(s.T())
 }
 
+func (s *ClientSuite) TestImageEnv() {
+	tests := []struct {
+		name    string
+		images  []image.Summary
+		listErr error
+		inspect image.InspectResponse
+		inspErr error
+		want    []string
+		wantErr string
+	}{
+		{
+			name:   "image env",
+			images: []image.Summary{{ID: "sha256:img-aaa111"}},
+			inspect: image.InspectResponse{Config: &dockerspec.DockerOCIImageConfig{
+				ImageConfig: ocispec.ImageConfig{Env: []string{"PATH=/usr/local/cargo/bin:/usr/bin"}},
+			}},
+			want: []string{"PATH=/usr/local/cargo/bin:/usr/bin"},
+		},
+		{name: "no config", images: []image.Summary{{ID: "sha256:img-aaa111"}}},
+		{name: "missing image", images: []image.Summary{}},
+		{name: "list fails", listErr: errors.New("list error"), wantErr: "list error"},
+		{name: "inspect fails", images: []image.Summary{{ID: "sha256:img-aaa111"}}, inspErr: errors.New("inspect failed"), wantErr: "inspect failed"},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			ctx := context.Background()
+			s.api.On("ImageList", ctx, mock.Anything).Return(tc.images, tc.listErr)
+			if len(tc.images) > 0 {
+				s.api.On("ImageInspectWithRaw", ctx, "sha256:img-aaa111").Return(tc.inspect, []byte("{}"), tc.inspErr)
+			}
+			env, err := s.client.ImageEnv(ctx, "loop-agent:latest")
+			if tc.wantErr != "" {
+				require.ErrorContains(s.T(), err, tc.wantErr)
+			} else {
+				require.NoError(s.T(), err)
+			}
+			require.Equal(s.T(), tc.want, env)
+			s.api.AssertExpectations(s.T())
+		})
+	}
+}
+
 func (s *ClientSuite) TestImageInspectLabels_ConfigNil() {
 	ctx := context.Background()
 

@@ -47,6 +47,7 @@ func TestLifecycleSuite(t *testing.T) {
 
 func (s *LifecycleSuite) SetupTest() {
 	s.client = new(MockDockerClient)
+	s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 	s.sys = new(testutil.MockSystem)
 	s.broadcaster = new(MockImageBroadcaster)
 	s.containerDir = "/tmp/container"

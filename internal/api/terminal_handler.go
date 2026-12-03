@@ -1059,7 +1059,8 @@ func (t *terminalWSConn) handleClose(msg wsControlMessage) {
 // of the channel, in any tab, shares the container, so closing one pane, or
 // the tab it's on, leaves it to the others. A pane opened within the
 // keep-alive takes it back. It runs when a pane closes, and when a
-// session's process ends, a shell left with `exit` say.
+// session's process ends, a shell left with `exit` say. The editor's
+// language servers hold the container too.
 func (s *Server) releaseShell(containerID string) {
 	if s.containerRegistry == nil || s.termManager == nil {
 		return
@@ -1070,7 +1071,7 @@ func (s *Server) releaseShell(containerID string) {
 	if info == nil || info.Type != container.ContainerTypeShell || info.Status != container.ContainerStatusRunning {
 		return
 	}
-	if s.termManager.LiveSessions(containerID) > 0 {
+	if s.lspSessions[containerID] > 0 || s.termManager.LiveSessions(containerID) > 0 {
 		return
 	}
 	s.containerRegistry.ScheduleRemove(containerID, s.containerKeepAlive)

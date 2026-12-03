@@ -54,6 +54,7 @@ func TestProxySuite(t *testing.T) {
 
 func (s *ProxySuite) SetupTest() {
 	s.client = new(MockDockerClient)
+	s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 	s.runner = NewDockerRunner(s.client, &config.Config{}, nil)
 }
 

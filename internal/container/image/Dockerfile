@@ -20,6 +20,10 @@ ENV GOTOOLCHAIN=auto
 # the specified platform" on an arm64 host. docker-compose-plugin drops the
 # hyphenated /usr/bin/docker-compose that Debian's package installed, so a shim
 # keeps `docker-compose ...` working for projects whose scripts still use it.
+#
+# TypeScript's native compiler (7.x) is there for the editor's language
+# server, as tsgo. It goes in its own prefix: a global tsc on the PATH would
+# shadow the one a project expects.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         bash ca-certificates curl git git-lfs make patch \
         gosu ripgrep openssh-client unzip \
@@ -34,7 +38,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         docker-ce-cli docker-buildx-plugin docker-compose-plugin nodejs \
-    && npm install -g npm@12.1.0 && npm cache clean --force \
+    && npm install -g npm@12.1.0 basedpyright@1.40.2 \
+    && npm install -g --prefix /usr/local/lib/tsgo typescript@7.0.2 \
+    && ln -s /usr/local/lib/tsgo/lib/node_modules/typescript/bin/tsc /usr/local/bin/tsgo \
+    && npm cache clean --force \
     && printf '#!/bin/sh\nexec docker compose "$@"\n' > /usr/local/bin/docker-compose \
     && chmod 0755 /usr/local/bin/docker-compose \
     && rm -rf /var/lib/apt/lists/*
@@ -92,7 +99,17 @@ RUN ARCH=$(uname -m | sed 's/aarch64/arm64/' | sed 's/x86_64/amd64/') && \
 ARG CLAUDE_VERSION=latest
 LABEL loop.version="${LOOP_VERSION}" \
     loop.claude_version="${CLAUDE_VERSION}"
-RUN curl -fsSL https://claude.ai/install.sh | bash && cp -L ~/.local/bin/claude /usr/local/bin/claude && rm -rf ~/.local/share/claude ~/.local/bin/claude
+# The installer downloads Claude without retrying, and the download fails
+# now and then mid-transfer, so the whole install retries. The script is
+# saved first: piped to bash, a failed fetch would run nothing and succeed.
+RUN for attempt in 1 2 3; do \
+        curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o /tmp/claude-install.sh https://claude.ai/install.sh \
+        && bash /tmp/claude-install.sh && break; \
+        [ "$attempt" = 3 ] && exit 1; \
+        sleep $((attempt * 10)); \
+    done \
+    && rm /tmp/claude-install.sh \
+    && cp -L ~/.local/bin/claude /usr/local/bin/claude && rm -rf ~/.local/share/claude ~/.local/bin/claude
 COPY --from=builder /go/bin/gopls /usr/local/bin/gopls
 COPY setup.sh /usr/local/bin/setup.sh
 RUN --mount=type=secret,id=gitconfig,target=/root/.gitconfig chmod +x /usr/local/bin/setup.sh && /usr/local/bin/setup.sh

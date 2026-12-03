@@ -15,7 +15,7 @@ import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
-import { Annotation, Compartment, EditorSelection, EditorState } from "@codemirror/state";
+import { Annotation, Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { isPdfPath, isVideoPath } from "../../api/files";
@@ -111,6 +111,31 @@ export function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+type NavHandlers = { back?: () => void; forward?: () => void };
+
+/** GoLand's back and forward keys: Cmd-Alt-Left/Right (Ctrl-Alt elsewhere). */
+export function navKeymap(nav: { current: NavHandlers }) {
+  const run = (which: keyof NavHandlers) => () => {
+    const fn = nav.current[which];
+    if (!fn) return false;
+    fn();
+    return true;
+  };
+  return [
+    { key: "Mod-Alt-ArrowLeft", run: run("back"), preventDefault: true },
+    { key: "Mod-Alt-ArrowRight", run: run("forward"), preventDefault: true },
+  ];
+}
+
+/** The mouse's back and forward buttons. */
+export function navMouse(event: MouseEvent, nav: NavHandlers): boolean {
+  const fn = event.button === 3 ? nav.back : event.button === 4 ? nav.forward : undefined;
+  if (!fn) return false;
+  event.preventDefault();
+  fn();
+  return true;
+}
+
 // ── Imperative handle for parent access to the CodeMirror view ──
 
 export interface CodeEditorHandle {
@@ -130,6 +155,8 @@ export interface CodeEditorHandle {
   replaceSelection(text: string): void;
   /** Move the cursor to the given 1-based line and scroll it into view. */
   scrollToLine(line: number): void;
+  /** The 1-based line the cursor is on; null with no file shown. */
+  cursorLine(): number | null;
 }
 
 // ── Props ──
@@ -196,6 +223,11 @@ interface CodeEditorProps {
   insertSpaces?: boolean;
   /** The file can't be edited: one in an agent's container. */
   readOnly?: boolean;
+  /** Code intelligence for the file, from its language server. */
+  lspExtension?: Extension | null;
+  /** Go back to where the last jump left from, and forward again. */
+  onNavBack?: () => void;
+  onNavForward?: () => void;
 }
 
 export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
@@ -229,6 +261,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     tabSize = 4,
     insertSpaces = true,
     readOnly = false,
+    lspExtension = null,
+    onNavBack,
+    onNavForward,
   },
   ref,
 ) {
@@ -239,6 +274,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const themeCompartment = useRef(new Compartment());
   const compareCompartment = useRef(new Compartment());
   const indentCompartment = useRef(new Compartment());
+  const lspCompartment = useRef(new Compartment());
+  const lspExtensionRef = useRef(lspExtension);
+  lspExtensionRef.current = lspExtension;
+  const navRef = useRef({ back: onNavBack, forward: onNavForward });
+  navRef.current = { back: onNavBack, forward: onNavForward };
   const indentRef = useRef({ tabSize, insertSpaces });
   indentRef.current = { tabSize, insertSpaces };
   // Read when the view is built: a file's view is rebuilt when another opens.
@@ -352,6 +392,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       });
       view.focus();
     },
+    cursorLine() {
+      const view = viewRef.current;
+      return view ? view.state.doc.lineAt(view.state.selection.main.head).number : null;
+    },
   }));
 
   // Mount/update CodeMirror editor.
@@ -393,6 +437,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       compareCompartment.current.of(compareExtension(compareWithRef.current, compareSourceRef.current)),
       indentCompartment.current.of(indentExtension(indentRef.current.tabSize, indentRef.current.insertSpaces)),
       keymap.of([...defaultKeymap, ...historyKeymap, ...foldKeymap, ...searchKeymap, indentWithTab]),
+      keymap.of(navKeymap(navRef)),
+      EditorView.domEventHandlers({ mousedown: (event) => navMouse(event, navRef.current) }),
+      lspCompartment.current.of(lspExtensionRef.current ?? []),
       EditorView.updateListener.of((update) => {
         if (update.selectionSet || update.docChanged) {
           onSelectionChangeRef.current?.(selectedRange(update.state));
@@ -499,6 +546,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   useEffect(() => {
     viewRef.current?.dispatch({ effects: indentCompartment.current.reconfigure(indentExtension(tabSize, insertSpaces)) });
   }, [tabSize, insertSpaces]);
+
+  // Attach or drop code intelligence as its server or the config changes.
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: lspCompartment.current.reconfigure(lspExtension ?? []) });
+  }, [lspExtension]);
 
   // Push VCS change markers into the live view without rebuilding it.
   useEffect(() => {

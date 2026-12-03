@@ -505,6 +505,24 @@ func (c *Client) RemoveImageAndContainers(ctx context.Context, imageName string)
 
 // ImageInspectLabels returns the labels of the given image.
 func (c *Client) ImageInspectLabels(ctx context.Context, imageName string) (map[string]string, error) {
+	inspect, err := c.inspectImage(ctx, imageName)
+	if inspect == nil || inspect.Config == nil {
+		return nil, err
+	}
+	return inspect.Config.Labels, nil
+}
+
+// ImageEnv returns the environment the given image sets, as KEY=value.
+func (c *Client) ImageEnv(ctx context.Context, imageName string) ([]string, error) {
+	inspect, err := c.inspectImage(ctx, imageName)
+	if inspect == nil || inspect.Config == nil {
+		return nil, err
+	}
+	return inspect.Config.Env, nil
+}
+
+// inspectImage inspects the given image: nil, with no error, when it's missing.
+func (c *Client) inspectImage(ctx context.Context, imageName string) (*image.InspectResponse, error) {
 	ids, err := c.ImageList(ctx, imageName)
 	if err != nil || len(ids) == 0 {
 		return nil, err
@@ -513,10 +531,7 @@ func (c *Client) ImageInspectLabels(ctx context.Context, imageName string) (map[
 	if err != nil {
 		return nil, err
 	}
-	if inspect.Config == nil {
-		return nil, nil
-	}
-	return inspect.Config.Labels, nil
+	return &inspect, nil
 }
 
 // ImagePull pulls the specified image and drains the response.

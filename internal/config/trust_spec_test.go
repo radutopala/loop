@@ -407,6 +407,8 @@ var projectFieldClasses = []fieldClass{
 	{path: "editor.insert_final_newline", sample: `true`, reason: "a newline added to the file the owner saves, run in the daemon"},
 	{path: "editor.auto_save_on_blur", sample: `true`, reason: "saves the owner's own open tabs"},
 	{path: "editor.preview_tabs", sample: `false`, reason: "a tab preference in the owner's own UI"},
+	{path: "editor.code_intelligence", sample: `false`, reason: "on by default; the servers run in the channel's shell container, from the project's own image"},
+	{path: "editor.language_servers", sample: `{"rust": false}`, reason: "picks among the same servers, which run in the channel's shell container"},
 	{path: "editor.search_exclude", sample: `["*.min.js"]`, reason: "only hides paths from the owner's searches"},
 	{path: "playground_share.enabled", sample: `true`, reason: "sharing reads the global config only"},
 	{path: "learn.enabled", sample: `true`, reason: "the learn agent run"},

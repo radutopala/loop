@@ -88,6 +88,15 @@ function isMediaKey(pathKey: string): boolean {
   return !isContainerKey(pathKey) && isMediaPath(parsePathKey(pathKey).relativePath);
 }
 
+/** A place in a file, to navigate back or forward to. */
+interface NavLocation {
+  pathKey: string;
+  line: number;
+}
+
+/** How many places back navigation remembers. */
+const NAV_LIMIT = 100;
+
 export interface EditorStateApi {
   // File-tree state
   roots: RootEntry[];
@@ -179,6 +188,12 @@ export interface EditorStateApi {
   clearError: () => void;
   /** Open a file (a preview tab, or a kept one when pin) and scroll to the given 1-based line once loaded. */
   openFileAtLine: (path: string, line: number | null, pin?: boolean) => void;
+  /** Remembers where the cursor is, before a jump, to go back to. */
+  navRecord: () => void;
+  /** Goes back to where the last jump left from. */
+  navBack: () => void;
+  /** Goes forward again to where the last back left from. */
+  navForward: () => void;
 
   // Auto-refresh resolution
   acceptPendingRefresh: (pathKey: string) => void;
@@ -709,6 +724,40 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
     },
     [openFile, promoteFile, tryFlushPendingScroll],
   );
+
+  // Where jumps left from, to go back to, and where going back left from,
+  // to go forward to again.
+  const navRef = useRef<{ back: NavLocation[]; forward: NavLocation[] }>({ back: [], forward: [] });
+  useEffect(() => {
+    navRef.current = { back: [], forward: [] };
+  }, [channelId]);
+  const here = useCallback((): NavLocation | null => {
+    const pathKey = selectedPathRef.current;
+    if (!pathKey) return null;
+    return { pathKey, line: codeEditorRef.current?.cursorLine() ?? 1 };
+  }, []);
+  const navRecord = useCallback(() => {
+    const at = here();
+    if (!at) return;
+    const nav = navRef.current;
+    const top = nav.back[nav.back.length - 1];
+    if (!top || top.pathKey !== at.pathKey || top.line !== at.line) nav.back.push(at);
+    if (nav.back.length > NAV_LIMIT) nav.back.shift();
+    nav.forward = [];
+  }, [here]);
+  const navStep = useCallback(
+    (from: "back" | "forward") => {
+      const nav = navRef.current;
+      const to = nav[from].pop();
+      if (!to) return;
+      const at = here();
+      if (at) nav[from === "back" ? "forward" : "back"].push(at);
+      openFileAtLine(to.pathKey, to.line);
+    },
+    [here, openFileAtLine],
+  );
+  const navBack = useCallback(() => navStep("back"), [navStep]);
+  const navForward = useCallback(() => navStep("forward"), [navStep]);
 
   // Closes tabs, dropping what they hold; the selection moves as closing a
   // single tab moves it.
@@ -1324,6 +1373,9 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
     switchToTab,
     openFile,
     openFileAtLine,
+    navRecord,
+    navBack,
+    navForward,
     promoteFile,
     closeTab,
     closeTabs,

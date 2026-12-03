@@ -410,6 +410,7 @@ func (s *RunnerSuite) TestRunClaudeModelConfig() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			s.client = new(MockDockerClient)
+			s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 			s.cfg.ClaudeModel = tt.model
 			s.runner = NewDockerRunner(s.client, s.cfg, nil)
 			s.applyMockDefaults()
@@ -439,6 +440,7 @@ func (s *RunnerSuite) TestRunClaudeModelConfig() {
 // review mode routes around it rather than fighting it there.
 func (s *RunnerSuite) TestRunReviewModeSettings() {
 	s.client = new(MockDockerClient)
+	s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 	s.cfg.Envs = map[string]string{"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}
 	s.runner = NewDockerRunner(s.client, s.cfg, nil)
 	s.applyMockDefaults()
@@ -486,6 +488,7 @@ func (s *RunnerSuite) TestRunClaudeEffortConfig() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			s.client = new(MockDockerClient)
+			s.client.On("ImageEnv", mock.Anything, mock.Anything).Maybe().Return(nil, nil)
 			s.cfg.ClaudeEffort = tt.effort
 			s.runner = NewDockerRunner(s.client, s.cfg, nil)
 			s.applyMockDefaults()

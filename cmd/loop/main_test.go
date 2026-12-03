@@ -190,6 +190,14 @@ func (m *mockDockerClient) RemoveImageAndContainers(ctx context.Context, imageNa
 	return m.Called(ctx, imageName).Error(0)
 }
 
+func (m *mockDockerClient) ImageEnv(ctx context.Context, imageName string) ([]string, error) {
+	args := m.Called(ctx, imageName)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]string), args.Error(1)
+}
+
 func (m *mockDockerClient) ImageInspectLabels(ctx context.Context, imageName string) (map[string]string, error) {
 	args := m.Called(ctx, imageName)
 	if args.Get(0) == nil {
@@ -1192,6 +1200,12 @@ func (s *MainSuite) TestLocalBotPlainMessageTriggers() {
 
 // noopExecClient satisfies terminal.ExecClient for testing.
 type noopExecClient struct{}
+
+// ExecStdio makes noopExecClient start language servers, as the docker
+// exec client does.
+func (n *noopExecClient) ExecStdio(context.Context, string, []string, []string, string) (*terminal.StdioExec, error) {
+	return nil, errors.New("noop")
+}
 
 func (n *noopExecClient) ExecCreate(_ context.Context, _ string, _ []string, _ bool) (string, error) {
 	return "", nil

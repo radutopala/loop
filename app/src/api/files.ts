@@ -154,6 +154,12 @@ export interface EditorConfig {
   auto_save_on_blur: boolean;
   /** A single click opens a file in a transient tab. */
   preview_tabs: boolean;
+  /** Language servers give the editor definitions, references, hover,
+   *  completion and diagnostics. */
+  code_intelligence: boolean;
+  code_intelligence_from: EditorConfigSource;
+  /** Per language with a server, whether it runs (with code_intelligence). */
+  language_servers: Record<string, boolean>;
 }
 
 export const DEFAULT_EDITOR_CONFIG: EditorConfig = {
@@ -166,6 +172,9 @@ export const DEFAULT_EDITOR_CONFIG: EditorConfig = {
   insert_spaces: true,
   auto_save_on_blur: false,
   preview_tabs: true,
+  code_intelligence: true,
+  code_intelligence_from: "default",
+  language_servers: {},
 };
 
 export async function fetchEditorConfig(channelId: string): Promise<EditorConfig> {

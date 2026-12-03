@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/radutopala/loop/internal/config"
+	"github.com/radutopala/loop/internal/lsp"
 )
 
 // formatTimeout bounds a formatter run: a save waits for it.
@@ -110,6 +111,11 @@ type editorConfigResponse struct {
 	InsertSpaces         bool   `json:"insert_spaces"`
 	AutoSaveOnBlur       bool   `json:"auto_save_on_blur"`
 	PreviewTabs          bool   `json:"preview_tabs"`
+	CodeIntelligence     bool   `json:"code_intelligence"`
+	CodeIntelligenceFrom string `json:"code_intelligence_from"`
+	// LanguageServers is, per language with a server, whether the
+	// editor runs it.
+	LanguageServers map[string]bool `json:"language_servers"`
 }
 
 // editorConfig returns the channel's layered editor config: the defaults
@@ -138,7 +144,20 @@ func (s *Server) handleEditorConfig(w http.ResponseWriter, r *http.Request) {
 		InsertSpaces:         ec.InsertSpaces,
 		AutoSaveOnBlur:       ec.AutoSaveOnBlur,
 		PreviewTabs:          ec.PreviewTabs,
+		CodeIntelligence:     ec.CodeIntelligence,
+		CodeIntelligenceFrom: ec.CodeIntelligenceFrom,
+		LanguageServers:      languageServers(ec),
 	}, s.logger)
+}
+
+// languageServers reports, for each language with a server, whether ec
+// runs it.
+func languageServers(ec config.EditorConfig) map[string]bool {
+	out := map[string]bool{}
+	for _, lang := range lsp.Languages() {
+		out[lang] = ec.LanguageServerEnabled(lang)
+	}
+	return out
 }
 
 // formatResult is what formatting a saved file did: the formatted content
