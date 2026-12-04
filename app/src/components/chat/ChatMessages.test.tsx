@@ -87,6 +87,7 @@ function chatState(overrides: Partial<ChatState> = {}): ChatState {
     toolActivity: null,
     agentActivity: null,
     backgroundTasks: null,
+    runTaskId: null,
     askUserQuestions: null,
     exitPlanRequest: null,
     agentTasks: null,

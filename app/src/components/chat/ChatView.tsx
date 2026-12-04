@@ -20,6 +20,7 @@ import { LiveBar, useLiveStatus, useWarmLive } from "./LiveBar";
 import { footerLabel, liveIcon, liveIconTitle, shownBackground } from "./liveSession";
 import { MonitorsBar } from "./MonitorsBar";
 import { usePromptSuggestion } from "./promptSuggestion";
+import { TaskRunNotice } from "./TaskRunNotice";
 
 function buildStyles(colors: ColorPalette): Record<string, React.CSSProperties> {
   return {
@@ -156,6 +157,9 @@ export function ChatView({
   const warmLive = useWarmLive(subscribeChatEvents ? channelId : null, live);
   const suggestion = usePromptSuggestion(channelId, subscribeChatEvents, wsOpens);
   const background = readOnlyNote === undefined ? shownBackground(live, chatState.backgroundTasks, isRunning) : null;
+  // A scheduled task's run waiting on its background tasks holds the
+  // channel, so what the user sends waits too: say so.
+  const taskRunId = background && !background.stoppable ? chatState.runTaskId : null;
 
   // +fork on a bubble: the new thread opens, and for a user message its
   // composer holds that message's text to edit and send. The draft is
@@ -231,6 +235,9 @@ export function ChatView({
     <>
       {readOnlyNote === undefined && <LiveBar status={live} onReclaimSettings={onFreeDockerSpace} />}
       {background && <BackgroundTasksBar channelId={channelId} tasks={background.tasks} stoppable={background.stoppable} />}
+      {taskRunId != null && (
+        <TaskRunNotice key={`${channelId}:${taskRunId}`} channelId={channelId} taskId={taskRunId} waiting={chatState.queuedMessages.filter((m) => m.msg_id !== chatState.processingMsgId)} />
+      )}
       {subscribeChatEvents && <MonitorsBar channelId={channelId} subscribeChatEvents={subscribeChatEvents} wsOpens={wsOpens} />}
     </>
   );

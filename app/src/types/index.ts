@@ -190,6 +190,8 @@ export interface AgentStatusData {
   thread_id?: string;
   trigger?: string;
   msg_id?: string;
+  /** The scheduled task a "scheduled" run is of. */
+  task_id?: number;
 }
 
 export interface ToolUseData {

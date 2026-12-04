@@ -96,6 +96,7 @@ function chatState(overrides: Partial<ChatState> = {}): ChatState {
     toolActivity: null,
     agentActivity: null,
     backgroundTasks: null,
+    runTaskId: null,
     askUserQuestions: null,
     exitPlanRequest: null,
     agentTasks: null,
@@ -280,9 +281,33 @@ describe("ChatView states", () => {
     render(<ChatView channelId="ch-1" chatState={withMessages({ isRunning: true, backgroundTasks: [{ id: "t1", started_at: "2026-01-01T00:00:00Z", description: "bg job" }] })} />);
     expect(screen.getByText(/bg job/)).toBeTruthy();
   });
+
+  it.each([
+    ["a task run waiting on background tasks", { runTaskId: 237 }, true],
+    ["a chat run waiting on background tasks", { runTaskId: null }, false],
+    ["a task run without background tasks", { runTaskId: 237, backgroundTasks: null }, false],
+  ] as const)("says why messages wait for %s", (_name, overrides, shown) => {
+    installBrowser();
+    const bg = [{ id: "t1", started_at: "2026-01-01T00:00:00Z", description: "bg job" }];
+    const waiting = msg(2, "u2", { is_processed: false });
+    // The message the run is of isn't one that waits.
+    const running = msg(3, "u3", { is_processed: false });
+    render(<ChatView channelId="ch-1" chatState={withMessages({ isRunning: true, backgroundTasks: bg, queuedMessages: [running, waiting], processingMsgId: "u3", ...overrides })} />);
+    const notice = screen.queryByTestId("task-run-notice");
+    expect(notice !== null).toBe(shown);
+    if (shown) expect(notice!.textContent).toContain("Task #237 is running background tasks. Your queued message waits");
+  });
 });
 
 describe("ChatView live session", () => {
+  it("has no task notice while a live session runs the background tasks, as they can be stopped there", async () => {
+    installBrowser();
+    vi.mocked(fetchLive).mockResolvedValue(live({ running: true, enabled: true, background_tasks: [{ id: "t1", started_at: "2026-01-01T00:00:00Z", description: "bg job" }] }));
+    render(<ChatView channelId="ch-live-bg" chatState={withMessages({ isRunning: true, runTaskId: 237 })} subscribeChatEvents={subscribe} wsOpens={1} />);
+    await waitFor(() => expect(screen.getByTestId("background-task-stop")).toBeTruthy());
+    expect(screen.queryByTestId("task-run-notice")).toBeNull();
+  });
+
   it("follows the live session: idle icon, live footer and warming on typing", async () => {
     installBrowser();
     vi.mocked(fetchLive).mockResolvedValue(live({ running: true, enabled: true }));
