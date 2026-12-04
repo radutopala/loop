@@ -4,7 +4,7 @@ import { DEFAULT_EDITOR_CONFIG, type EditorConfig, type RootEntry } from "../api
 import type { LspStatus } from "../api/lsp";
 import { asWebSocket, FakeSocket } from "../test/lsp-fake-socket";
 import { LspConnection, LspConnections } from "./connection";
-import { lspDocumentLanguage, lspLanguage, tabForServerPath, tabServerPath, type UseLspOptions, useLsp } from "./useLsp";
+import { lspActivity, lspDocumentLanguage, lspLanguage, tabForServerPath, tabServerPath, type UseLspOptions, useLsp } from "./useLsp";
 
 const ROOTS: RootEntry[] = [
   { index: 0, path: "/proj", name: "proj" },
@@ -49,6 +49,22 @@ describe("lspDocumentLanguage", () => {
     ["/p/lib.rs", "rust", "rust"],
   ])("opens %s on the %s server as %s", (path, language, want) => {
     expect(lspDocumentLanguage(path, language)).toBe(want);
+  });
+});
+
+describe("lspActivity", () => {
+  it.each([
+    [null, null, null],
+    ["idle", null, null],
+    ["connecting", null, "Starting gopls…"],
+    ["connecting", { title: "Loading" }, "Starting gopls…"],
+    ["ready", null, null],
+    ["ready", { title: "Loading packages" }, "gopls: Loading packages"],
+    ["ready", { title: "Indexing", message: "3/10", percentage: 29.6 }, "gopls: Indexing · 3/10 (30%)"],
+    ["ready", { title: "Indexing", percentage: 0 }, "gopls: Indexing (0%)"],
+    ["exited", { title: "Loading" }, null],
+  ] as const)("in %s with %o says %s", (state, progress, want) => {
+    expect(lspActivity("gopls", state, progress)).toBe(want);
   });
 });
 
@@ -121,7 +137,7 @@ describe("useLsp", () => {
 
   it("has nothing for no file or a file without a server", () => {
     const { result, rerender } = render({ selectedPath: null });
-    expect(result.current).toEqual({ extension: null, connection: null, state: null });
+    expect(result.current).toEqual({ extension: null, connection: null, state: null, activity: null });
     rerender({ selectedPath: "0:README.md" });
     expect(result.current.connection).toBeNull();
     expect(made).toHaveLength(0);
@@ -133,9 +149,13 @@ describe("useLsp", () => {
     expect(conn.language).toBe("go");
     expect(conn.rootPath).toBe("/proj");
     expect(result.current.state).toBe("idle");
+    expect(result.current.activity).toBeNull();
     expect(result.current.extension).not.toBeNull();
     await start(conn);
     expect(result.current.state).toBe("ready");
+    expect(result.current.activity).toBeNull();
+    act(() => sockets[0]!.receive(JSON.stringify({ jsonrpc: "2.0", method: "$/progress", params: { token: 1, value: { kind: "begin", title: "Loading packages" } } })));
+    expect(result.current.activity).toBe("gopls: Loading packages");
   });
 
   it("gives a file in the server's container code intelligence once its id is known", async () => {

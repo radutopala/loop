@@ -11,6 +11,7 @@ import { fonts } from "../../theme";
 import { parseContainerKey } from "../../utils/containerFileKey";
 import { logErr } from "../../utils/log";
 import { openChannelFile } from "../../utils/openChannelFile";
+import { Spinner } from "../chat/ExplainButton";
 import { HoverTip } from "../chat/HoverTip";
 import { ContextMenu, type MenuItem } from "../shared/ContextMenu";
 import { askAgent, askMessage } from "./askAgent";
@@ -498,6 +499,13 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
                 );
               })}
             </div>
+            {lsp.activity && (
+              <HoverTip text={lsp.activity}>
+                <span data-testid="lsp-activity" aria-label={lsp.activity} style={{ flexShrink: 0, display: "flex", alignItems: "center", padding: "4px 8px", color: colors.textDim }}>
+                  <Spinner />
+                </span>
+              </HoverTip>
+            )}
             {canDiffHead && (
               <HoverTip text={headDiff !== undefined ? "Hide changes since HEAD" : "Changes since HEAD\nShow everything changed in this file since the last commit; revert or keep each change"}>
                 <button

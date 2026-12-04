@@ -4,7 +4,7 @@ import type { EditorConfig, RootEntry } from "../api/files";
 import { makePathKey, parsePathKey } from "../components/panels/EditorFileTree";
 import { type LangId, langIdFor } from "../components/panels/editorLanguage";
 import { makeContainerKey, parseContainerKey } from "../utils/containerFileKey";
-import { type LspConnection, type LspConnectionState, type LspConnections, lspConnections } from "./connection";
+import { type LspConnection, type LspConnectionState, type LspConnections, type LspProgress, lspConnections } from "./connection";
 import { lspEditorExtension } from "./editorExtension";
 import { pathToUri } from "./uri";
 
@@ -90,6 +90,19 @@ export interface LspView {
   /** The shown file's server. */
   connection: LspConnection | null;
   state: LspConnectionState | null;
+  /** What the shown file's server is busy with, worded for the editor:
+   *  starting, or work it reports. Null when it's idle. */
+  activity: string | null;
+}
+
+/** The editor's words for what a server is busy with, or null. */
+export function lspActivity(server: string, state: LspConnectionState | null, progress: LspProgress | null): string | null {
+  if (state === "connecting") return `Starting ${server}…`;
+  if (state !== "ready" || !progress) return null;
+  let text = `${server}: ${progress.title}`;
+  if (progress.message) text += ` · ${progress.message}`;
+  if (progress.percentage !== undefined) text += ` (${Math.round(progress.percentage)}%)`;
+  return text;
 }
 
 /** Code intelligence for an editor pane's shown file. */
@@ -121,5 +134,6 @@ export function useLsp({ channelId, rootPath, roots, config, selectedPath, openF
     });
   }, [connection, roots, openFile]);
 
-  return { extension, connection, state };
+  const activity = connection ? lspActivity(LSP_SERVER_NAMES[connection.language]!, state, connection.progress) : null;
+  return { extension, connection, state, activity };
 }

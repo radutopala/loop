@@ -66,6 +66,62 @@ describe("LspConnection", () => {
     expect(sockets).toHaveLength(1);
   });
 
+  describe("progress", () => {
+    const progress = (s: FakeSocket, token: string | number, value: object) => s.receive(JSON.stringify({ jsonrpc: "2.0", method: "$/progress", params: { token, value } }));
+
+    it("asks servers to report their work and answers their tokens itself", async () => {
+      conn.ensure();
+      await initialize();
+      const s = sockets[0]!;
+      expect(s.messages().find((m) => m.method === "initialize")!.params).toMatchObject({ capabilities: { window: { workDoneProgress: true } } });
+      s.receive(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "window/workDoneProgress/create", params: { token: "t" } }));
+      expect(s.messages().filter((m) => m.id === 7)).toEqual([{ jsonrpc: "2.0", id: 7, result: null }]);
+    });
+
+    it("leaves other messages naming the method to the client", async () => {
+      conn.ensure();
+      await initialize();
+      const s = sockets[0]!;
+      // A notification, not a request: nothing to answer.
+      s.receive(JSON.stringify({ jsonrpc: "2.0", method: "window/workDoneProgress/create", params: {} }));
+      // Another method that only mentions it.
+      s.receive(JSON.stringify({ jsonrpc: "2.0", id: 8, method: "workspace/configuration", params: { items: [{ section: "window/workDoneProgress/create" }] } }));
+      expect(s.messages().filter((m) => m.id === 8)).toEqual([{ jsonrpc: "2.0", id: 8, error: { code: -32601, message: "Method not implemented" } }]);
+    });
+
+    it("follows the work the server reports, the latest first, until it ends", async () => {
+      conn.ensure();
+      await initialize();
+      const s = sockets[0]!;
+      expect(conn.progress).toBeNull();
+      progress(s, "load", { kind: "begin", title: "Loading packages" });
+      expect(conn.progress).toEqual({ title: "Loading packages", message: undefined, percentage: undefined });
+      progress(s, "load", { kind: "report", message: "3/10", percentage: 30 });
+      expect(conn.progress).toEqual({ title: "Loading packages", message: "3/10", percentage: 30 });
+      progress(s, "load", { kind: "report" });
+      expect(conn.progress).toEqual({ title: "Loading packages", message: "3/10", percentage: 30 });
+      progress(s, 2, { kind: "begin", message: "go.mod", percentage: 0 });
+      expect(conn.progress).toEqual({ title: "", message: "go.mod", percentage: 0 });
+      progress(s, 2, { kind: "end" });
+      expect(conn.progress).toMatchObject({ title: "Loading packages" });
+      // A token it never began is ignored.
+      const before = conn.version;
+      progress(s, "other", { kind: "report", message: "x" });
+      progress(s, "other", { kind: "end" });
+      expect(conn.version).toBe(before);
+      progress(s, "load", { kind: "end" });
+      expect(conn.progress).toBeNull();
+    });
+
+    it("forgets the work once the server stops", async () => {
+      conn.ensure();
+      await initialize();
+      progress(sockets[0]!, "load", { kind: "begin", title: "Loading packages" });
+      sockets[0]!.end(4500);
+      expect(conn.progress).toBeNull();
+    });
+  });
+
   it.each([
     ["no container", async () => ({ languages: {} })],
     ["status fails", async () => Promise.reject(new Error("down"))],
@@ -87,6 +143,18 @@ describe("LspConnection", () => {
     await initialize();
     sockets[0]!.end(code);
     expect(conn.state).toBe(state);
+  });
+
+  it.each([
+    [4404, "not_installed"],
+    [4500, "exited"],
+  ])("says why the socket closed with %d before the server answered", async (code, state) => {
+    conn.ensure();
+    sockets[0]!.open();
+    sockets[0]!.end(code);
+    await flush();
+    expect(conn.state).toBe(state);
+    expect(conn.progress).toBeNull();
   });
 
   it("starts again after the socket closed, but a stopped server waits for restart", async () => {
@@ -152,6 +220,25 @@ describe("LspConnection", () => {
     say(1, "gopls crashed");
     expect(view.dom.querySelector(".cm-lsp-message-error")?.textContent).toContain("gopls crashed");
     view.destroy();
+  });
+
+  it("waits for the socket however long the container takes, then gives the server its own time", async () => {
+    vi.useFakeTimers();
+    conn.ensure();
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS * 10);
+    expect(conn.state).toBe("connecting");
+    expect(sockets[0]!.sent).toEqual([]);
+    await initialize();
+    expect(conn.state).toBe("ready");
+  });
+
+  it("starts no client on a replaced socket that opens late", async () => {
+    conn.ensure();
+    conn.restart();
+    sockets[0]!.open();
+    expect(sockets[0]!.sent).toEqual([]);
+    await initialize();
+    expect(conn.state).toBe("ready");
   });
 
   it("ignores a replaced server's start timing out", async () => {

@@ -24,6 +24,22 @@ const INFO_MESSAGE = 3;
  *  (textDocument/diagnostic), not by publishing them. */
 const PULLS_DIAGNOSTICS = new Set(["typescript"]);
 
+/** Work a server reports doing ($/progress), such as loading packages. */
+export interface LspProgress {
+  title: string;
+  message?: string;
+  percentage?: number;
+}
+
+interface ProgressValue {
+  kind: "begin" | "report" | "end";
+  title?: string;
+  message?: string;
+  percentage?: number;
+}
+
+const PROGRESS_CREATE = "window/workDoneProgress/create";
+
 /** How long a request (the first: the server starting) may take. */
 export const REQUEST_TIMEOUT_MS = 20000;
 
@@ -42,9 +58,10 @@ export class LspConnection {
   state: LspConnectionState = "idle";
   /** The shell container the server runs in, once it's up. */
   containerId: string | null = null;
-  /** Counts changes to state and containerId, for useSyncExternalStore. */
+  /** Counts changes to state, containerId and progress, for useSyncExternalStore. */
   version = 0;
   private transport: SocketTransport | null = null;
+  private work = new Map<string | number, LspProgress>();
   private listeners = new Set<() => void>();
   private opener: ((path: string) => boolean) | null = null;
   private openSocket: (channelId: string, language: string) => WebSocket;
@@ -57,10 +74,18 @@ export class LspConnection {
       rootUri: pathToUri(deps.rootPath),
       timeout: REQUEST_TIMEOUT_MS,
       workspace: (client) => new EditorWorkspace(client, (path) => this.opener?.(path) ?? false),
-      extensions: [serverCompletion(), hoverTooltips(), signatureHelp(), serverDiagnostics()],
-      // Only errors and warnings show over the editor: info, such as
-      // gopls's "Finished loading packages.", is noise there.
-      notificationHandlers: { "window/showMessage": (_client, params: { type: number }) => params.type >= INFO_MESSAGE },
+      // workDoneProgress: servers report their work, which the editor shows
+      // while it runs.
+      extensions: [serverCompletion(), hoverTooltips(), signatureHelp(), serverDiagnostics(), { clientCapabilities: { window: { workDoneProgress: true } } }],
+      notificationHandlers: {
+        // Only errors and warnings show over the editor: info, such as
+        // gopls's "Finished loading packages.", is noise there.
+        "window/showMessage": (_client, params: { type: number }) => params.type >= INFO_MESSAGE,
+        "$/progress": (_client, params: { token: string | number; value: ProgressValue }) => {
+          this.onProgress(params.token, params.value);
+          return true;
+        },
+      },
     });
   }
 
@@ -70,6 +95,13 @@ export class LspConnection {
 
   get rootPath(): string {
     return this.deps.rootPath;
+  }
+
+  /** The server's latest work still running, if any. */
+  get progress(): LspProgress | null {
+    let last: LspProgress | null = null;
+    for (const p of this.work.values()) last = p;
+    return last;
   }
 
   /** Whether the editor asks the server for diagnostics. */
@@ -111,6 +143,7 @@ export class LspConnection {
 
   private setState(state: LspConnectionState) {
     this.state = state;
+    if (state !== "ready") this.work.clear();
     this.changed();
   }
 
@@ -119,19 +152,51 @@ export class LspConnection {
     for (const l of this.listeners) l();
   }
 
+  private onProgress(token: string | number, value: ProgressValue) {
+    if (value.kind === "begin") {
+      this.work.set(token, { title: value.title ?? "", message: value.message, percentage: value.percentage });
+    } else {
+      const p = this.work.get(token);
+      if (!p) return;
+      if (value.kind === "end") this.work.delete(token);
+      else this.work.set(token, { title: p.title, message: value.message ?? p.message, percentage: value.percentage ?? p.percentage });
+    }
+    this.changed();
+  }
+
   private connect() {
     const ws = this.openSocket(this.deps.channelId, this.deps.language);
-    const transport: SocketTransport = socketTransport(ws, (code) => {
-      if (this.transport !== transport) return;
-      this.transport = null;
-      this.client.disconnect();
-      this.setState(CLOSE_STATES[code] ?? "closed");
+    const transport: SocketTransport = socketTransport(ws, {
+      // The daemon opens the socket once the shell container runs, which
+      // can take minutes while its image builds: the client starts then,
+      // so the server's start alone counts against the request timeout.
+      onOpen: () => {
+        if (this.transport === transport) this.initialize(transport);
+      },
+      onClose: (code) => {
+        if (this.transport !== transport) return;
+        this.transport = null;
+        this.client.disconnect();
+        this.setState(CLOSE_STATES[code] ?? "closed");
+      },
+      // The client refuses requests from the server, and a server whose
+      // progress token is refused reports nothing: this one is answered here.
+      intercept: (msg) => {
+        if (!msg.includes(PROGRESS_CREATE)) return false;
+        const req = JSON.parse(msg) as { id?: string | number; method?: string };
+        if (req.method !== PROGRESS_CREATE || req.id === undefined) return false;
+        transport.send(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: null }));
+        return true;
+      },
     });
     this.transport = transport;
     this.setState("connecting");
     // A fresh initializing promise: the client keeps the resolved one of a
     // server it was never disconnected from.
     this.client.disconnect();
+  }
+
+  private initialize(transport: SocketTransport) {
     this.client.connect(transport);
     this.client.initializing.then(
       () => {
