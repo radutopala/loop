@@ -273,8 +273,8 @@ func (tc *TestContext) createBackupKey() error {
 	}
 	recipient, _ := tc.LastJSON["recipient"].(string)
 	identity, _ := tc.LastJSON["identity"].(string)
-	if !strings.HasPrefix(recipient, "age1") || !strings.HasPrefix(identity, "AGE-SECRET-KEY-1") {
-		return fmt.Errorf("backup key: want age1... and AGE-SECRET-KEY-1..., got %q", recipient)
+	if !strings.HasPrefix(recipient, "age1pq1") || !strings.HasPrefix(identity, "AGE-SECRET-KEY-PQ-1") {
+		return fmt.Errorf("backup key: want a post-quantum pair, age1pq1... and AGE-SECRET-KEY-PQ-1..., got %q", recipient)
 	}
 	tc.backupIdentity = identity
 	return nil
