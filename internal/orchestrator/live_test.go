@@ -560,7 +560,8 @@ func (s *OrchestratorSuite) TestLiveControlAndHolds() {
 }
 
 // A turn the session starts while a run holds the channel goes unstreamed;
-// only its answer is posted.
+// only its answer is posted, linked to the turn holding the channel, or else
+// the channel's latest.
 func (s *OrchestratorSuite) TestBeginLiveTurnChannelBusy() {
 	lr, _ := s.withLive()
 	hooks := s.startedHooks(lr)
@@ -571,13 +572,16 @@ func (s *OrchestratorSuite) TestBeginLiveTurnChannelBusy() {
 
 	tests := []struct {
 		name    string
+		holding string // the trigger of a live turn holding the channel
 		resp    *agent.AgentResponse
 		err     error
 		sendErr error
 		posted  bool
+		trigger string
 	}{
-		{name: "answer is posted", resp: &agent.AgentResponse{Response: "background done"}, posted: true},
-		{name: "send failure still stores", resp: &agent.AgentResponse{Response: "background done"}, sendErr: errors.New("send failed"), posted: true},
+		{name: "answer links to the live turn holding the channel", holding: "u-live", resp: &agent.AgentResponse{Response: "background done"}, posted: true, trigger: "u-live"},
+		{name: "answer links to the latest turn", resp: &agent.AgentResponse{Response: "background done"}, posted: true, trigger: "u-1"},
+		{name: "send failure still stores", resp: &agent.AgentResponse{Response: "background done"}, sendErr: errors.New("send failed"), posted: true, trigger: "u-1"},
 		{name: "empty answer", resp: &agent.AgentResponse{}},
 		{name: "failed turn", err: errors.New("boom")},
 	}
@@ -585,6 +589,15 @@ func (s *OrchestratorSuite) TestBeginLiveTurnChannelBusy() {
 		s.Run(tt.name, func() {
 			s.bot.ExpectedCalls = nil
 			s.bot.Calls = nil
+			s.store.Calls = nil
+			if tt.holding != "" {
+				s.orch.liveTriggers.Store("ch-1", tt.holding)
+				defer s.orch.liveTriggers.Delete("ch-1")
+			} else {
+				s.store.On("GetRecentMessages", mock.Anything, "ch-1", lastTurnSearch).Return([]*db.Message{
+					{MsgID: "b-1", IsBot: true, TriggerMsgID: "u-1"},
+				}, nil).Once()
+			}
 			if tt.posted {
 				s.bot.On("SendMessage", mock.Anything, &bot.OutgoingMessage{ChannelID: "ch-1", Content: "background done"}).Return(tt.sendErr).Once()
 			}
@@ -592,8 +605,20 @@ func (s *OrchestratorSuite) TestBeginLiveTurnChannelBusy() {
 			require.Nil(s.T(), req)
 			done(tt.resp, tt.err)
 			s.bot.AssertExpectations(s.T())
+			s.store.AssertExpectations(s.T())
 			if !tt.posted {
 				s.bot.AssertNotCalled(s.T(), "SendMessage", mock.Anything, mock.Anything)
+			}
+			var triggers []string
+			for _, c := range s.store.Calls {
+				if m, ok := c.Arguments.Get(1).(*db.Message); ok && c.Method == "InsertMessage" && m.IsBot {
+					triggers = append(triggers, m.TriggerMsgID)
+				}
+			}
+			if tt.posted {
+				require.Equal(s.T(), []string{tt.trigger}, triggers)
+			} else {
+				require.Empty(s.T(), triggers)
 			}
 		})
 	}
