@@ -1,10 +1,27 @@
 /**
  * Shared formatting helpers for the scheduled-task panels (TasksPanel and
  * GlobalTasksPanel): relative timestamps for past runs, next-run countdown
- * labels, the per-schedule-type accent colors and what a task runs.
+ * labels, the per-schedule-type accent colors, run status dots and what a
+ * task runs.
  */
 
-import type { ScheduledTask } from "../api/tasks";
+import type { ScheduledTask, TaskRunLog } from "../api/tasks";
+import type { ColorPalette } from "../theme";
+
+/** The dot color of a task run's status. A run the user stopped is dim,
+ * not an error. */
+export function runStatusColor(status: TaskRunLog["status"], colors: ColorPalette): string {
+  switch (status) {
+    case "success":
+      return colors.active;
+    case "failed":
+      return colors.error;
+    case "stopped":
+      return colors.textDim;
+    default:
+      return colors.warning;
+  }
+}
 
 export function timeAgo(dateStr: string): string {
   const d = new Date(dateStr);

@@ -801,21 +801,16 @@ func (s *OrchestratorSuite) TestSendReplyAlwaysStoresAndBroadcasts() {
 	eb.AssertExpectations(s.T())
 }
 
-func (s *OrchestratorSuite) TestActiveChatChannelIDs() {
+func (s *OrchestratorSuite) TestActiveChatRuns() {
 	// Empty initially.
-	ids := s.orch.ActiveChatChannelIDs()
-	require.Empty(s.T(), ids)
+	require.Empty(s.T(), s.orch.ActiveChatRuns())
 
-	// Store some active runs.
+	// A chat run, and a task's run.
 	s.orch.activeRuns.Store("ch-1", context.CancelFunc(func() {}))
 	s.orch.activeRuns.Store("ch-2", context.CancelFunc(func() {}))
+	s.orch.ActiveTaskRunsMap().Store("ch-2", int64(242))
 
-	ids = s.orch.ActiveChatChannelIDs()
-	require.Len(s.T(), ids, 2)
-	_, ok1 := ids["ch-1"]
-	_, ok2 := ids["ch-2"]
-	require.True(s.T(), ok1)
-	require.True(s.T(), ok2)
+	require.Equal(s.T(), map[string]int64{"ch-1": 0, "ch-2": 242}, s.orch.ActiveChatRuns())
 }
 
 func (s *OrchestratorSuite) TestChannelLocksMapReturnsSharedMap() {
@@ -828,7 +823,7 @@ func (s *OrchestratorSuite) TestActiveRunsMapReturnsSharedMap() {
 	require.NotNil(s.T(), m)
 	// Verify it's the same underlying map.
 	m.Store("test-ch", context.CancelFunc(func() {}))
-	ids := s.orch.ActiveChatChannelIDs()
+	ids := s.orch.ActiveChatRuns()
 	_, ok := ids["test-ch"]
 	require.True(s.T(), ok, "ActiveRunsMap should return the orchestrator's activeRuns")
 	m.Delete("test-ch")

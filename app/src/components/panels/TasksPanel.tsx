@@ -5,7 +5,7 @@ import { fetchPluginList, PLUGINS_CHANGED, type PluginList, type PluginSchedule,
 import { useEventStream } from "../../hooks/useEventStream";
 import { useTheme } from "../../ThemeContext";
 import { type PluginTaskOption, pluginRunOptions, pluginTaskEntry, pluginTaskOptions } from "../../utils/pluginTasks";
-import { defaultScheduleForType, nextRunLabel, TYPE_COLORS, taskSummary, timeAgo } from "../../utils/taskUtils";
+import { defaultScheduleForType, nextRunLabel, runStatusColor, TYPE_COLORS, taskSummary, timeAgo } from "../../utils/taskUtils";
 import { TaskScheduleField, type TaskType } from "./TaskScheduleField";
 
 interface TasksPanelProps {
@@ -927,7 +927,7 @@ export function TasksPanel({ channelId, allowWorktree, allowPlugins, onSelectCha
                       width: 8,
                       height: 8,
                       borderRadius: "50%",
-                      background: run.status === "success" ? colors.active : run.status === "failed" ? colors.error : colors.warning,
+                      background: runStatusColor(run.status, colors),
                       flexShrink: 0,
                     }}
                   />

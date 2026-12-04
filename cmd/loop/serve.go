@@ -1004,6 +1004,7 @@ func (a *app) serve() error {
 	orch.SetEventBroadcaster(eventsHub)
 	orch.SetWorkflowEngine(wfEngine)
 	executor.SetActiveRuns(orch.ActiveRunsMap())
+	executor.SetActiveTaskRuns(orch.ActiveTaskRunsMap())
 	executor.SetChannelLocks(orch.ChannelLocksMap())
 	executor.SetCardParker(orch)
 	apiSrv.SetIncomingMessageHandler(chatBot)

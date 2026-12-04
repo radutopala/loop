@@ -86,6 +86,7 @@ type Orchestrator struct {
 	workflowEngine    WorkflowEngine
 	channelLocks      sync.Map       // map[channelID]*sync.Mutex — serialises per-channel drain loops
 	activeRuns        sync.Map       // map[channelID]context.CancelFunc
+	activeTaskRuns    sync.Map       // map[channelID]int64 — the scheduled task whose run is in activeRuns
 	activeRunMsgIDs   sync.Map       // map[channelID]string — msg_id of the row currently running
 	liveTriggers      sync.Map       // map[channelID]string — the message the rows of a turn a live session started by itself link to (see turnTrigger)
 	plannedChannels   sync.Map       // map[channelID]events.ExitPlanModeEventData — channels parked on an ExitPlanMode card, value is the plan payload (for FE rehydration after a renderer reload / WS reconnect)
@@ -175,12 +176,17 @@ func (o *Orchestrator) currentConfig() *config.Config {
 	return fresh
 }
 
-// ActiveChatChannelIDs returns the set of channel IDs that have an active
-// chat agent run (as opposed to just having a running container for terminal use).
-func (o *Orchestrator) ActiveChatChannelIDs() map[string]struct{} {
-	result := make(map[string]struct{})
+// ActiveChatRuns returns the channels that have an active chat agent run (as
+// opposed to just having a running container for terminal use), each mapped
+// to the scheduled task the run is for, or 0 for a run that isn't a task's.
+func (o *Orchestrator) ActiveChatRuns() map[string]int64 {
+	result := make(map[string]int64)
 	o.activeRuns.Range(func(key, _ any) bool {
-		result[key.(string)] = struct{}{}
+		var taskID int64
+		if v, ok := o.activeTaskRuns.Load(key); ok {
+			taskID = v.(int64)
+		}
+		result[key.(string)] = taskID
 		return true
 	})
 	return result
@@ -190,6 +196,12 @@ func (o *Orchestrator) ActiveChatChannelIDs() map[string]struct{} {
 // TaskExecutor can register task runs for stop button support.
 func (o *Orchestrator) ActiveRunsMap() *sync.Map {
 	return &o.activeRuns
+}
+
+// ActiveTaskRunsMap returns the map the TaskExecutor records which task each
+// of its runs in activeRuns is for.
+func (o *Orchestrator) ActiveTaskRunsMap() *sync.Map {
+	return &o.activeTaskRuns
 }
 
 // ChannelLocksMap returns the per-channel drain locks so the TaskExecutor can

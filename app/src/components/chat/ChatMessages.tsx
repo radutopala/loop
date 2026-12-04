@@ -9,7 +9,8 @@ import { buildMessageStyles, ChannelContext } from "./chatShared";
 import { turnEndMsgIds } from "./explainState";
 import { orderTimelineItems } from "./orderTimelineItems";
 import { processingMsgIdOf } from "./processingMsg";
-import { QueuedMessagesPopup } from "./QueuedMessagesPopup";
+import { type HoldingTask, QueuedMessagesPopup } from "./QueuedMessagesPopup";
+import { TaskRunNotice } from "./TaskRunNotice";
 
 export interface ChatMessagesProps {
   channelId: string;
@@ -26,9 +27,14 @@ export interface ChatMessagesProps {
   editingMsgId?: string | null;
   // Forks the conversation at a message into a new thread; unset hides +fork.
   onFork?: (msg: Message) => Promise<void>;
-  // Shown under the transcript and above the queued messages, which run
-  // into the composer and must stay last.
+  // Shown under the transcript, above the deck: the cards that run into the
+  // composer and must stay last.
   aboveQueue?: ReactNode;
+  // The deck's upper cards, given how many cards are below them: the
+  // task-run notice and the queued tray, which this renders.
+  deckTop?: (below: number) => ReactNode;
+  // The task run the queued messages wait on, if one holds the channel.
+  holdingTask?: HoldingTask | null;
 }
 
 export interface ChatMessagesHandle {
@@ -78,7 +84,7 @@ function revealMessage(container: HTMLElement, el: Element, term: string | undef
 }
 
 export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(function ChatMessages(
-  { channelId, chatState, scrollToMessageId, findTerm, onScrollComplete, onQuote, onEditQueued, editingMsgId, onFork, aboveQueue },
+  { channelId, chatState, scrollToMessageId, findTerm, onScrollComplete, onQuote, onEditQueued, editingMsgId, onFork, aboveQueue, deckTop, holdingTask },
   ref,
 ) {
   const { colors } = useTheme();
@@ -590,9 +596,12 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
         )}
       </div>
       {agentTasks && agentTasks.tasks.length > 0 && <TaskChecklist tasks={agentTasks.tasks} />}
-      {/* Spaced off the queued tray only while a bar shows. */}
+      {/* Spaced off the deck only while a bar shows. */}
       <div className="loop-above-queue">{aboveQueue}</div>
-      {queuedMessages.length > 0 && <QueuedMessagesPopup messages={queuedMessages} channelId={channelId} isRunning={isRunning} onEdit={onEditQueued} editingMsgId={editingMsgId} />}
+      {/* The deck, top down: each card runs into the next, the queued tray into the composer. */}
+      {deckTop?.(Number(queuedMessages.length > 0) + Number(!!holdingTask))}
+      <TaskRunNotice task={holdingTask ?? null} depth={Number(queuedMessages.length > 0)} />
+      <QueuedMessagesPopup messages={queuedMessages} channelId={channelId} holdingTask={holdingTask} isRunning={isRunning} onEdit={onEditQueued} editingMsgId={editingMsgId} />
     </ChannelContext.Provider>
   );
 });

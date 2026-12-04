@@ -29,7 +29,7 @@ export interface ScheduledTask {
 export interface TaskRunLog {
   id: number;
   task_id: number;
-  status: "running" | "success" | "failed";
+  status: "running" | "success" | "failed" | "stopped";
   response_text: string;
   error_text: string;
   started_at: string;

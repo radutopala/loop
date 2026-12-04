@@ -283,29 +283,45 @@ describe("ChatView states", () => {
   });
 
   it.each([
-    ["a task run waiting on background tasks", { runTaskId: 237 }, true],
-    ["a chat run waiting on background tasks", { runTaskId: null }, false],
-    ["a task run without background tasks", { runTaskId: 237, backgroundTasks: null }, false],
-  ] as const)("says why messages wait for %s", (_name, overrides, shown) => {
+    ["a task run waiting on background tasks", { runTaskId: 237 }, " · waits for task #237's background tasks", "Task #237 is running background tasks."],
+    ["a task run in its own turn", { runTaskId: 237, backgroundTasks: null }, " · waits for task #237", "Task #237 is running."],
+    ["a chat run", { runTaskId: null }, null, null],
+    ["a task run that has ended", { runTaskId: 237, isRunning: false }, null, null],
+  ] as [string, Partial<ChatState>, string | null, string | null][])("says why messages wait for %s", (_name, overrides, header, note) => {
     installBrowser();
     const bg = [{ id: "t1", started_at: "2026-01-01T00:00:00Z", description: "bg job" }];
-    const waiting = msg(2, "u2", { is_processed: false });
-    // The message the run is of isn't one that waits.
-    const running = msg(3, "u3", { is_processed: false });
-    render(<ChatView channelId="ch-1" chatState={withMessages({ isRunning: true, backgroundTasks: bg, queuedMessages: [running, waiting], processingMsgId: "u3", ...overrides })} />);
-    const notice = screen.queryByTestId("task-run-notice");
-    expect(notice !== null).toBe(shown);
-    if (shown) expect(notice!.textContent).toContain("Task #237 is running background tasks. Your queued message waits");
+    render(<ChatView channelId="ch-1" chatState={withMessages({ isRunning: true, backgroundTasks: bg, queuedMessages: [msg(2, "u2", { is_processed: false })], ...overrides })} />);
+    expect(screen.queryByTestId("queued-holding-task")?.textContent ?? null).toBe(header);
+    const shown = screen.queryByTestId("task-run-notice")?.textContent ?? null;
+    if (note) expect(shown).toContain(note);
+    else expect(shown).toBeNull();
+  });
+
+  it("says a task holds the channel with nothing queued", () => {
+    installBrowser();
+    render(<ChatView channelId="ch-1" chatState={withMessages({ isRunning: true, runTaskId: 237 })} />);
+    expect(screen.getByTestId("task-run-notice").textContent).toContain("Task #237 is running.");
+    expect(screen.queryByTestId("queued-toggle")).toBeNull();
   });
 });
 
 describe("ChatView live session", () => {
-  it("has no task notice while a live session runs the background tasks, as they can be stopped there", async () => {
+  it("doesn't say a task holds the channel while a live session runs the background tasks, as they don't hold it", async () => {
     installBrowser();
     vi.mocked(fetchLive).mockResolvedValue(live({ running: true, enabled: true, background_tasks: [{ id: "t1", started_at: "2026-01-01T00:00:00Z", description: "bg job" }] }));
-    render(<ChatView channelId="ch-live-bg" chatState={withMessages({ isRunning: true, runTaskId: 237 })} subscribeChatEvents={subscribe} wsOpens={1} />);
+    render(
+      <ChatView
+        channelId="ch-live-bg"
+        chatState={withMessages({ isRunning: true, runTaskId: 237, queuedMessages: [msg(2, "u2", { is_processed: false })] })}
+        subscribeChatEvents={subscribe}
+        wsOpens={1}
+      />,
+    );
     await waitFor(() => expect(screen.getByTestId("background-task-stop")).toBeTruthy());
-    expect(screen.queryByTestId("task-run-notice")).toBeNull();
+    expect(screen.getByTestId("queued-toggle")).toBeTruthy();
+    expect(screen.queryByTestId("queued-holding-task")).toBeNull();
+    // It showed until the live session's tasks came in, and slides out.
+    await waitFor(() => expect(screen.queryByTestId("task-run-notice")).toBeNull());
   });
 
   it("follows the live session: idle icon, live footer and warming on typing", async () => {
@@ -517,5 +533,20 @@ describe("ChatView find", () => {
     expect(screen.getByTestId("chat-find-bar")).toBeTruthy();
     rerender(<ChatView channelId="ch-2" chatState={withMessages()} />);
     expect(screen.queryByTestId("chat-find-bar")).toBeNull();
+  });
+});
+
+describe("ChatView deck", () => {
+  it("slides the queued tray in as a message queues and out as it starts", async () => {
+    installBrowser();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { rerender } = render(<ChatView channelId="ch-deck" chatState={withMessages({ isRunning: true })} />);
+    expect(screen.queryByTestId("queued-tray")).toBeNull();
+    rerender(<ChatView channelId="ch-deck" chatState={withMessages({ isRunning: true, queuedMessages: [msg(2, "u2", { is_processed: false })] })} />);
+    expect(screen.getByTestId("queued-tray-deck").style.animation).toContain("loop-deck-in");
+    rerender(<ChatView channelId="ch-deck" chatState={withMessages({ isRunning: true, queuedMessages: [] })} />);
+    expect(screen.getByTestId("queued-tray-deck").style.animation).toContain("loop-deck-out");
+    await waitFor(() => expect(screen.queryByTestId("queued-tray")).toBeNull());
+    vi.useRealTimers();
   });
 });

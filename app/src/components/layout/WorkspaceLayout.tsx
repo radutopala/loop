@@ -317,6 +317,7 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
   // onChatStateUnmount saves state back to the store on unmount.
   const chatStateUnmount = useCallback((state: ActiveChatState) => onChatStateUnmount?.(channelId, state), [channelId, onChatStateUnmount]);
   const chatState = useChatState(channelId, channel.agent_running, {
+    initialRunTaskId: channel.agent_task_id,
     initialState: initialChatState,
     onUnmount: chatStateUnmount,
     subscribeChatEvents,

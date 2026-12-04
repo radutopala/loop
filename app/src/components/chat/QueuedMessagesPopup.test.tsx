@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteQueuedMessage, reorderQueuedMessages, steerQueuedMessage } from "../../api/loopApi";
 import type { Message } from "../../types";
+import { DECK_MS } from "./DeckCard";
 import { QueuedMessagesPopup } from "./QueuedMessagesPopup";
 
 vi.mock("../../api/loopApi", () => ({
@@ -206,6 +207,7 @@ describe("QueuedMessagesPopup", () => {
     it("is offered only while the agent runs", async () => {
       await open();
       expect(screen.queryAllByTestId("queued-steer")).toHaveLength(0);
+      expect(screen.queryByTestId("queued-holding-task")).toBeNull();
     });
 
     it("steers a row to the top and keeps it marked", async () => {
@@ -252,6 +254,27 @@ describe("QueuedMessagesPopup", () => {
       await waitFor(() => expect(within(row("y")).getByTestId("queued-steer").dataset.steered).toBe("true"));
       expect(within(row("x")).getByTestId("queued-steer").title).toBe("Steered: the agent reads it now");
       expect(within(row("a")).getByTestId("queued-steer").dataset.steered).toBeUndefined();
+    });
+
+    it.each([
+      [{ id: 242, background: true }, " · waits for task #242's background tasks", "Stop task #242 and its background tasks?"],
+      [{ id: 242, background: false }, " · waits for task #242", "Stop task #242?"],
+    ])("says the queue waits on a task run, and asks before steering past it", async (holdingTask, header, question) => {
+      const { user } = await open({ isRunning: true, holdingTask });
+      expect(screen.getByTestId("queued-holding-task").textContent).toBe(header);
+      await user.click(within(row("b")).getByTestId("queued-steer"));
+      expect(steerMock).not.toHaveBeenCalled();
+      expect(within(row("b")).getByText(question)).toBeTruthy();
+      expect(within(row("b")).queryByTestId("queued-steer")).toBeNull();
+      // The other rows' Steer stays as it was.
+      expect(within(row("a")).getByTestId("queued-steer")).toBeTruthy();
+      await user.click(within(row("b")).getByTestId("queued-steer-cancel"));
+      expect(steerMock).not.toHaveBeenCalled();
+      await user.click(within(row("b")).getByTestId("queued-steer"));
+      await user.click(within(row("b")).getByTestId("queued-steer-confirm"));
+      expect(steerMock).toHaveBeenCalledWith("ch-1", "b");
+      await waitFor(() => expect(contents()).toEqual(["text b", "text a", "text c"]));
+      expect(within(row("b")).getByTestId("queued-steer").dataset.steered).toBe("true");
     });
 
     it("names a single added row", async () => {
@@ -332,6 +355,21 @@ describe("QueuedMessagesPopup", () => {
       // a new one goes last, and added rows stay first.
       rerender({ messages: [msg("a"), msg("d"), msg("y", { adding: true })] });
       expect(contents()).toEqual(["text y", "text a", "text d"]);
+    });
+
+    it("starts the next queue collapsed and in its own order", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { rerender } = await open();
+      drag("c", "a", "before");
+      expect(contents()).toEqual(["text c", "text a", "text b"]);
+      rerender({ messages: [] });
+      act(() => vi.advanceTimersByTime(DECK_MS));
+      expect(screen.queryByTestId("queued-tray")).toBeNull();
+      rerender({ messages: [msg("a"), msg("b"), msg("c")] });
+      expect(screen.queryAllByTestId("queued-row")).toHaveLength(0);
+      fireEvent.click(screen.getByTestId("queued-toggle"));
+      expect(contents()).toEqual(["text a", "text b", "text c"]);
+      vi.useRealTimers();
     });
   });
 });
