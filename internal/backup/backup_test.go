@@ -204,7 +204,9 @@ type BackupSuite struct {
 	now      time.Time
 	runner   *Runner
 	snapped  []byte
-	identity *age.X25519Identity
+	identity age.Identity
+	// recipient is identity's public key.
+	recipient string
 }
 
 func TestBackupSuite(t *testing.T) {
@@ -228,9 +230,10 @@ func (s *BackupSuite) SetupTest() {
 	s.projects = nil
 	s.now = time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)
 	s.snapped = []byte(sqliteHeader + " the database")
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	require.NoError(s.T(), err)
 	s.identity = id
+	s.recipient = id.Recipient().String()
 	s.runner = NewRunner(Deps{
 		Store: s.store,
 		Config: func() (*config.Config, error) {
@@ -375,7 +378,7 @@ func (s *BackupSuite) TestScheduleWritesAndPrunes() {
 
 func (s *BackupSuite) TestEncrypted() {
 	s.snapshots()
-	s.cfg.Recipient = s.identity.Recipient().String()
+	s.cfg.Recipient = s.recipient
 	s.runner.runIfDue(context.Background())
 	require.Equal(s.T(), []string{"loop-20261014T090000Z.zip.age"}, s.files())
 	files := s.unzip(filepath.Join(s.dir, "loop-20261014T090000Z.zip.age"))
@@ -385,9 +388,10 @@ func (s *BackupSuite) TestEncrypted() {
 	st := s.runner.Status()
 	require.True(s.T(), st.Last.Encrypted)
 	require.Equal(s.T(), s.cfg.Recipient, st.Recipient)
+	require.False(s.T(), st.ClassicKey)
 
 	// A wrong key can't read it.
-	other, err := age.GenerateX25519Identity()
+	other, err := age.GenerateHybridIdentity()
 	require.NoError(s.T(), err)
 	data, err := os.ReadFile(st.Last.Path)
 	require.NoError(s.T(), err)
@@ -395,9 +399,28 @@ func (s *BackupSuite) TestEncrypted() {
 	require.Error(s.T(), err)
 }
 
+// A classic (X25519) key still encrypts the backups, as the ones already
+// written to it are, and the status says it isn't post-quantum.
+func (s *BackupSuite) TestEncryptedToClassicKey() {
+	s.snapshots()
+	//nolint:staticcheck // SA1019: classic keys stay usable; this is the path that reports them.
+	id, err := age.GenerateX25519Identity()
+	require.NoError(s.T(), err)
+	s.identity = id
+	s.cfg.Recipient = id.Recipient().String()
+	s.runner.runIfDue(context.Background())
+	files := s.unzip(filepath.Join(s.dir, "loop-20261014T090000Z.zip.age"))
+	require.Equal(s.T(), string(s.snapped), files[dbEntry])
+
+	st := s.runner.Status()
+	require.True(s.T(), st.Last.Encrypted)
+	require.Equal(s.T(), s.cfg.Recipient, st.Recipient)
+	require.True(s.T(), st.ClassicKey)
+}
+
 func (s *BackupSuite) TestInvalidRecipient() {
 	s.cfg.Recipient = "age1nope"
-	require.ErrorContains(s.T(), s.runner.Start(), "the backup public key isn't an age public key (age1...)")
+	require.ErrorContains(s.T(), s.runner.Start(), "the backup public key isn't an age public key (age1pq1... or age1...)")
 	require.Contains(s.T(), s.runner.Status().Error, "isn't an age public key")
 	s.runner.runIfDue(context.Background())
 	s.store.AssertNotCalled(s.T(), "BackupInto", mock.Anything, mock.Anything)
@@ -497,7 +520,7 @@ func (s *BackupSuite) TestWriteFailures() {
 		{"close", func() { s.fs.fail = failOp("close", "") }, "writing the backup: boom"},
 		{"rename", func() { s.fs.fail = failOp("Rename", "") }, "writing the backup: boom"},
 		{"encrypt", func() {
-			s.cfg.Recipient = s.identity.Recipient().String()
+			s.cfg.Recipient = s.recipient
 			s.runner.encrypt = func(io.Writer, ...age.Recipient) (io.WriteCloser, error) {
 				return nil, errors.New("no randomness")
 			}

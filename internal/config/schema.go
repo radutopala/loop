@@ -608,8 +608,8 @@ func buildSchema(goos string) *ConfigSchema {
 					"recipient": {
 						Type:         "string",
 						Title:        "Encryption Public Key",
-						Description:  "The age public key (age1...) backups are encrypted to. Create a key above, or paste one made with age-keygen. Empty writes unencrypted backups.",
-						XPlaceholder: "age1...",
+						Description:  "The age public key backups are encrypted to: a post-quantum key (age1pq1...), or a classic one (age1...), which isn't post-quantum. Create a key above, or paste one made with age-keygen 1.4 or later. Empty writes unencrypted backups.",
+						XPlaceholder: "age1pq1...",
 						XOrder:       8,
 					},
 				},

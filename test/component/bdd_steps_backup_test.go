@@ -184,7 +184,7 @@ func (tc *TestContext) openBackup(name string) (*zip.Reader, error) {
 		return nil, err
 	}
 	if strings.HasSuffix(name, ".age") {
-		id, err := age.ParseX25519Identity(tc.backupIdentity)
+		id, err := age.ParseHybridIdentity(tc.backupIdentity)
 		if err != nil {
 			return nil, fmt.Errorf("%s: the scenario's key: %w", name, err)
 		}
@@ -273,8 +273,8 @@ func (tc *TestContext) createBackupKey() error {
 	}
 	recipient, _ := tc.LastJSON["recipient"].(string)
 	identity, _ := tc.LastJSON["identity"].(string)
-	if !strings.HasPrefix(recipient, "age1") || !strings.HasPrefix(identity, "AGE-SECRET-KEY-1") {
-		return fmt.Errorf("backup key: want age1... and AGE-SECRET-KEY-1..., got %q", recipient)
+	if !strings.HasPrefix(recipient, "age1pq1") || !strings.HasPrefix(identity, "AGE-SECRET-KEY-PQ-1") {
+		return fmt.Errorf("backup key: want a post-quantum pair, age1pq1... and AGE-SECRET-KEY-PQ-1..., got %q", recipient)
 	}
 	tc.backupIdentity = identity
 	return nil

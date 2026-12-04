@@ -33,7 +33,7 @@ type RestoreSuite struct {
 	project  string
 	dbPath   string
 	file     string
-	identity *age.X25519Identity
+	identity *age.HybridIdentity
 	calls    []string
 	stopErr  error
 	startErr error
@@ -53,7 +53,7 @@ func (s *RestoreSuite) SetupTest() {
 	s.project = filepath.Join(s.home, "src", "app")
 	s.dbPath = filepath.Join(s.loopDir, "loop.db")
 	s.file = filepath.Join(s.T().TempDir(), "loop-20261014T090000Z.zip")
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	require.NoError(s.T(), err)
 	s.identity = id
 	s.calls = nil
@@ -252,7 +252,7 @@ func (s *RestoreSuite) TestBadBackupsChangeNothing() {
 		}, "no key"},
 		{"wrong key", func() {
 			s.valid(true)
-			other, err := age.GenerateX25519Identity()
+			other, err := age.GenerateHybridIdentity()
 			require.NoError(s.T(), err)
 			s.identity = other
 		}, "decrypting the backup: identity did not match any of the recipients: incorrect identity for recipient block"},

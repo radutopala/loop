@@ -148,7 +148,7 @@
   // the backups evenly over a day (at most 24). Older backups are pruned in
   // tiers: the newest keep_last, plus the newest of each of the last keep_daily
   // days, keep_weekly weeks and keep_monthly months (0 turns a tier off).
-  // recipient is an age public key (age1...) to encrypt backups to; create one
+  // recipient is an age public key (age1pq1...) to encrypt backups to; create one
   // in Settings → Backup. Disabled by default. See docs/backup.md.
   //"backup": {
   //  "enabled": true,
@@ -158,7 +158,7 @@
   //  "keep_daily": 7,
   //  "keep_weekly": 4,
   //  "keep_monthly": 6,
-  //  "recipient": "age1..."
+  //  "recipient": "age1pq1..."
   //},
 
   // Learn: after a chat run of at least min_turns turns, a hidden forked

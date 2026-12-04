@@ -18,7 +18,7 @@ Set it in **Settings → Global → Backup**, or in `~/.loop/config.json`. It's 
   "keep_daily": 7,
   "keep_weekly": 4,
   "keep_monthly": 6,
-  "recipient": "age1..."
+  "recipient": "age1pq1..."
 }
 ```
 
@@ -31,7 +31,7 @@ Set it in **Settings → Global → Backup**, or in `~/.loop/config.json`. It's 
 | `keep_daily` | `7` | Keep the newest backup of each of the last this many days that have one. |
 | `keep_weekly` | `4` | The same, per ISO week. |
 | `keep_monthly` | `6` | The same, per month. |
-| `recipient` | — | The [age](https://age-encryption.org) public key (`age1...`) to encrypt backups to. Unset, backups aren't encrypted. |
+| `recipient` | — | The [age](https://age-encryption.org) public key to encrypt backups to: a post-quantum key (`age1pq1...`), or a classic one (`age1...`), which still works but isn't post-quantum. Unset, backups aren't encrypted. |
 
 Days, weeks and months are counted in UTC. `0` turns a retention tier off. A backup kept by any tier stays, and the newest backup is always kept. With the defaults and one backup a day, 14 backups are kept, the oldest four to five months old.
 
@@ -54,9 +54,11 @@ The database holds the tokens in your config, through config history. **Unencryp
 
 ## Encryption
 
-Backups are encrypted with [age](https://age-encryption.org) to an X25519 public key. Only the matching private key can decrypt them; Loop never stores it.
+Backups are encrypted with [age](https://age-encryption.org) to a public key. Only the matching private key can decrypt them; Loop never stores it.
 
-To create a key, click **Create key** in **Settings → Backup**. Loop generates a key pair, saves the public key as `recipient` and shows the private key (`AGE-SECRET-KEY-1...`) once. Copy it into a password manager. Without it, encrypted backups can't be restored. To use a key of your own, run `age-keygen -o key.txt` and set `recipient` to the public key it prints.
+To create a key, click **Create key** in **Settings → Backup**. Loop generates a post-quantum key pair, saves the public key as `recipient` and shows the private key (`AGE-SECRET-KEY-PQ-1...`) once. Copy it into a password manager. Without it, encrypted backups can't be restored. To use a key of your own, run `age-keygen -o key.txt` (age 1.4 or later makes a post-quantum key) and set `recipient` to the public key it prints.
+
+A classic key (`age1...`, from Loop before post-quantum keys or an older `age-keygen`) still encrypts the backups, but Settings warns about it: files encrypted to a classic key could be decrypted once quantum computers can break it ([why](https://age-encryption.org/pq-warning)). Click **Create a new key** to encrypt new backups post-quantum, and keep the old private key for the backups already written.
 
 Encrypted backups are named `.zip.age`. Creating a new key encrypts only new backups to it; older backups still need the old private key.
 

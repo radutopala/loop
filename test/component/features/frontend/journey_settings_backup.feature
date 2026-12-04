@@ -26,7 +26,7 @@ Feature: Settings Backup Journey
     # The private key is shown once; the public key goes into the config.
     When I click button "Create key" in the settings panel
     Then I wait for text "Save this private key" to appear
-    And the element "[data-testid='backup-private-key-value']" should contain text "AGE-SECRET-KEY-1"
+    And the element "[data-testid='backup-private-key-value']" should contain text "AGE-SECRET-KEY-PQ-1"
     And the element "[data-testid='backup-encryption']" should contain text "Encrypted to the public key age1"
     When I click button "I saved it" in the settings panel
     Then I wait for text "Save this private key" to disappear

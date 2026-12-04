@@ -33,7 +33,7 @@ again if it was running.`,
 			return a.restoreBackup(cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], identityFile)
 		},
 	}
-	cmd.Flags().StringVarP(&identityFile, "identity", "i", "", "file holding the private key (AGE-SECRET-KEY-1...) of an encrypted backup")
+	cmd.Flags().StringVarP(&identityFile, "identity", "i", "", "file holding the private key (AGE-SECRET-KEY-...) of an encrypted backup")
 	return cmd
 }
 
@@ -82,7 +82,7 @@ func (a *app) backupIdentity(stdin io.Reader, stderr io.Writer, identityFile str
 		}
 		data = string(b)
 	} else {
-		_, _ = fmt.Fprint(stderr, "The backup is encrypted. Paste its private key (AGE-SECRET-KEY-1...): ")
+		_, _ = fmt.Fprint(stderr, "The backup is encrypted. Paste its private key (AGE-SECRET-KEY-...): ")
 		line, _ := bufio.NewReader(stdin).ReadString('\n')
 		data = line
 	}

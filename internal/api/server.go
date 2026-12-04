@@ -167,7 +167,7 @@ type Server struct {
 	backup                  BackupRunner                          // writes database backups; nil disables /api/backup
 	monitors                MonitorManager                        // runs channels' watch scripts; nil disables /api/channels/{id}/monitors
 	live                    LiveSessions                          // runs channels' live sessions; nil disables /api/channels/{id}/live
-	newBackupKey            func() (*age.X25519Identity, error)   // generates the backups' key pair
+	newBackupKey            func() (*age.HybridIdentity, error)   // generates the backups' (post-quantum) key pair
 	messages                MessageSender
 	memoryIndexer           MemoryIndexer
 	dictation               DictationService                  // runs voice dictation; nil disables /api/dictation/*
@@ -429,7 +429,7 @@ func NewServer(sched scheduler.Scheduler, channels ChannelEnsurer, threads Threa
 		removeMCPConfig:   bot.RemoveMCPConfig,
 		newFileWatcher:    filewatch.New,
 		fileWatchDebounce: filewatch.DefaultDebounce,
-		newBackupKey:      age.GenerateX25519Identity,
+		newBackupKey:      age.GenerateHybridIdentity,
 		deliverAsync:      func(f func()) { go f() },
 		termDelays:        defaultTerminalDelays(),
 		suggestions:       newPromptSuggestions(),
