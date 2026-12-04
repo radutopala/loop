@@ -27,6 +27,8 @@ export interface ActiveChatState {
   streamingContent: string | null;
   isRunning: boolean;
   runId: string | null;
+  /** The scheduled task the running run is of; null for any other run. */
+  runTaskId: number | null;
   toolActivity: { tool_name: string; input: string } | null;
   agentActivity: AgentActivityData | null;
   /**
@@ -905,6 +907,7 @@ export function createEmptyState(): ActiveChatState {
     streamingContent: null,
     isRunning: false,
     runId: null,
+    runTaskId: null,
     toolActivity: null,
     agentActivity: null,
     backgroundTasks: null,
@@ -1011,6 +1014,7 @@ export function applyEvent(state: ActiveChatState, event: WSEvent): void {
       // re-lights via its own agent.status "running".
       state.isRunning = false;
       state.runId = null;
+      state.runTaskId = null;
       state.backgroundTasks = null;
       if (state.processingMsgId && data.msg_ids.includes(state.processingMsgId)) {
         state.processingMsgId = null;
@@ -1022,6 +1026,7 @@ export function applyEvent(state: ActiveChatState, event: WSEvent): void {
       if (data.status === "running") {
         state.isRunning = true;
         state.runId = data.run_id ?? null;
+        state.runTaskId = data.task_id ?? null;
         state.completionInfo = null;
         // NOTE: askUserQuestions / exitPlanRequest are intentionally NOT cleared
         // here. A run starting is not proof the ask/plan was resolved — the
@@ -1040,6 +1045,7 @@ export function applyEvent(state: ActiveChatState, event: WSEvent): void {
         if (matchesRun) {
           state.isRunning = false;
           state.runId = null;
+          state.runTaskId = null;
           state.toolActivity = null;
           state.agentActivity = null;
           state.backgroundTasks = null;

@@ -9,6 +9,7 @@ import { type FileSearchResult, type RootEntry, searchFiles } from "../../api/fi
 import { resolveGateApproval, sendCommand, sendMessage } from "../../api/loopApi";
 import { editPrompt } from "../../api/promptEdit";
 import { useDictation } from "../../hooks/useDictation";
+import { ThemeProvider } from "../../ThemeContext";
 import type { Message } from "../../types";
 import { ChatInput, type ChatInputProps } from "./ChatInput";
 import type { PromptEditRequest } from "./dictationController";
@@ -1056,5 +1057,20 @@ describe("ChatInput composer", () => {
       await nextFrame();
       expect(screen.queryByRole("textbox")).toBeNull();
     });
+  });
+});
+
+describe("ChatInput theme", () => {
+  it.each([
+    ["dark", "0.09"],
+    ["light", "0.6"],
+  ] as const)("has a lit top edge, as the deck cards have, on the %s theme", (theme, alpha) => {
+    render(
+      <ThemeProvider initialTheme={theme}>
+        <ChatInput {...props()} />
+      </ThemeProvider>,
+    );
+    const wrapper = screen.getByRole("textbox").closest<HTMLElement>('div[style*="border-radius: 16px"]');
+    expect(wrapper?.style.boxShadow).toBe(`inset 0 1px 0 rgba(255,255,255,${alpha})`);
   });
 });

@@ -5,7 +5,7 @@ import { useTheme } from "../../ThemeContext";
 import type { ColorPalette } from "../../theme";
 import { fonts } from "../../theme";
 import type { Channel } from "../../types";
-import { defaultScheduleForType, nextRunLabel, TYPE_COLORS, taskSummary, timeAgo } from "../../utils/taskUtils";
+import { defaultScheduleForType, nextRunLabel, runStatusColor, TYPE_COLORS, taskSummary, timeAgo } from "../../utils/taskUtils";
 import { ChannelHeaderInfo } from "../layout/ChannelHeaderInfo";
 import { TaskScheduleField, type TaskType } from "./TaskScheduleField";
 
@@ -635,7 +635,7 @@ export function GlobalTasksPanel({ channel, sidebarOpen, onOpenPalette, onClose,
                       width: 8,
                       height: 8,
                       borderRadius: "50%",
-                      background: run.status === "success" ? colors.active : run.status === "failed" ? colors.error : colors.warning,
+                      background: runStatusColor(run.status, colors),
                       flexShrink: 0,
                     }}
                   />

@@ -94,12 +94,12 @@ type MockActiveChatLister struct {
 	mock.Mock
 }
 
-func (m *MockActiveChatLister) ActiveChatChannelIDs() map[string]struct{} {
+func (m *MockActiveChatLister) ActiveChatRuns() map[string]int64 {
 	args := m.Called()
 	if args.Get(0) == nil {
 		return nil
 	}
-	return args.Get(0).(map[string]struct{})
+	return args.Get(0).(map[string]int64)
 }
 
 type MockIncomingMessageHandler struct {

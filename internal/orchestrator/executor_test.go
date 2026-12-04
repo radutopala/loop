@@ -19,6 +19,7 @@ import (
 	"github.com/radutopala/loop/internal/bot"
 	"github.com/radutopala/loop/internal/db"
 	"github.com/radutopala/loop/internal/events"
+	"github.com/radutopala/loop/internal/scheduler"
 	"github.com/radutopala/loop/internal/testutil"
 	"github.com/radutopala/loop/internal/types"
 )
@@ -213,8 +214,9 @@ func (s *TaskExecutorSuite) TestActiveRunsRegisteredDuringExecution() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			s.SetupTest()
-			activeRuns := &sync.Map{}
+			activeRuns, taskRuns := &sync.Map{}, &sync.Map{}
 			s.executor.SetActiveRuns(activeRuns)
+			s.executor.SetActiveTaskRuns(taskRuns)
 
 			task := &db.ScheduledTask{
 				ID: 60, ChannelID: "ch-active", Prompt: "run", Type: db.TaskTypeCron, Schedule: "* * * * *",
@@ -227,61 +229,120 @@ func (s *TaskExecutorSuite) TestActiveRunsRegisteredDuringExecution() {
 			s.store.On("InsertMessage", mock.Anything, mock.Anything).Return(nil)
 
 			registered, other := false, false
+			var runTask any
 			s.runner.On("Run", mock.Anything, mock.MatchedBy(func(req *agent.AgentRequest) bool {
 				return req.ChannelID == tc.wantKey
 			})).Run(func(_ mock.Arguments) {
 				_, registered = activeRuns.Load(tc.wantKey)
 				_, other = activeRuns.Load(tc.otherKey)
+				runTask, _ = taskRuns.Load(tc.wantKey)
 			}).Return(&agent.AgentResponse{Response: "ok", SessionID: "s1"}, nil)
 
 			_, err := s.executor.ExecuteTask(s.ctx, task)
 			require.NoError(s.T(), err)
 			require.True(s.T(), registered, "activeRuns should have been set during execution")
 			require.False(s.T(), other)
+			require.Equal(s.T(), int64(60), runTask, "the run should say which task it is for")
 
 			// After execution, it should be cleaned up.
 			_, ok := activeRuns.Load(tc.wantKey)
 			require.False(s.T(), ok, "activeRuns should be cleaned up after execution")
+			_, ok = taskRuns.Load(tc.wantKey)
+			require.False(s.T(), ok)
 		})
 	}
 }
 
 func (s *TaskExecutorSuite) TestActiveRunsStopCancelsTaskRun() {
-	activeRuns := &sync.Map{}
-	s.executor.SetActiveRuns(activeRuns)
-
-	task := &db.ScheduledTask{
-		ID: 61, ChannelID: "ch-stop", Prompt: "long task",
-		Type: db.TaskTypeInterval, Schedule: "5m",
-		ThreadID: "stop-thread",
+	tests := []struct {
+		name       string
+		session    string
+		sessionErr error
+		noEvents   bool
+		// shutdown cancels the daemon's context instead of the run's.
+		shutdown bool
+	}{
+		{name: "stopped before a session"},
+		{name: "stopped keeps the session", session: "s-ran"},
+		{name: "stopped when saving the session fails", session: "s-ran", sessionErr: errors.New("db down")},
+		{name: "stopped without a broadcaster", noEvents: true},
+		{name: "daemon shutdown is a failure", shutdown: true},
 	}
-	s.allowBotInserts() // existing-thread run injects the prompt as a user message
-	localCh := &db.Channel{ChannelID: "ch-stop", Platform: types.PlatformLocal}
-	s.store.On("GetChannel", mock.Anything, "ch-stop").Return(localCh, nil)
-	s.store.On("GetChannel", mock.Anything, "stop-thread").Return(&db.Channel{
-		ChannelID: "stop-thread", ParentID: "ch-stop", Platform: types.PlatformLocal, SessionID: "s-thread",
-	}, nil)
-	s.store.On("GetScheduledTask", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			activeRuns := &sync.Map{}
+			s.executor.SetActiveRuns(activeRuns)
+			ctx, cancelDaemon := context.WithCancel(s.ctx)
+			defer cancelDaemon()
 
-	eb := new(MockEventBroadcaster)
-	s.executor.SetEventBroadcaster(eb)
-	allowStatusBroadcasts(eb)
-	allowTaskPromptBroadcast(eb)
+			task := &db.ScheduledTask{
+				ID: 61, ChannelID: "ch-stop", Prompt: "long task",
+				Type: db.TaskTypeInterval, Schedule: "5m",
+				ThreadID: "stop-thread",
+			}
+			s.allowBotInserts() // existing-thread run injects the prompt as a user message
+			localCh := &db.Channel{ChannelID: "ch-stop", Platform: types.PlatformLocal}
+			s.store.On("GetChannel", mock.Anything, "ch-stop").Return(localCh, nil)
+			s.store.On("GetChannel", mock.Anything, "stop-thread").Return(&db.Channel{
+				ChannelID: "stop-thread", ParentID: "ch-stop", Platform: types.PlatformLocal, SessionID: "s-thread",
+			}, nil)
+			s.store.On("GetScheduledTask", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+			if tc.session != "" && !tc.shutdown {
+				s.store.On("UpdateSessionID", mock.Anything, "stop-thread", tc.session).Return(tc.sessionErr).Once()
+			}
 
-	// Simulate stop: during Run, cancel via activeRuns entry.
-	s.runner.On("Run", mock.Anything, mock.MatchedBy(func(req *agent.AgentRequest) bool {
-		return req.ChannelID == "stop-thread" // registered under thread
-	})).Run(func(args mock.Arguments) {
-		// Stop button: look up and call cancel under the thread ID.
-		val, ok := activeRuns.Load("stop-thread")
-		require.True(s.T(), ok, "should be registered under thread ID")
-		cancel := val.(context.CancelFunc)
-		cancel()
-	}).Return(nil, context.Canceled)
+			eb := new(MockEventBroadcaster)
+			if !tc.noEvents {
+				s.executor.SetEventBroadcaster(eb)
+				allowStatusBroadcasts(eb)
+				allowTaskPromptBroadcast(eb)
+			}
 
-	_, err := s.executor.ExecuteTask(s.ctx, task)
-	require.Error(s.T(), err)
-	require.Contains(s.T(), err.Error(), "context canceled")
+			s.runner.On("Run", mock.Anything, mock.MatchedBy(func(req *agent.AgentRequest) bool {
+				return req.ChannelID == "stop-thread" // registered under thread
+			})).Run(func(args mock.Arguments) {
+				if tc.session != "" {
+					args.Get(1).(*agent.AgentRequest).OnSession(tc.session)
+				}
+				if tc.shutdown {
+					cancelDaemon()
+					return
+				}
+				// Stop button: look up and call cancel under the thread ID.
+				val, ok := activeRuns.Load("stop-thread")
+				require.True(s.T(), ok, "should be registered under thread ID")
+				val.(context.CancelFunc)()
+			}).Return(nil, context.Canceled)
+
+			_, err := s.executor.ExecuteTask(ctx, task)
+			if tc.shutdown {
+				require.NotErrorIs(s.T(), err, scheduler.ErrRunStopped)
+				require.ErrorContains(s.T(), err, "context canceled")
+				return
+			}
+			require.ErrorIs(s.T(), err, scheduler.ErrRunStopped)
+			s.store.AssertExpectations(s.T())
+			if tc.noEvents {
+				return
+			}
+			stoppedOn := map[string]bool{}
+			for _, c := range eb.Calls {
+				if c.Method != "BroadcastAgentStatus" {
+					continue
+				}
+				d := c.Arguments.Get(1).(events.AgentStatusEventData)
+				if d.Status == "error" {
+					require.Equal(s.T(), events.AgentStatusEventData{
+						Status: "error", RunID: d.RunID, Error: "Run stopped.", ThreadID: "stop-thread",
+						Trigger: "scheduled", TaskID: 61, Stopped: true,
+					}, d)
+					stoppedOn[c.Arguments.String(0)] = true
+				}
+			}
+			require.Equal(s.T(), map[string]bool{"stop-thread": true, "ch-stop": true}, stoppedOn)
+		})
+	}
 }
 
 // A once-task carrying an explicit ThreadID (the session-limit auto-continue

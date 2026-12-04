@@ -30,6 +30,11 @@ type TaskExecutor interface {
 	ExecuteTask(ctx context.Context, task *db.ScheduledTask) (string, error)
 }
 
+// ErrRunStopped is what ExecuteTask returns for a run the user stopped,
+// with Stop or by steering a queued message past it. The run is logged as
+// stopped, not failed.
+var ErrRunStopped = errors.New("stopped by the user")
+
 // Scheduler manages scheduled tasks.
 type Scheduler interface {
 	Start(ctx context.Context) error
@@ -360,11 +365,16 @@ func (s *TaskScheduler) executeAndLog(ctx context.Context, task *db.ScheduledTas
 	response, execErr := s.executor.ExecuteTask(ctx, task)
 
 	runLog.FinishedAt = time.Now().UTC()
-	if execErr != nil {
+	switch {
+	case errors.Is(execErr, ErrRunStopped):
+		runLog.Status = db.RunStatusStopped
+		runLog.ErrorText = execErr.Error()
+		s.logger.Info("task run stopped", "task_id", task.ID, "platform", platform)
+	case execErr != nil:
 		runLog.Status = db.RunStatusFailed
 		runLog.ErrorText = execErr.Error()
 		s.logger.Error("task execution failed", "task_id", task.ID, "platform", platform, "error", execErr)
-	} else {
+	default:
 		runLog.Status = db.RunStatusSuccess
 		runLog.ResponseText = response
 		s.logger.Info("task execution completed", "task_id", task.ID, "channel_id", task.ChannelID, "platform", platform)

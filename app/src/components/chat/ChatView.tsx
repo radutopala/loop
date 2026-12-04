@@ -20,6 +20,8 @@ import { LiveBar, useLiveStatus, useWarmLive } from "./LiveBar";
 import { footerLabel, liveIcon, liveIconTitle, shownBackground } from "./liveSession";
 import { MonitorsBar } from "./MonitorsBar";
 import { usePromptSuggestion } from "./promptSuggestion";
+import type { HoldingTask } from "./QueuedMessagesPopup";
+import { TaskRunNotice } from "./TaskRunNotice";
 
 function buildStyles(colors: ColorPalette): Record<string, React.CSSProperties> {
   return {
@@ -156,6 +158,11 @@ export function ChatView({
   const warmLive = useWarmLive(subscribeChatEvents ? channelId : null, live);
   const suggestion = usePromptSuggestion(channelId, subscribeChatEvents, wsOpens);
   const background = readOnlyNote === undefined ? shownBackground(live, chatState.backgroundTasks, isRunning) : null;
+  // A scheduled task's run is one-shot: it holds the channel until it ends,
+  // background tasks included, so what the user sends waits. The queue and
+  // a note say so. A live session's background tasks don't
+  // hold the channel.
+  const holdingTask: HoldingTask | null = isRunning && chatState.runTaskId != null && !background?.stoppable ? { id: chatState.runTaskId, background: background !== null } : null;
 
   // +fork on a bubble: the new thread opens, and for a user message its
   // composer holds that message's text to edit and send. The draft is
@@ -224,14 +231,16 @@ export function ChatView({
     );
   }
 
-  // The live, task and monitor bars above the composer. With messages they
-  // render in ChatMessages, above the queued-message tray, which runs into
-  // the composer and has to stay last.
-  const statusBars = (
+  // Above the composer: the live bar, then the deck, whose cards run into
+  // each other and the bottom one into the composer. Top down: monitors,
+  // background tasks, the task-run notice and the queued tray. With messages
+  // they render in ChatMessages, which knows what is queued; deckTop is
+  // given how many cards are below it.
+  const liveBar = readOnlyNote === undefined && <LiveBar status={live} onReclaimSettings={onFreeDockerSpace} />;
+  const deckTop = (below: number) => (
     <>
-      {readOnlyNote === undefined && <LiveBar status={live} onReclaimSettings={onFreeDockerSpace} />}
-      {background && <BackgroundTasksBar channelId={channelId} tasks={background.tasks} stoppable={background.stoppable} />}
-      {subscribeChatEvents && <MonitorsBar channelId={channelId} subscribeChatEvents={subscribeChatEvents} wsOpens={wsOpens} />}
+      {subscribeChatEvents && <MonitorsBar channelId={channelId} subscribeChatEvents={subscribeChatEvents} wsOpens={wsOpens} depth={below + Number(!!background)} />}
+      <BackgroundTasksBar channelId={channelId} tasks={background?.tasks ?? []} stoppable={!!background?.stoppable} depth={below} />
     </>
   );
 
@@ -261,7 +270,9 @@ export function ChatView({
               onEditQueued={queuedEdit.start}
               editingMsgId={queuedEdit.editing?.msg_id ?? null}
               onFork={onSelectThread ? forkAt : undefined}
-              aboveQueue={statusBars}
+              aboveQueue={liveBar}
+              deckTop={deckTop}
+              holdingTask={holdingTask}
             />
             {noItems && loading && (
               <div role="status" data-testid="chat-loading" style={styles.loadingLayer}>
@@ -293,7 +304,9 @@ export function ChatView({
           </div>
         </>
       )}
-      {isEmpty && statusBars}
+      {isEmpty && liveBar}
+      {isEmpty && deckTop(Number(!!holdingTask))}
+      {isEmpty && <TaskRunNotice task={holdingTask} depth={0} />}
       {readOnlyNote !== undefined ? (
         <div data-testid="chat-read-only" style={{ ...styles.isolationLabel, padding: "8px 12px" }}>
           {readOnlyNote}
@@ -333,7 +346,7 @@ export function ChatView({
         <span data-testid="live-icon" data-state={icon} title={liveIconTitle(icon)} style={{ display: "inline-flex" }}>
           <LoopInfinityIcon color={icon === "idle" ? colors.active : colors.textDim} animated={icon === "working"} isDark={colors.isDark} />
         </span>
-        {footerLabel(subscribeChatEvents ? live?.enabled : false)}
+        {footerLabel(subscribeChatEvents ? live?.enabled : false, holdingTask?.id ?? null)}
       </div>
     </div>
   );

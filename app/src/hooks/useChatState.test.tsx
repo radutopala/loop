@@ -65,6 +65,7 @@ describe("useChatState", () => {
         toolActivity: null,
         agentActivity: null,
         backgroundTasks: null,
+        runTaskId: null,
         askUserQuestions: null,
         exitPlanRequest: null,
         agentTasks: null,
@@ -86,6 +87,7 @@ describe("useChatState", () => {
         toolActivity: { tool_name: "Bash", input: "ls" },
         agentActivity: { activity: "thinking" },
         backgroundTasks: [{ id: "b1", started_at: "now" }],
+        runTaskId: 7,
         askUserQuestions: { questions: [] },
         exitPlanRequest: { plan: "p" },
         agentTasks: { tasks: [] },
@@ -148,6 +150,18 @@ describe("useChatState", () => {
       rerender({ ch: null, running: undefined, o: options });
       expect(result.current.queuedMessages).toEqual([]);
       expect(fetchQueuedMessages).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops processed rows from the queue before the refresh lands", async () => {
+      vi.mocked(fetchQueuedMessages).mockResolvedValue([message("run"), message("next")]);
+      const { result, send } = await ready({ running: true });
+      await waitFor(() => expect(result.current.queuedMessages).toHaveLength(2));
+      const refresh = deferred<Message[]>();
+      vi.mocked(fetchQueuedMessages).mockReturnValueOnce(refresh.promise);
+      send(ev("messages.processed", { msg_ids: ["run"] }));
+      expect(result.current.queuedMessages.map((m) => m.msg_id)).toEqual(["next"]);
+      await act(async () => refresh.resolve([]));
+      expect(result.current.queuedMessages).toEqual([]);
     });
 
     it("drops a queue that lands after a channel switch or a newer fetch", async () => {
@@ -307,14 +321,45 @@ describe("useChatState", () => {
       ["agent.exit_plan", { plan: "p" }, "exitPlanRequest", "agent.plan_resolved"],
     ] as const)("parks the run on %s until it resolves", async (type, data, field, resolved) => {
       const { result, send } = await ready();
-      send(ev("agent.status", { status: "running", run_id: "r1" }), ev(type, data));
+      send(ev("agent.status", { status: "running", run_id: "r1", task_id: 3 }), ev(type, data));
       expect(result.current[field]).toEqual(data);
       expect(result.current.isRunning).toBe(false);
+      expect(result.current.runTaskId).toBeNull();
       // A new run doesn't drop the card.
       send(ev("agent.status", { status: "running" }));
       expect(result.current[field]).toEqual(data);
       send(ev(resolved));
       expect(result.current[field]).toBeNull();
+    });
+
+    it("remembers which scheduled task the running run is of", async () => {
+      const { result, send } = await ready();
+      send(ev("agent.status", { status: "running", run_id: "r1", task_id: 237 }));
+      expect(result.current.runTaskId).toBe(237);
+      send(ev("agent.status", { status: "completed", run_id: "r1" }));
+      expect(result.current.runTaskId).toBeNull();
+      send(ev("agent.status", { status: "running", run_id: "r2", task_id: 237 }), ev("messages.processed", { msg_ids: [] }));
+      expect(result.current.runTaskId).toBeNull();
+      // A chat run is of no task.
+      send(ev("agent.status", { status: "running", run_id: "r3" }));
+      expect(result.current.runTaskId).toBeNull();
+    });
+
+    it("takes the running task from the channel list when it saw no running event", async () => {
+      const { result } = await ready({ running: true, options: { initialRunTaskId: 237 } });
+      expect(result.current.runTaskId).toBe(237);
+    });
+
+    it("fills in the running task from a later channel list, without overriding a live one", async () => {
+      const { result, rerender, options, send } = await ready({ running: false });
+      // Not running: the task is no use.
+      rerender({ ch: "ch", running: false, o: { ...options, initialRunTaskId: 237 } });
+      expect(result.current.runTaskId).toBeNull();
+      rerender({ ch: "ch", running: true, o: { ...options, initialRunTaskId: 238 } });
+      expect(result.current.runTaskId).toBe(238);
+      send(ev("agent.status", { status: "running", run_id: "r1", task_id: 300 }));
+      rerender({ ch: "ch", running: true, o: { ...options, initialRunTaskId: 239 } });
+      expect(result.current.runTaskId).toBe(300);
     });
 
     it("shows the agent's task list until the turn ends", async () => {

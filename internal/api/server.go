@@ -40,9 +40,10 @@ type ContainerManager interface {
 	FindOrCreateShell(ctx context.Context, channelID, dirPath, parentDirPath string) (string, error)
 }
 
-// ActiveChatLister returns channel IDs with active chat agent runs.
+// ActiveChatLister returns the channels with active chat agent runs, each
+// mapped to the scheduled task the run is for (0 when it isn't a task's).
 type ActiveChatLister interface {
-	ActiveChatChannelIDs() map[string]struct{}
+	ActiveChatRuns() map[string]int64
 }
 
 // IncomingMessageHandler processes a user message from the API, routing it

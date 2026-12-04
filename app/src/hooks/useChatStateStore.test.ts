@@ -140,9 +140,20 @@ describe("applyEvent", () => {
   it("starts a run without a run id or trigger", () => {
     const state = createEmptyState();
     applyEvent(state, ev("agent.status", { status: "running", trigger_content: "" }));
-    expect(state).toMatchObject({ isRunning: true, runId: null, triggerContent: null, processingMsgId: null });
+    expect(state).toMatchObject({ isRunning: true, runId: null, runTaskId: null, triggerContent: null, processingMsgId: null });
     applyEvent(state, ev("agent.status", { status: "running", trigger_content: "go" }));
     expect(state.triggerContent).toBe("go");
+  });
+
+  it("remembers which scheduled task the run is of until it ends", () => {
+    const state = createEmptyState();
+    applyEvent(state, ev("agent.status", { status: "running", run_id: "r1", task_id: 237 }));
+    expect(state.runTaskId).toBe(237);
+    applyEvent(state, ev("agent.status", { status: "completed", run_id: "r1" }));
+    expect(state.runTaskId).toBeNull();
+    applyEvent(state, ev("agent.status", { status: "running", run_id: "r2", task_id: 237 }));
+    applyEvent(state, processed([]));
+    expect(state.runTaskId).toBeNull();
   });
 
   it("ends only the tracked run, dropping the chat's approval and keeping terminal ones", () => {

@@ -36,7 +36,7 @@ describe("BackgroundTasksBar", () => {
   });
 
   it("lists each task with its kind, description and elapsed time", () => {
-    render(<BackgroundTasksBar channelId="ch-1" tasks={[task(), task({ id: "t2", type: "weird", description: "" })]} stoppable={false} />);
+    render(<BackgroundTasksBar channelId="ch-1" tasks={[task(), task({ id: "t2", type: "weird", description: "" })]} stoppable={false} depth={0} />);
     const rows = screen.getAllByTestId("background-task-row");
     expect(rows).toHaveLength(2);
     expect(rows[0]!.textContent).toContain("Shell");
@@ -48,7 +48,7 @@ describe("BackgroundTasksBar", () => {
 
   it("shows the whole command on hover, and nothing for an undescribed task", () => {
     vi.useFakeTimers();
-    render(<BackgroundTasksBar channelId="ch-1" tasks={[task({ description: "" }), task({ id: "t2" })]} stoppable={false} />);
+    render(<BackgroundTasksBar channelId="ch-1" tasks={[task({ description: "" }), task({ id: "t2" })]} stoppable={false} depth={0} />);
     const [bare, described] = screen.getAllByTestId("background-task-description");
     fireEvent.mouseEnter(bare!.parentElement!);
     act(() => vi.advanceTimersByTime(250));
@@ -61,7 +61,7 @@ describe("BackgroundTasksBar", () => {
   it("keeps the elapsed times current and stops ticking on unmount", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
-    const { unmount } = render(<BackgroundTasksBar channelId="ch-1" tasks={[task({ started_at: "2026-01-01T00:00:00Z" })]} stoppable={false} />);
+    const { unmount } = render(<BackgroundTasksBar channelId="ch-1" tasks={[task({ started_at: "2026-01-01T00:00:00Z" })]} stoppable={false} depth={0} />);
     expect(screen.getByTestId("background-task-elapsed").textContent).toBe("0s");
     act(() => vi.advanceTimersByTime(2000));
     expect(screen.getByTestId("background-task-elapsed").textContent).toBe("2s");
@@ -72,7 +72,7 @@ describe("BackgroundTasksBar", () => {
   it("stops a live session's task, disabled until the stop settles", async () => {
     let finish!: () => void;
     stopMock.mockReturnValue(new Promise<void>((r) => (finish = r)));
-    render(<BackgroundTasksBar channelId="ch-1" tasks={[task(), task({ id: "" })]} stoppable />);
+    render(<BackgroundTasksBar channelId="ch-1" tasks={[task(), task({ id: "" })]} stoppable depth={0} />);
     const stops = screen.getAllByTestId("background-task-stop") as HTMLButtonElement[];
     expect(stops).toHaveLength(1);
     await userEvent.click(stops[0]!);
@@ -85,7 +85,7 @@ describe("BackgroundTasksBar", () => {
   it("logs a stop that fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     stopMock.mockRejectedValue(new Error("gone"));
-    render(<BackgroundTasksBar channelId="ch-1" tasks={[task()]} stoppable />);
+    render(<BackgroundTasksBar channelId="ch-1" tasks={[task()]} stoppable depth={0} />);
     const stop = screen.getByTestId("background-task-stop") as HTMLButtonElement;
     await userEvent.click(stop);
     await waitFor(() => expect(stop.disabled).toBe(false));
@@ -94,7 +94,7 @@ describe("BackgroundTasksBar", () => {
 
   it("tails a task's output in the Shell view", async () => {
     const sent = openShell();
-    render(<BackgroundTasksBar channelId="ch-1" tasks={[task({ output_path: "/tmp/t1.output" })]} stoppable={false} />);
+    render(<BackgroundTasksBar channelId="ch-1" tasks={[task({ output_path: "/tmp/t1.output" })]} stoppable={false} depth={0} />);
     const tail = screen.getByTestId("background-task-tail");
     expect(tail.getAttribute("title")).toBe("Follow its output in the Shell view\n/tmp/t1.output");
     await userEvent.click(tail);
@@ -106,7 +106,7 @@ describe("BackgroundTasksBar", () => {
 
   it("says why a Tail failed in its row, and clears it on the next try", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    render(<BackgroundTasksBar channelId="ch-1" tasks={[task({ output_path: "/tmp/t1.output" })]} stoppable={false} />);
+    render(<BackgroundTasksBar channelId="ch-1" tasks={[task({ output_path: "/tmp/t1.output" })]} stoppable={false} depth={0} />);
     await userEvent.click(screen.getByTestId("background-task-tail"));
     const err = await screen.findByTestId("background-task-tail-error");
     expect(err.textContent).toBe("Can't tail: channel ch-1 isn't open");
@@ -122,7 +122,7 @@ describe("BackgroundTasksBar", () => {
     openShell(() => {
       throw "shell vanished";
     });
-    render(<BackgroundTasksBar channelId="ch-1" tasks={[task({ output_path: "/tmp/t1.output" })]} stoppable={false} />);
+    render(<BackgroundTasksBar channelId="ch-1" tasks={[task({ output_path: "/tmp/t1.output" })]} stoppable={false} depth={0} />);
     await userEvent.click(screen.getByTestId("background-task-tail"));
     expect((await screen.findByTestId("background-task-tail-error")).textContent).toBe("Can't tail: shell vanished");
   });

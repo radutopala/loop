@@ -355,12 +355,19 @@ type liveOutcome struct {
 // It is called on the session's reader, so it must not wait for a run to
 // end: with the queue busy, a message's turn is about to start and waits
 // for this one, so this turn goes unstreamed and only its answer is posted.
+// That answer links to the turn holding the channel (a turn of the session's
+// own, ending) or else the channel's latest, like the answers around it, so
+// the chat keeps it among them rather than after them.
 func (o *Orchestrator) beginLiveTurn(channelID string) (*agent.AgentRequest, func(*agent.AgentResponse, error)) {
 	lock := channelLock(&o.channelLocks, channelID)
 	if !lock.TryLock() {
+		trigger := o.turnTrigger(&bot.IncomingMessage{ChannelID: channelID})
+		if trigger == "" {
+			trigger = o.lastTurnTrigger(context.Background(), channelID)
+		}
 		return nil, func(resp *agent.AgentResponse, err error) {
 			if err == nil && resp.Response != "" {
-				o.postLiveAnswer(channelID, resp.Response)
+				o.postLiveAnswer(channelID, resp.Response, trigger)
 			}
 		}
 	}
@@ -437,8 +444,8 @@ const lastTurnSearch = 50
 
 // lastTurnTrigger is the message that asked for the channel's latest turn:
 // the trigger of its latest reply, or its latest prompt that ran without
-// one. Queued prompts haven't run, and replies of no turn (notices, answers
-// posted unstreamed) say nothing. It is "" when there is none.
+// one. Queued prompts haven't run, and replies of no turn (notices) say
+// nothing. It is "" when there is none.
 func (o *Orchestrator) lastTurnTrigger(ctx context.Context, channelID string) string {
 	msgs, err := o.store.GetRecentMessages(ctx, channelID, lastTurnSearch)
 	if err != nil {
@@ -469,13 +476,14 @@ func (o *Orchestrator) turnTrigger(msg *bot.IncomingMessage) string {
 	return id
 }
 
-// postLiveAnswer posts the answer of a turn a live session ran unstreamed.
-func (o *Orchestrator) postLiveAnswer(channelID, text string) {
+// postLiveAnswer posts the answer of a turn a live session ran unstreamed,
+// linked to the turn trigger.
+func (o *Orchestrator) postLiveAnswer(channelID, text, trigger string) {
 	ctx := context.Background()
 	if err := o.bot.SendMessage(ctx, &bot.OutgoingMessage{ChannelID: channelID, Content: text}); err != nil {
 		o.logger.Error("sending live answer", "error", err, "channel_id", channelID)
 	}
-	storeBotMessage(ctx, o.store, o.events, channelID, text, "")
+	storeBotMessage(ctx, o.store, o.events, channelID, text, trigger)
 }
 
 // activityData is the agent.activity payload of an activity the runner

@@ -48,6 +48,9 @@ type channelResponse struct {
 	Active           bool   `json:"active"`
 	ContainerRunning bool   `json:"container_running"`
 	AgentRunning     bool   `json:"agent_running"`
+	// AgentTaskID is the scheduled task whose run holds the channel while
+	// AgentRunning, absent for a run that isn't a task's.
+	AgentTaskID int64 `json:"agent_task_id,omitempty"`
 	// ReviewRunning is set while a review (or a dedup pass, or the
 	// verification step) runs on the channel's review session.
 	ReviewRunning bool   `json:"review_running"`
@@ -193,9 +196,9 @@ func (s *Server) handleSearchChannels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get channels with active chat agent runs.
-	var chatRunIDs map[string]struct{}
+	var chatRuns map[string]int64
 	if s.activeChatLister != nil {
-		chatRunIDs = s.activeChatLister.ActiveChatChannelIDs()
+		chatRuns = s.activeChatLister.ActiveChatRuns()
 	}
 
 	// Activity is only for the sidebar's Recent section: without it the list
@@ -284,7 +287,7 @@ func (s *Server) handleSearchChannels(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		_, running := runningIDs[ch.ChannelID]
-		_, runningBot := chatRunIDs[ch.ChannelID]
+		runTaskID, runningBot := chatRuns[ch.ChannelID]
 		dirPath := channelDir(ch, s.loopDir)
 		git := gitStateFor(dirPath)
 		parentDirPath := ""
@@ -317,6 +320,7 @@ func (s *Server) handleSearchChannels(w http.ResponseWriter, r *http.Request) {
 			Active:              ch.Active,
 			ContainerRunning:    running,
 			AgentRunning:        runningBot,
+			AgentTaskID:         runTaskID,
 			ReviewRunning:       rev.Status == review.StatusReviewing || rev.Status == review.StatusVerifying,
 			Branch:              git.Branch,
 			Commit:              git.Commit,

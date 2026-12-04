@@ -41,6 +41,8 @@ export interface ChatState {
   agentActivity: AgentActivityData | null;
   /** The background tasks the run waits on; null when none are running. */
   backgroundTasks: BackgroundTask[] | null;
+  /** The scheduled task the running run is of; null for any other run. */
+  runTaskId: number | null;
   askUserQuestions: AskUserQuestionData | null;
   exitPlanRequest: ExitPlanModeData | null;
   agentTasks: AgentTasksData | null;
@@ -70,6 +72,12 @@ export interface ChatState {
 }
 
 interface UseChatStateOptions {
+  /**
+   * The task whose run holds the channel, from channel.agent_task_id: seeds
+   * runTaskId as initialRunningBot seeds isRunning, for a run whose
+   * agent.status "running" this view didn't see.
+   */
+  initialRunTaskId?: number;
   /** Restored state from the app-level store — used to initialize instead of defaults. */
   initialState?: ActiveChatState;
   /** Called on unmount with the latest state snapshot so the store can persist it. */
@@ -99,7 +107,7 @@ interface UseChatStateOptions {
  * no events are received (the hook relies on initialState for restoration).
  */
 export function useChatState(channelId: string | null, initialRunningBot?: boolean, options?: UseChatStateOptions): ChatState {
-  const { initialState, onUnmount, subscribeChatEvents, clearAskUserPill, clearPlanPill } = options ?? {};
+  const { initialState, onUnmount, subscribeChatEvents, clearAskUserPill, clearPlanPill, initialRunTaskId } = options ?? {};
 
   const {
     items,
@@ -121,6 +129,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
   const [streamingContent, setStreamingContent] = useState<string | null>(initialState?.streamingContent ?? null);
   const [isRunning, setIsRunning] = useState(initialState?.isRunning ?? initialRunningBot ?? false);
   const [runId, setRunId] = useState<string | null>(initialState?.runId ?? null);
+  const [runTaskId, setRunTaskId] = useState<number | null>(initialState?.runTaskId ?? initialRunTaskId ?? null);
   const [toolActivity, setToolActivity] = useState<{ tool_name: string; input: string } | null>(initialState?.toolActivity ?? null);
   const [agentActivity, setAgentActivity] = useState<AgentActivityData | null>(initialState?.agentActivity ?? null);
   const [backgroundTasks, setBackgroundTasks] = useState<BackgroundTask[] | null>(initialState?.backgroundTasks ?? null);
@@ -170,6 +179,8 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
   isRunningRef.current = isRunning;
   const runIdRef = useRef(runId);
   runIdRef.current = runId;
+  const runTaskIdRef = useRef(runTaskId);
+  runTaskIdRef.current = runTaskId;
 
   // `initialRunningBot` (channel.agent_running) seeds isRunning at mount via
   // useState, but it can flip to true AFTER mount — the channels list polls on an
@@ -185,6 +196,14 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
       setIsRunning(true);
     }
   }, [initialRunningBot]);
+  // Likewise for the task that run is for. Only fills in an unknown task: a
+  // live agent.status says better.
+  useEffect(() => {
+    if (initialRunTaskId && isRunningRef.current && runTaskIdRef.current == null) {
+      runTaskIdRef.current = initialRunTaskId;
+      setRunTaskId(initialRunTaskId);
+    }
+  }, [initialRunTaskId]);
   const toolRef = useRef(toolActivity);
   toolRef.current = toolActivity;
   const agentRef = useRef(agentActivity);
@@ -218,6 +237,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
         streamingContent: streamingRef.current,
         isRunning: isRunningRef.current,
         runId: runIdRef.current,
+        runTaskId: runTaskIdRef.current,
         toolActivity: toolRef.current,
         agentActivity: agentRef.current,
         backgroundTasks: backgroundTasksRef.current,
@@ -282,10 +302,14 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
         isRunningRef.current = false;
         setIsRunning(false);
         setRunId(null);
+        setRunTaskId(null);
         setBackgroundTasks(null);
         if (processingMsgIdRef.current && data.msg_ids.includes(processingMsgIdRef.current)) {
           setProcessingMsgId(null);
         }
+        // Drop the processed rows now: until the refresh lands, the run's
+        // own row, no longer filtered out as processing, would show queued.
+        setQueuedMessages((q) => q.filter((m) => !data.msg_ids.includes(m.msg_id)));
         refreshQueue();
         return;
       }
@@ -357,6 +381,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
         isRunningRef.current = false;
         setIsRunning(false);
         setRunId(null);
+        setRunTaskId(null);
         return;
       }
       if (event.type === "agent.exit_plan") {
@@ -368,6 +393,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
         isRunningRef.current = false;
         setIsRunning(false);
         setRunId(null);
+        setRunTaskId(null);
         return;
       }
       if (event.type === "agent.ask_resolved") {
@@ -419,6 +445,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
           isRunningRef.current = true;
           setIsRunning(true);
           setRunId(data.run_id ?? null);
+          setRunTaskId(data.task_id ?? null);
           setCompletionInfo(null);
           // NOTE: askUserQuestions / exitPlanRequest are intentionally NOT
           // cleared here — mirroring the store's applyEvent. A run starting is
@@ -448,6 +475,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
             isRunningRef.current = false;
             setIsRunning(false);
             setRunId(null);
+            setRunTaskId(null);
             setToolActivity(null);
             setAgentActivity(null);
             setBackgroundTasks(null);
@@ -518,6 +546,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
     toolActivity,
     agentActivity,
     backgroundTasks,
+    runTaskId,
     askUserQuestions,
     exitPlanRequest,
     agentTasks,

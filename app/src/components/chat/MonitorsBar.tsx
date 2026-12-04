@@ -6,6 +6,8 @@ import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import { logErr } from "../../utils/log";
 import { elapsed } from "../../utils/workflowHelpers";
+import { DeckCard } from "./DeckCard";
+import { DeckRows, useDeckFold } from "./DeckRows";
 import { HoverTip } from "./HoverTip";
 import { applyMonitorEvent } from "./monitorEvents";
 
@@ -14,6 +16,8 @@ interface MonitorsBarProps {
   subscribeChatEvents: (listener: ChatEventListener) => () => void;
   /** Bumped on each WS (re)connect, so events missed while it was down are caught up. */
   wsOpens?: number;
+  /** How many deck cards are below it; see DeckCard. */
+  depth: number;
 }
 
 /**
@@ -21,12 +25,16 @@ interface MonitorsBarProps {
  * the monitor MCP tool, each with how long it has run and a button to cancel
  * it. A monitor that ends drops out; the message it wakes the agent with
  * shows in the chat.
+ *
+ * The monitors share one card of the deck above the composer, a row each:
+ * the top card. Many fold into one line; see DeckRows.
  */
-export function MonitorsBar({ channelId, subscribeChatEvents, wsOpens }: MonitorsBarProps) {
+export function MonitorsBar({ channelId, subscribeChatEvents, wsOpens, depth }: MonitorsBarProps) {
   const { colors } = useTheme();
   const [monitors, setMonitors] = useState<Monitor[]>([]);
   const [cancelling, setCancelling] = useState<Set<string>>(new Set());
   const [, setTick] = useState(0);
+  const fold = useDeckFold(monitors.length);
 
   useEffect(() => {
     let live = true;
@@ -49,8 +57,6 @@ export function MonitorsBar({ channelId, subscribeChatEvents, wsOpens }: Monitor
     return () => clearInterval(timer);
   }, [running]);
 
-  if (!running) return null;
-
   const cancel = (id: string) => {
     setCancelling((prev) => new Set(prev).add(id));
     cancelMonitor(channelId, id)
@@ -65,55 +71,49 @@ export function MonitorsBar({ channelId, subscribeChatEvents, wsOpens }: Monitor
   };
 
   return (
-    <div data-testid="monitors-bar" style={{ display: "flex", flexDirection: "column", gap: 4, padding: "6px 24px 0" }}>
-      {monitors.map((m) => (
-        <div
-          key={m.id}
-          data-testid="monitor-row"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            // As wide as the composer under it.
-            width: "100%",
-            maxWidth: 768,
-            margin: "0 auto",
-            boxSizing: "border-box",
-            padding: "4px 10px",
-            border: `1px solid ${colors.border}`,
-            borderRadius: 6,
-            background: colors.surface,
-            fontSize: 12,
-            color: colors.textMuted,
-          }}
-        >
-          <span style={{ color: colors.textDim }}>Monitoring</span>
-          {/* The watch script shows on hover, as the composer's tips do. */}
-          <HoverTip text={`${m.description || "Monitor"}\n${m.command}`} shrink mono width={420}>
-            <span data-testid="monitor-description" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: colors.text }}>
-              {m.description}
-            </span>
-          </HoverTip>
-          <span style={{ marginLeft: "auto", fontFamily: fonts.mono, color: colors.textDim }}>{elapsed(m.started_at, null)}</span>
-          <button
-            data-testid="monitor-cancel"
-            onClick={() => cancel(m.id)}
-            disabled={cancelling.has(m.id)}
-            title="Stop this monitor without waking the agent"
+    <DeckCard depth={depth} show={running} border={`1px solid ${colors.border}`} flat={fold.open} testId="monitors-bar">
+      <DeckRows noun="monitors" startedAt={monitors.map((m) => m.started_at)} testId="monitors" fold={fold}>
+        {monitors.map((m, i) => (
+          <div
+            key={m.id}
+            data-testid="monitor-row"
             style={{
-              padding: "1px 8px",
-              border: `1px solid ${colors.border}`,
-              borderRadius: 4,
-              background: "transparent",
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "4px 18px",
+              borderTop: i > 0 ? `1px solid ${colors.border}` : undefined,
               color: colors.textMuted,
-              fontSize: 11,
-              cursor: cancelling.has(m.id) ? "default" : "pointer",
             }}
           >
-            Cancel
-          </button>
-        </div>
-      ))}
-    </div>
+            <span style={{ color: colors.textDim }}>Monitoring</span>
+            {/* The watch script shows on hover, as the composer's tips do. */}
+            <HoverTip text={`${m.description || "Monitor"}\n${m.command}`} shrink mono width={420}>
+              <span data-testid="monitor-description" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: colors.text }}>
+                {m.description}
+              </span>
+            </HoverTip>
+            <span style={{ marginLeft: "auto", fontFamily: fonts.mono, color: colors.textDim }}>{elapsed(m.started_at, null)}</span>
+            <button
+              data-testid="monitor-cancel"
+              onClick={() => cancel(m.id)}
+              disabled={cancelling.has(m.id)}
+              title="Stop this monitor without waking the agent"
+              style={{
+                padding: "1px 8px",
+                border: `1px solid ${colors.border}`,
+                borderRadius: 4,
+                background: "transparent",
+                color: colors.textMuted,
+                fontSize: 11,
+                cursor: cancelling.has(m.id) ? "default" : "pointer",
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        ))}
+      </DeckRows>
+    </DeckCard>
   );
 }

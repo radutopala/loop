@@ -37,6 +37,9 @@ function buildInputStyles(colors: ColorPalette): Record<string, React.CSSPropert
       backgroundColor: colors.surface,
       border: `1px solid ${colors.border}`,
       borderRadius: 16,
+      // A lit top edge, as the deck cards have, so a card resting on the
+      // composer meets an edge as it does on the card in front of it.
+      boxShadow: `inset 0 1px 0 rgba(255,255,255,${colors.isDark ? 0.09 : 0.6})`,
       padding: "14px 14px 14px 18px",
     },
     textarea: {

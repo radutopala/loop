@@ -1130,45 +1130,58 @@ func (s *SchedulerSuite) TestTaskRunCompletedEventBroadcast() {
 }
 
 func (s *SchedulerSuite) TestTaskRunFailedEventBroadcast() {
-	task := &db.ScheduledTask{
-		ID: 2, ChannelID: "ch2", ThreadID: "th2", Schedule: "1h",
-		Type: db.TaskTypeInterval, BashScript: "exit 1", Enabled: true,
+	tests := []struct {
+		name       string
+		execErr    error
+		wantStatus db.RunStatus
+		wantError  string
+	}{
+		{name: "failed", execErr: errors.New("exec failed"), wantStatus: db.RunStatusFailed, wantError: "exec failed"},
+		{name: "stopped by the user", execErr: ErrRunStopped, wantStatus: db.RunStatusStopped, wantError: "stopped by the user"},
 	}
-	done, signal := signalDone()
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			task := &db.ScheduledTask{
+				ID: 2, ChannelID: "ch2", ThreadID: "th2", Schedule: "1h",
+				Type: db.TaskTypeInterval, BashScript: "exit 1", Enabled: true,
+			}
+			done, signal := signalDone()
 
-	setupDueTasks(s.store, []*db.ScheduledTask{task})
-	s.store.On("InsertTaskRunLog", mock.Anything, mock.Anything).Return(int64(20), nil)
-	s.executor.On("ExecuteTask", mock.Anything, task).Return("", errors.New("exec failed"))
-	s.store.On("UpdateTaskRunLog", mock.Anything, mock.Anything).Return(nil)
-	s.store.On("AdvanceScheduledTask", mock.Anything, mock.Anything).Return(nil)
+			setupDueTasks(s.store, []*db.ScheduledTask{task})
+			s.store.On("InsertTaskRunLog", mock.Anything, mock.Anything).Return(int64(20), nil)
+			s.executor.On("ExecuteTask", mock.Anything, task).Return("", tc.execErr)
+			s.store.On("UpdateTaskRunLog", mock.Anything, mock.MatchedBy(func(trl *db.TaskRunLog) bool {
+				return trl.Status == tc.wantStatus && trl.ErrorText == tc.wantError
+			})).Return(nil)
+			s.store.On("AdvanceScheduledTask", mock.Anything, mock.Anything).Return(nil)
 
-	bc := new(mockTaskEventBroadcaster)
-	bc.On("BroadcastTaskRunCompleted", events.TaskRunEventData{
-		TaskID:    2,
-		RunID:     20,
-		Status:    string(db.RunStatusFailed),
-		ChannelID: "ch2",
-		ThreadID:  "th2",
-		Kind:      events.TaskRunBash,
-		Error:     "exec failed",
-	}).Run(signal)
+			bc := new(mockTaskEventBroadcaster)
+			bc.On("BroadcastTaskRunCompleted", events.TaskRunEventData{
+				TaskID:    2,
+				RunID:     20,
+				Status:    string(tc.wantStatus),
+				ChannelID: "ch2",
+				ThreadID:  "th2",
+				Kind:      events.TaskRunBash,
+				Error:     tc.wantError,
+			}).Run(signal)
 
-	ts := NewTaskScheduler(s.store, s.executor, 10*time.Millisecond, s.logger)
-	ts.SetEventBroadcaster(bc)
+			ts := NewTaskScheduler(s.store, s.executor, 10*time.Millisecond, s.logger)
+			ts.SetEventBroadcaster(bc)
 
-	err := ts.Start(context.Background())
-	require.NoError(s.T(), err)
+			require.NoError(s.T(), ts.Start(context.Background()))
 
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		s.T().Fatal("timed out waiting for event broadcast")
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				s.T().Fatal("timed out waiting for event broadcast")
+			}
+
+			require.NoError(s.T(), ts.Stop())
+			bc.AssertExpectations(s.T())
+		})
 	}
-
-	err = ts.Stop()
-	require.NoError(s.T(), err)
-
-	bc.AssertExpectations(s.T())
 }
 
 // --- RunNow tests ---

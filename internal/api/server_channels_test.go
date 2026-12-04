@@ -1082,10 +1082,11 @@ func (s *ServerSuite) TestSearchChannelsAgentRunning() {
 	channels := []*db.Channel{
 		{ChannelID: "ch-1", Name: "active-chat", Platform: types.PlatformLocal, Active: true},
 		{ChannelID: "ch-2", Name: "idle-chat", Platform: types.PlatformLocal, Active: true},
+		{ChannelID: "ch-3", Name: "task-thread", Platform: types.PlatformLocal, Active: true},
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	chatLister.On("ActiveChatChannelIDs").Return(map[string]struct{}{"ch-1": {}})
+	chatLister.On("ActiveChatRuns").Return(map[string]int64{"ch-1": 0, "ch-3": 242})
 
 	rec := s.testRequest("GET", "/api/channels", "")
 
@@ -1093,9 +1094,13 @@ func (s *ServerSuite) TestSearchChannelsAgentRunning() {
 
 	var resp []channelResponse
 	require.NoError(s.T(), json.NewDecoder(rec.Body).Decode(&resp))
-	require.Len(s.T(), resp, 2)
+	require.Len(s.T(), resp, 3)
 	require.True(s.T(), resp[0].AgentRunning)
+	require.Zero(s.T(), resp[0].AgentTaskID)
 	require.False(s.T(), resp[1].AgentRunning)
+	// A task's run says which task holds the thread.
+	require.True(s.T(), resp[2].AgentRunning)
+	require.Equal(s.T(), int64(242), resp[2].AgentTaskID)
 	s.store.AssertExpectations(s.T())
 	chatLister.AssertExpectations(s.T())
 }

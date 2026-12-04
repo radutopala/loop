@@ -5,6 +5,8 @@ import { fonts } from "../../theme";
 import type { BackgroundTask } from "../../types";
 import { logErr } from "../../utils/log";
 import { elapsed } from "../../utils/workflowHelpers";
+import { DeckCard } from "./DeckCard";
+import { DeckRows, useDeckFold } from "./DeckRows";
 import { HoverTip } from "./HoverTip";
 import { taskTypeLabel } from "./liveSession";
 import { tailCommand, tailInShell, tailPlan } from "./tailInShell";
@@ -14,6 +16,8 @@ interface BackgroundTasksBarProps {
   tasks: BackgroundTask[];
   /** Whether the tasks can be stopped: a live session's can. */
   stoppable: boolean;
+  /** How many deck cards are below it; see DeckCard. */
+  depth: number;
 }
 
 /**
@@ -25,13 +29,17 @@ interface BackgroundTasksBarProps {
  * runs in the container the task writes it in: the files its command
  * redirects its output to, and its own; see tailPlan. A Tail that fails
  * says why in its row.
+ *
+ * The tasks share one card of the deck above the composer, a row each.
+ * Many fold into one line; see DeckRows.
  */
-export function BackgroundTasksBar({ channelId, tasks, stoppable }: BackgroundTasksBarProps) {
+export function BackgroundTasksBar({ channelId, tasks, stoppable, depth }: BackgroundTasksBarProps) {
   const { colors } = useTheme();
   const [stopping, setStopping] = useState<Set<string>>(new Set());
   // Why the last Tail failed, by task id.
   const [tailErrors, setTailErrors] = useState<Record<string, string>>({});
   const [, setTick] = useState(0);
+  const fold = useDeckFold(tasks.length);
 
   // Keeps the elapsed times current.
   useEffect(() => {
@@ -71,64 +79,58 @@ export function BackgroundTasksBar({ channelId, tasks, stoppable }: BackgroundTa
   };
 
   return (
-    <div data-testid="background-tasks-bar" style={{ display: "flex", flexDirection: "column", gap: 4, padding: "6px 24px 0" }}>
-      {tasks.map((t, i) => {
-        const plan = tailPlan(t, tasks);
-        const tailError = tailErrors[t.id];
-        return (
-          <div
-            key={t.id || i}
-            data-testid="background-task-row"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              // As wide as the composer under it.
-              width: "100%",
-              maxWidth: 768,
-              margin: "0 auto",
-              boxSizing: "border-box",
-              padding: "4px 10px",
-              border: `1px solid ${colors.border}`,
-              borderRadius: 6,
-              background: colors.surface,
-              fontSize: 12,
-              color: colors.textMuted,
-            }}
-          >
-            <span style={{ color: colors.textDim }}>{taskTypeLabel(t.type)}</span>
-            {/* The whole command shows on hover, as the composer's tips do. */}
-            <HoverTip text={t.description ? `${taskTypeLabel(t.type)}\n${t.description}` : ""} shrink mono width={420}>
-              <span data-testid="background-task-description" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: colors.text }}>
-                {t.description || "Background task"}
+    <DeckCard depth={depth} show={tasks.length > 0} border={`1px solid ${colors.border}`} flat={fold.open} testId="background-tasks-bar">
+      <DeckRows noun="background tasks" startedAt={tasks.map((t) => t.started_at)} testId="background-tasks" fold={fold}>
+        {tasks.map((t, i) => {
+          const plan = tailPlan(t, tasks);
+          const tailError = tailErrors[t.id];
+          return (
+            <div
+              key={t.id || i}
+              data-testid="background-task-row"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "4px 18px",
+                borderTop: i > 0 ? `1px solid ${colors.border}` : undefined,
+                color: colors.textMuted,
+              }}
+            >
+              <span style={{ color: colors.textDim }}>{taskTypeLabel(t.type)}</span>
+              {/* The whole command shows on hover, as the composer's tips do. */}
+              <HoverTip text={t.description ? `${taskTypeLabel(t.type)}\n${t.description}` : ""} shrink mono width={420}>
+                <span data-testid="background-task-description" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: colors.text }}>
+                  {t.description || "Background task"}
+                </span>
+              </HoverTip>
+              <span data-testid="background-task-elapsed" style={{ marginLeft: "auto", fontFamily: fonts.mono, color: colors.textDim }}>
+                {elapsed(t.started_at, null)}
               </span>
-            </HoverTip>
-            <span data-testid="background-task-elapsed" style={{ marginLeft: "auto", fontFamily: fonts.mono, color: colors.textDim }}>
-              {elapsed(t.started_at, null)}
-            </span>
-            {tailError && (
-              <span data-testid="background-task-tail-error" title={tailError} style={{ color: colors.error, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
-                Can't tail: {tailError}
-              </span>
-            )}
-            {plan && (
-              <button
-                data-testid="background-task-tail"
-                onClick={() => tail(t, tailCommand(t, plan))}
-                title={`Follow its output in the Shell view\n${plan.files.map((f) => f.shown).join("\n")}`}
-                style={rowButton(false)}
-              >
-                Tail
-              </button>
-            )}
-            {stoppable && t.id && (
-              <button data-testid="background-task-stop" onClick={() => stop(t.id)} disabled={stopping.has(t.id)} title="Stop this background task" style={rowButton(stopping.has(t.id))}>
-                Stop
-              </button>
-            )}
-          </div>
-        );
-      })}
-    </div>
+              {tailError && (
+                <span data-testid="background-task-tail-error" title={tailError} style={{ color: colors.error, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+                  Can't tail: {tailError}
+                </span>
+              )}
+              {plan && (
+                <button
+                  data-testid="background-task-tail"
+                  onClick={() => tail(t, tailCommand(t, plan))}
+                  title={`Follow its output in the Shell view\n${plan.files.map((f) => f.shown).join("\n")}`}
+                  style={rowButton(false)}
+                >
+                  Tail
+                </button>
+              )}
+              {stoppable && t.id && (
+                <button data-testid="background-task-stop" onClick={() => stop(t.id)} disabled={stopping.has(t.id)} title="Stop this background task" style={rowButton(stopping.has(t.id))}>
+                  Stop
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </DeckRows>
+    </DeckCard>
   );
 }

@@ -14,6 +14,8 @@ export interface Channel {
   active: boolean;
   container_running: boolean;
   agent_running: boolean;
+  /** The scheduled task whose run holds the channel, while agent_running. */
+  agent_task_id?: number;
   /** A review (or a dedup pass) is running on the channel's review session. */
   review_running?: boolean;
   branch: string;
@@ -190,6 +192,8 @@ export interface AgentStatusData {
   thread_id?: string;
   trigger?: string;
   msg_id?: string;
+  /** The scheduled task a "scheduled" run is of. */
+  task_id?: number;
 }
 
 export interface ToolUseData {

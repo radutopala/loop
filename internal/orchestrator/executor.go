@@ -17,6 +17,7 @@ import (
 	"github.com/radutopala/loop/internal/db"
 	"github.com/radutopala/loop/internal/events"
 	"github.com/radutopala/loop/internal/randutil"
+	"github.com/radutopala/loop/internal/scheduler"
 	"github.com/radutopala/loop/internal/types"
 	"github.com/radutopala/loop/internal/workflow"
 	"github.com/radutopala/loop/internal/worktree"
@@ -37,6 +38,7 @@ type TaskExecutor struct {
 	workflowEngine   workflow.Engine
 	pluginActions    PluginActionRunner
 	activeRuns       *sync.Map // shared with Orchestrator for stop button support
+	activeTaskRuns   *sync.Map // shared with Orchestrator: the task of each run in activeRuns
 	channelLocks     *sync.Map // shared with Orchestrator: per-channel drain locks
 	tasks            *taskRegistry
 	parker           cardParker
@@ -110,6 +112,12 @@ func (e *TaskExecutor) SetWorkflowEngine(we workflow.Engine) {
 // via the stop button. The map is shared with the Orchestrator.
 func (e *TaskExecutor) SetActiveRuns(m *sync.Map) {
 	e.activeRuns = m
+}
+
+// SetActiveTaskRuns sets the Orchestrator's map of which task each run in
+// activeRuns is for, so the channel list can say which task holds a thread.
+func (e *TaskExecutor) SetActiveTaskRuns(m *sync.Map) {
+	e.activeTaskRuns = m
 }
 
 // SetChannelLocks sets the Orchestrator's per-channel drain locks. A task run
@@ -607,6 +615,10 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 		e.activeRuns.Store(req.ChannelID, runCancel)
 		defer e.activeRuns.Delete(req.ChannelID)
 	}
+	if e.activeTaskRuns != nil {
+		e.activeTaskRuns.Store(req.ChannelID, task.ID)
+		defer e.activeTaskRuns.Delete(req.ChannelID)
+	}
 
 	// Broadcast running status. For local runs with a thread, broadcast to both the
 	// thread (for direct subscribers) and the parent (with thread_id set, for
@@ -625,6 +637,11 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 		// Stopped at an ask or plan card: the thread waits on the answer,
 		// which resumes this session, so keep it like a finished run would.
 		return "", e.finishParkedRun(ctx, task, threadID, ranSession, runID)
+	}
+	// Cancelled through activeRuns (Stop, or steering a queued message past
+	// the run), not by the timeout or the daemon shutting down.
+	if err != nil && runCtx.Err() == context.Canceled && ctx.Err() == nil {
+		return "", e.finishStoppedRun(ctx, task, threadID, ranSession, runID)
 	}
 	if err != nil {
 		if e.events != nil {
@@ -759,6 +776,27 @@ func (e *TaskExecutor) finishParkedRun(ctx context.Context, task *db.ScheduledTa
 	e.events.BroadcastAgentStatus(task.ChannelID, done)
 	e.tasks.clear(targetID)
 	return nil
+}
+
+// finishStoppedRun ends a task run the user stopped. It keeps the run's
+// session, so what is sent next carries on from what the run did, and
+// tells the views the run stopped rather than failed.
+func (e *TaskExecutor) finishStoppedRun(ctx context.Context, task *db.ScheduledTask, threadID, sessionID, runID string) error {
+	targetID := cmp.Or(threadID, task.ChannelID)
+	e.logger.Info("task run stopped by the user", "task_id", task.ID, "channel_id", targetID)
+	if sessionID != "" {
+		if err := e.store.UpdateSessionID(ctx, targetID, sessionID); err != nil {
+			e.logger.Error("updating session data after task", "error", err, "channel_id", targetID)
+		}
+	}
+	if e.events != nil {
+		stopped := events.AgentStatusEventData{Status: "error", RunID: runID, Error: "Run stopped.", ThreadID: threadID, Trigger: "scheduled", TaskID: task.ID, Stopped: true}
+		if targetID != task.ChannelID {
+			e.events.BroadcastAgentStatus(targetID, stopped)
+		}
+		e.events.BroadcastAgentStatus(task.ChannelID, stopped)
+	}
+	return scheduler.ErrRunStopped
 }
 
 // getCurrentBranch returns the current branch name in the given directory.

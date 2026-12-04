@@ -319,6 +319,9 @@ const (
 	RunStatusRunning RunStatus = "running"
 	RunStatusSuccess RunStatus = "success"
 	RunStatusFailed  RunStatus = "failed"
+	// RunStatusStopped is a run the user stopped, with Stop or by steering
+	// a queued message past it.
+	RunStatusStopped RunStatus = "stopped"
 )
 
 // WorkflowRunStatus represents the status of a workflow run.
