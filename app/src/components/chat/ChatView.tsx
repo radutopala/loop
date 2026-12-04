@@ -346,7 +346,7 @@ export function ChatView({
         <span data-testid="live-icon" data-state={icon} title={liveIconTitle(icon)} style={{ display: "inline-flex" }}>
           <LoopInfinityIcon color={icon === "idle" ? colors.active : colors.textDim} animated={icon === "working"} isDark={colors.isDark} />
         </span>
-        {footerLabel(subscribeChatEvents ? live?.enabled : false)}
+        {footerLabel(subscribeChatEvents ? live?.enabled : false, holdingTask?.id ?? null)}
       </div>
     </div>
   );

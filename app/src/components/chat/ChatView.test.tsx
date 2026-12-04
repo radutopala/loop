@@ -295,6 +295,7 @@ describe("ChatView states", () => {
     const shown = screen.queryByTestId("task-run-notice")?.textContent ?? null;
     if (note) expect(shown).toContain(note);
     else expect(shown).toBeNull();
+    expect(screen.queryByText("Task #237 is running non-interactively in its own Docker container") !== null).toBe(note !== null);
   });
 
   it("says a task holds the channel with nothing queued", () => {

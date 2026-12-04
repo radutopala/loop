@@ -120,8 +120,11 @@ export function liveIconTitle(icon: LiveIcon): string {
 /** footerLabel is the chat's footer: whether its turns run in a live
  *  session (one that's running, or starts with the next turn) or one-shot.
  *  Until the status is known it says live, the default, so the footer
- *  doesn't change under the user as the status loads. */
-export function footerLabel(enabled: boolean | undefined): string {
+ *  doesn't change under the user as the status loads. While a scheduled
+ *  task's run holds the channel it says so instead: the run ended the live
+ *  session and runs one-shot in a container of its own. */
+export function footerLabel(enabled: boolean | undefined, taskId: number | null = null): string {
+  if (taskId != null) return `Task #${taskId} is running non-interactively in its own Docker container`;
   enabled ??= true;
   return enabled ? "Running interactively in an isolated Docker container" : "Running non-interactively in an isolated Docker container";
 }

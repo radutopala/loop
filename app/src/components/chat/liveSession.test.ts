@@ -142,6 +142,10 @@ describe("footerLabel", () => {
   ])("live enabled %s", (enabled, want) => {
     expect(footerLabel(enabled)).toBe(want);
   });
+
+  it.each([true, false, undefined])("names the task whose run holds the channel (live enabled %s)", (enabled) => {
+    expect(footerLabel(enabled, 237)).toBe("Task #237 is running non-interactively in its own Docker container");
+  });
 });
 
 describe("shouldWarm", () => {
