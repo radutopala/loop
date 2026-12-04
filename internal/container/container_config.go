@@ -261,8 +261,15 @@ func buildMCPConfig(channelID, apiURL, workDir, authorID, agentID string, mcpArg
 // its image sets none.
 const systemPath = "/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
+// goBin is where `go install` puts binaries in the golang images. The
+// example mounts share one volume at /go across every container, so a binary
+// installed there by any project would shadow the image's own, such as an old
+// build of loop; it goes last instead.
+const goBin = "/go/bin"
+
 // containerPath is the user's own bin directories, then the image's PATH, so
 // tools a custom image installs outside the standard directories are found.
+// goBin comes last.
 func containerPath(hostHome string, imageEnv []string) string {
 	rest := systemPath
 	for _, kv := range imageEnv {
@@ -273,12 +280,20 @@ func containerPath(hostHome string, imageEnv []string) string {
 	dirs := []string{hostHome + "/.local/bin", hostHome + "/bin", hostHome + "/go/bin"}
 	seen := map[string]bool{}
 	var out []string
+	hasGoBin := false
 	for _, d := range append(dirs, strings.Split(rest, ":")...) {
+		if d == goBin {
+			hasGoBin = true
+			continue
+		}
 		if d == "" || seen[d] {
 			continue
 		}
 		seen[d] = true
 		out = append(out, d)
+	}
+	if hasGoBin {
+		out = append(out, goBin)
 	}
 	return strings.Join(out, ":")
 }
