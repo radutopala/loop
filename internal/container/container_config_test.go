@@ -31,6 +31,11 @@ func (s *ContainerPathSuite) TestContainerPath() {
 			home + ":/usr/local/cargo/bin:/usr/local/bin:/usr/bin",
 		},
 		{
+			"the Go image's bin directory goes last",
+			[]string{"PATH=/go/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/go/bin"},
+			home + ":/usr/local/go/bin:/usr/local/bin:/usr/bin:/go/bin",
+		},
+		{
 			"repeated and empty entries dropped",
 			[]string{"PATH=/home/u/bin::/usr/bin:/usr/bin"},
 			home + ":/usr/bin",
