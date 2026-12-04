@@ -82,6 +82,17 @@ describe("NotesPanel", () => {
     expect(screen.queryByRole("heading", { name: "Hello" })).toBeNull();
   });
 
+  it("opens a search panel above the notes on Mod-f, as the editor does", async () => {
+    await renderLoaded("alpha\nbeta alpha");
+    expect(editorHost().querySelector(".cm-search")).toBeNull();
+
+    fireEvent.keyDown(viewOf().contentDOM, { key: "f", code: "KeyF", ctrlKey: true });
+
+    const panel = editorHost().querySelector(".cm-search");
+    expect(panel).not.toBeNull();
+    expect(panel!.closest(".cm-panels-top")).not.toBeNull();
+  });
+
   it("starts empty when the notes file cannot be read", async () => {
     fetchMock.mockRejectedValue(new Error("404"));
     render(<NotesPanel channelId="ch1" />);
