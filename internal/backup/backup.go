@@ -117,14 +117,18 @@ type Status struct {
 	KeepMonthly int    `json:"keep_monthly"`
 	// Recipient is the public key new backups are encrypted to; empty
 	// writes them unencrypted.
-	Recipient string     `json:"recipient,omitempty"`
-	Running   bool       `json:"running"`
-	Last      *Backup    `json:"last,omitempty"`
-	Count     int        `json:"count"`
-	TotalSize int64      `json:"total_size"`
-	NextAt    *time.Time `json:"next_at,omitempty"`
-	Error     string     `json:"error,omitempty"`
-	ErrorAt   *time.Time `json:"error_at,omitempty"`
+	Recipient string `json:"recipient,omitempty"`
+	// ClassicKey is set when Recipient is a classic (X25519) key, which
+	// isn't post-quantum: backups encrypted to it could be decrypted
+	// once quantum computers can break X25519.
+	ClassicKey bool       `json:"classic_key,omitempty"`
+	Running    bool       `json:"running"`
+	Last       *Backup    `json:"last,omitempty"`
+	Count      int        `json:"count"`
+	TotalSize  int64      `json:"total_size"`
+	NextAt     *time.Time `json:"next_at,omitempty"`
+	Error      string     `json:"error,omitempty"`
+	ErrorAt    *time.Time `json:"error_at,omitempty"`
 }
 
 // Deps is what a Runner backs up, and where.
@@ -173,7 +177,9 @@ func NewRunner(d Deps) *Runner {
 type settings struct {
 	config.BackupConfig
 	dir       string
-	recipient *age.X25519Recipient
+	recipient age.Recipient
+	// classic is set when recipient is a classic (X25519) key.
+	classic bool
 }
 
 func (r *Runner) settings() (settings, error) {
@@ -194,11 +200,27 @@ func (r *Runner) settings() (settings, error) {
 		s.dir = filepath.Clean(path)
 	}
 	if s.Recipient != "" {
-		if s.recipient, err = age.ParseX25519Recipient(s.Recipient); err != nil {
-			return s, fmt.Errorf("the backup public key isn't an age public key (age1...): %w", err)
+		if s.recipient, s.classic, err = parseRecipient(s.Recipient); err != nil {
+			return s, err
 		}
 	}
 	return s, nil
+}
+
+// parseRecipient parses the backups' public key: a post-quantum key
+// (age1pq1...), or a classic one (age1...), which is still used, as the
+// backups already written to it are, but reported, so its owner can make
+// a post-quantum one.
+func parseRecipient(key string) (age.Recipient, bool, error) {
+	if r, err := age.ParseHybridRecipient(key); err == nil {
+		return r, false, nil
+	}
+	//nolint:staticcheck // SA1019: classic keys stay usable; Status reports them.
+	r, err := age.ParseX25519Recipient(key)
+	if err != nil {
+		return nil, false, fmt.Errorf("the backup public key isn't an age public key (age1pq1... or age1...): %w", err)
+	}
+	return r, true, nil
 }
 
 func (s settings) interval() time.Duration {
@@ -470,6 +492,7 @@ func (r *Runner) Status() Status {
 		KeepWeekly:  s.Retention.KeepWeekly,
 		KeepMonthly: s.Retention.KeepMonthly,
 		Recipient:   s.Recipient,
+		ClassicKey:  s.classic,
 	}
 	var backups []Backup
 	if err == nil && s.dir != "" {

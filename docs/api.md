@@ -4597,7 +4597,7 @@ The backup's settings, the newest backup and the last failure. Owner-only. See [
   "keep_daily": 7,
   "keep_weekly": 4,
   "keep_monthly": 6,
-  "recipient": "age1...",
+  "recipient": "age1pq1...",
   "running": false,
   "last": {"file": "loop-20261014T080000Z.zip.age", "path": "/home/user/Dropbox/loop-backups/loop-20261014T080000Z.zip.age", "at": "2026-10-14T08:00:00Z", "size": 52428800, "encrypted": true},
   "count": 12,
@@ -4611,6 +4611,7 @@ The backup's settings, the newest backup and the last failure. Owner-only. See [
 | `dir` | The backup directory, with `~/` expanded; omitted when no `path` is set |
 | `keep_last`, `keep_daily`, `keep_weekly`, `keep_monthly` | The retention tiers; `0` turns a tier off |
 | `recipient` | The public key new backups are encrypted to; omitted when they aren't encrypted |
+| `classic_key` | `recipient` is a classic (X25519) key, which isn't post-quantum; omitted otherwise |
 | `running` | A backup is being written |
 | `last` | The newest backup in `dir`; omitted when there's none. `encrypted` is set for a `.zip.age` |
 | `count`, `total_size` | How many backups are in `dir`, and their size in bytes |
@@ -4631,11 +4632,11 @@ Start a backup now, whether or not scheduled backups are enabled. Owner-only. Re
 
 ### `POST /api/backup/key`
 
-Generate a key pair to encrypt backups with, and set its public key as the global config's `backup.recipient`, replacing any earlier one. Owner-only. The private key is returned only here: Loop keeps no copy, and encrypted backups can't be restored without it.
+Generate a post-quantum key pair to encrypt backups with, and set its public key as the global config's `backup.recipient`, replacing any earlier one. Owner-only. The private key is returned only here: Loop keeps no copy, and encrypted backups can't be restored without it.
 
 **Response (200):**
 ```json
-{"recipient": "age1...", "identity": "AGE-SECRET-KEY-1..."}
+{"recipient": "age1pq1...", "identity": "AGE-SECRET-KEY-PQ-1..."}
 ```
 
 **Errors:** `500` if the loop directory isn't configured, or the key can't be generated or saved.

@@ -19,6 +19,9 @@ export interface BackupStatus {
   // recipient is the public key new backups are encrypted to; unset
   // writes them unencrypted.
   recipient?: string;
+  // classic_key is set when recipient is a classic (X25519) key, which
+  // isn't post-quantum.
+  classic_key?: boolean;
   running: boolean;
   last?: BackupFile;
   count: number;

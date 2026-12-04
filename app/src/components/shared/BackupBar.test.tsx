@@ -187,6 +187,17 @@ describe("BackupBar", () => {
     expect(keyMock).not.toHaveBeenCalled();
   });
 
+  it("warns that a classic key isn't post-quantum", async () => {
+    statusMock.mockResolvedValue({ ...base, recipient: "age1classic", classic_key: true });
+    await renderBar();
+    const note = screen.getByTestId("backup-encryption");
+    expect(note.textContent).toBe(
+      "Encrypted to the classic key age1classic, which isn't post-quantum: a future quantum computer could decrypt these backups. Create a new key to encrypt new backups post-quantum, and keep the old private key for the backups already written.",
+    );
+    expect(note.style.color).toBe(css(darkColors.warning));
+    expect(screen.getByTestId("backup-create-key").textContent).toBe("Create a new key");
+  });
+
   it("replaces a key when confirmed, and shows a failure", async () => {
     statusMock.mockResolvedValue({ ...base, recipient: "age1current", error: "old", error_at: "2026-10-14T08:00:00Z" });
     vi.spyOn(window, "confirm").mockReturnValue(true);

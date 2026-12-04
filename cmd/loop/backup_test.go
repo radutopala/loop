@@ -20,7 +20,7 @@ type restoreFixture struct {
 	loopDir  string
 	dbPath   string
 	file     string
-	identity *age.X25519Identity
+	identity *age.HybridIdentity
 	calls    []string
 }
 
@@ -48,7 +48,7 @@ func (s *MainSuite) newRestoreFixture(encrypt bool, status string) *restoreFixtu
 	require.NoError(s.T(), zw.Close())
 	data := buf.Bytes()
 	f.file = filepath.Join(s.T().TempDir(), "loop-20261014T090000Z.zip")
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	require.NoError(s.T(), err)
 	f.identity = id
 	if encrypt {

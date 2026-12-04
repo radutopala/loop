@@ -26,8 +26,11 @@ export function shortKey(key: string): string {
   return key.length > 24 ? `${key.slice(0, 12)}…${key.slice(-8)}` : key;
 }
 
-// encryptionNote says whether new backups are encrypted.
+// encryptionNote says whether new backups are encrypted, and warns when
+// the key isn't post-quantum.
 export function encryptionNote(st: BackupStatus): string {
+  if (st.recipient && st.classic_key)
+    return `Encrypted to the classic key ${shortKey(st.recipient)}, which isn't post-quantum: a future quantum computer could decrypt these backups. Create a new key to encrypt new backups post-quantum, and keep the old private key for the backups already written.`;
   if (st.recipient) return `Encrypted to the public key ${shortKey(st.recipient)}`;
   return "Not encrypted: whoever can read the backup directory can read your chats and the tokens in your config. Create a key to encrypt new backups.";
 }
@@ -124,7 +127,7 @@ export function BackupBar({ colors, refreshKey, dirty, onKeyCreated }: { colors:
         <button data-testid="backup-create-key" onClick={handleCreateKey} disabled={dirty} title={dirty ? "Save your changes first" : undefined} style={buttonStyle(dirty)}>
           {status.recipient ? "Create a new key" : "Create key"}
         </button>
-        <span data-testid="backup-encryption" style={{ fontSize: 11, color: status.recipient ? colors.textDim : colors.warning, lineHeight: 1.4 }}>
+        <span data-testid="backup-encryption" style={{ fontSize: 11, color: status.recipient && !status.classic_key ? colors.textDim : colors.warning, lineHeight: 1.4 }}>
           {encryptionNote(status)}
         </span>
       </div>

@@ -86,9 +86,9 @@ func (s *ServerSuite) TestCreateBackupKey() {
 
 	// The keys are a pair: what's encrypted to the public key decrypts
 	// with the private one.
-	recipient, err := age.ParseX25519Recipient(got.Recipient)
+	recipient, err := age.ParseHybridRecipient(got.Recipient)
 	require.NoError(s.T(), err)
-	identity, err := age.ParseX25519Identity(got.Identity)
+	identity, err := age.ParseHybridIdentity(got.Identity)
 	require.NoError(s.T(), err)
 	var buf bytes.Buffer
 	w, err := age.Encrypt(&buf, recipient)
@@ -119,8 +119,8 @@ func (s *ServerSuite) TestCreateBackupKeyFailures() {
 	})
 	s.Run("generating", func() {
 		s.writeLoopConfig("{}")
-		s.srv.newBackupKey = func() (*age.X25519Identity, error) { return nil, errors.New("no randomness") }
-		defer func() { s.srv.newBackupKey = age.GenerateX25519Identity }()
+		s.srv.newBackupKey = func() (*age.HybridIdentity, error) { return nil, errors.New("no randomness") }
+		defer func() { s.srv.newBackupKey = age.GenerateHybridIdentity }()
 		rec := s.testRequest(http.MethodPost, "/api/backup/key", "")
 		require.Equal(s.T(), http.StatusInternalServerError, rec.Code)
 		require.Contains(s.T(), rec.Body.String(), "generating the key: no randomness")

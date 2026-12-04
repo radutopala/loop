@@ -481,8 +481,9 @@ type BackupConfig struct {
 	// The retention tiers: a backup is kept while any tier keeps it. A tier
 	// set to 0 keeps none.
 	Retention BackupRetention
-	// Recipient is the age public key (age1...) the backups are encrypted
-	// to; empty writes them unencrypted.
+	// Recipient is the age public key the backups are encrypted to: a
+	// post-quantum one (age1pq1...) or a classic one (age1...), which still
+	// works but isn't post-quantum. Empty writes them unencrypted.
 	Recipient string
 }
 

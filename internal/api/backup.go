@@ -52,10 +52,10 @@ func (s *Server) handleStartBackup(w http.ResponseWriter, _ *http.Request) {
 
 // backupKeyResponse is a new key pair for encrypting backups.
 type backupKeyResponse struct {
-	// Recipient is the public key (age1...), now in the global config's
+	// Recipient is the post-quantum public key (age1pq1...), now in the global config's
 	// backup.recipient.
 	Recipient string `json:"recipient"`
-	// Identity is the private key (AGE-SECRET-KEY-1...). Loop doesn't keep
+	// Identity is the private key (AGE-SECRET-KEY-PQ-1...). Loop doesn't keep
 	// it: this response is the only place it's shown.
 	Identity string `json:"identity"`
 }

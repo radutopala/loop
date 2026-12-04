@@ -184,7 +184,7 @@ func (tc *TestContext) openBackup(name string) (*zip.Reader, error) {
 		return nil, err
 	}
 	if strings.HasSuffix(name, ".age") {
-		id, err := age.ParseX25519Identity(tc.backupIdentity)
+		id, err := age.ParseHybridIdentity(tc.backupIdentity)
 		if err != nil {
 			return nil, fmt.Errorf("%s: the scenario's key: %w", name, err)
 		}
