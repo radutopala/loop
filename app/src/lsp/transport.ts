@@ -12,15 +12,25 @@ export interface SocketTransport extends Transport {
 const CONNECTING = 0;
 const OPEN = 1;
 
-export function socketTransport(ws: WebSocket, onClose: (code: number, reason: string) => void): SocketTransport {
+export interface SocketTransportOptions {
+  /** Called once the socket opens. */
+  onOpen?: () => void;
+  onClose: (code: number, reason: string) => void;
+  /** Sees each message first; one it returns true for goes no further. */
+  intercept?: (message: string) => boolean;
+}
+
+export function socketTransport(ws: WebSocket, { onOpen, onClose, intercept }: SocketTransportOptions): SocketTransport {
   const handlers = new Set<(value: string) => void>();
   let queued: string[] = [];
   ws.onopen = () => {
     for (const msg of queued) ws.send(msg);
     queued = [];
+    onOpen?.();
   };
   ws.onmessage = (event: MessageEvent) => {
     if (typeof event.data !== "string") return;
+    if (intercept?.(event.data)) return;
     for (const h of handlers) h(event.data);
   };
   ws.onclose = (event: CloseEvent) => {

@@ -42,7 +42,7 @@ vi.mock("./askAgent", async (importOriginal) => ({
 
 vi.mock("../../lsp/useLsp", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lsp/useLsp")>()),
-  useLsp: vi.fn(() => ({ extension: null, connection: null, state: null })),
+  useLsp: vi.fn(() => ({ extension: null, connection: null, state: null, activity: null })),
 }));
 
 vi.mock("../../utils/log", () => ({
@@ -629,7 +629,7 @@ describe("EditorPanel", () => {
     });
 
     afterEach(() => {
-      vi.mocked(useLsp).mockReturnValue({ extension: null, connection: null, state: null });
+      vi.mocked(useLsp).mockReturnValue({ extension: null, connection: null, state: null, activity: null });
     });
 
     it("gives the editor code intelligence and back and forward", () => {
@@ -647,7 +647,8 @@ describe("EditorPanel", () => {
 
     describe("the language server's status", () => {
       const restart = vi.fn();
-      const lspIn = (state: LspConnectionState | null, language = "go") => vi.mocked(useLsp).mockReturnValue({ extension: null, connection: { language, restart } as unknown as LspConnection, state });
+      const lspIn = (state: LspConnectionState | null, language = "go") =>
+        vi.mocked(useLsp).mockReturnValue({ extension: null, connection: { language, restart } as unknown as LspConnection, state, activity: null });
 
       it.each([null, "idle", "connecting", "ready", "closed"] as const)("says nothing while %s", (st) => {
         lspIn(st);
@@ -668,6 +669,15 @@ describe("EditorPanel", () => {
         expect(screen.getByTestId("lsp-status").textContent).toContain("basedpyright stopped.");
         fireEvent.click(screen.getByTestId("lsp-restart"));
         expect(restart).toHaveBeenCalled();
+      });
+
+      it("spins in the tab bar while the server is busy, and says with what", () => {
+        vi.mocked(useLsp).mockReturnValue({ extension: null, connection: null, state: "connecting", activity: "Starting gopls…" });
+        const { rerenderState } = mount({ selectedPath: "0:main.go" });
+        expect(screen.getByTestId("lsp-activity").getAttribute("aria-label")).toBe("Starting gopls…");
+        lspIn("ready");
+        rerenderState({});
+        expect(screen.queryByTestId("lsp-activity")).toBeNull();
       });
 
       it("stays closed until the trouble changes", () => {
