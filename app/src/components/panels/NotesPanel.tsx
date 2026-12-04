@@ -1,6 +1,7 @@
 import "@fontsource/jetbrains-mono/400.css";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
+import { search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -97,7 +98,8 @@ export function NotesPanel({ channelId }: NotesPanelProps) {
               markdown(),
               EditorView.lineWrapping,
               history(),
-              keymap.of([...defaultKeymap, ...historyKeymap]),
+              search({ top: true }),
+              keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
               lineNumbers(),
               highlightActiveLine(),
               highlightActiveLineGutter(),
