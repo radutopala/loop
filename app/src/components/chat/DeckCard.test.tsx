@@ -33,11 +33,11 @@ describe("DeckCard", () => {
     expect(c.style.color).toBe("blue");
   });
 
-  it("stands on the composer, lit and unshadowed", () => {
+  it("stands on the composer, undimmed and in its shadow", () => {
     render(card(true, "x"));
     const face = screen.getByTestId("c").parentElement as HTMLElement;
     expect(face.style.opacity).toBe("");
-    expect(screen.getByTestId("c").style.boxShadow).not.toContain("-10px");
+    expect(screen.getByTestId("c").style.boxShadow).toContain("-10px");
   });
 
   it.each([
@@ -74,7 +74,7 @@ describe("DeckCard", () => {
 
   it("shades lighter on a light theme", () => {
     render(<ThemeProvider initialTheme="light">{card(true, "x", 1)}</ThemeProvider>);
-    expect(screen.getByTestId("c").style.boxShadow).toContain("0.2");
+    expect(screen.getByTestId("c").style.boxShadow).toContain("0.15");
   });
 
   it("shows at once when it mounts showing, as when a channel opens", () => {

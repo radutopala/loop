@@ -37,7 +37,8 @@ interface DeckCardProps {
  * width.
  *
  * The deck reads in depth: each card further back is greyer and a little dimmer,
- * and sits in the shadow of the one in front; each has a lit top edge. A
+ * and sits in the shadow of what is in front of it, the front card in the
+ * composer's; each has a lit top edge. A
  * flat card (one whose rows are open) lights up, keeping its width and
  * shade.
  *
@@ -119,10 +120,9 @@ export function DeckCard({ depth, show, border, style, flat = false, testId, chi
             borderBottom: "none",
             backgroundColor: shade,
             backgroundImage: `linear-gradient(transparent, rgba(128,128,128,${step / 100}))`,
-            // A lit top edge, and for a card with one in front, its shadow.
-            boxShadow: [`inset 0 1px 0 rgba(255,255,255,${colors.isDark ? 0.09 - 0.02 * Math.min(depth, 3) : 0.6})`, depth > 0 && `inset 0 -10px 12px -6px rgba(0,0,0,${colors.isDark ? 0.35 : 0.2})`]
-              .filter(Boolean)
-              .join(", "),
+            // A lit top edge, and the shadow of what is in front: the next card,
+            // or the composer for the front card.
+            boxShadow: `inset 0 1px 0 rgba(255,255,255,${colors.isDark ? 0.09 - 0.02 * Math.min(depth, 3) : 0.6}), inset 0 -10px 12px -6px rgba(0,0,0,${colors.isDark ? 0.3 : 0.15})`,
             fontSize: 12,
             transition: `max-width ${ease}, background-color ${ease}`,
             animation: animation("loop-deck-card"),
