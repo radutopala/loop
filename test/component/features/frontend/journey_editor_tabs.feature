@@ -265,7 +265,8 @@ Feature: Editor Tabs Journey
     And I save the editor
     Then the file "c.txt" in the repo should contain "epsilon mine again"
     And the file "c.txt" in the repo should contain "GAMMA"
-    And the element "[data-testid='disk-change-banner']" should not exist
+    # The file is on disk before the save's response clears the banner.
+    And I wait up to "5s" for "[data-testid='disk-change-banner']" to disappear
     And the element ".cm-deletedChunk" should not exist
 
   @editor-tab-view
