@@ -6,12 +6,14 @@ import { useNotificationsState } from "../../notifications/useNotifications";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import type { Channel } from "../../types";
+import { rollupBelow } from "./attention";
+import { useCollapsed } from "./collapse";
 import type { PillKind } from "./pills";
 import { fixingPill, pluginBadgeTitle, REVIEWING_PILL, useShownPills } from "./pills";
 import { RowInfoPopup } from "./RowInfoPopup";
 import { useExpandToSelected, useRevealSelected } from "./reveal";
 import { SessionKindIcon } from "./SessionKindIcon";
-import { PillDeck, StatusPill } from "./StatusPill";
+import { PillDeck, RollupPills, StatusPill } from "./StatusPill";
 import { sessionName } from "./sessions";
 
 /** Drag-to-reorder wiring for threads/worktrees under a common parent. */
@@ -40,6 +42,8 @@ interface ThreadItemProps {
   isRunningMapRef?: React.RefObject<Map<string, string>>;
   unreadIdsRef?: React.RefObject<Set<string>>;
   pillsRef?: React.RefObject<Map<PillKind, Set<string>>>;
+  /** Shows the row open even if collapsed, e.g. while a search or filter narrows the tree. */
+  expandAll?: boolean;
 }
 
 const connectorStyle: React.CSSProperties = {
@@ -71,12 +75,14 @@ export function ThreadItem({
   isRunningMapRef,
   unreadIdsRef,
   pillsRef,
+  expandAll,
 }: ThreadItemProps) {
   const { colors } = useTheme();
   const rowRef = useRef<HTMLDivElement>(null);
   const { hovered, onMouseEnter, onMouseLeave, onMouseMove } = useRowHover();
   const [forking, setForking] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [folded, setCollapsed] = useCollapsed(thread.id);
+  const collapsed = folded && !expandAll;
   useExpandToSelected(subThreads ?? NO_THREADS, threadsByParent, selectedId ?? null, setCollapsed);
   useRevealSelected(rowRef, !!selected);
   const hasChildren = (subThreads?.length ?? 0) > 0;
@@ -91,6 +97,19 @@ export function ThreadItem({
   const notes = selected ? 0 : unread;
   const hasAnyPill = activePills.length > 0 || reviewing || !!fixing || badges.length > 0 || notes > 0;
   const displayName = sessionName(thread);
+  const hasDiff = thread.diff_additions > 0 || thread.diff_deletions > 0;
+  const ownRunning = !!(thread.container_running || thread.agent_running || isRunningMapRef?.current?.get(thread.id) || reviewing);
+  // A collapsed row shows what its sub-threads hold, after its own pills.
+  const below =
+    collapsed && subThreads && hasChildren
+      ? rollupBelow(
+          subThreads,
+          threadsByParent,
+          pills,
+          (p, id) => !!pillsRef?.current?.get(p.kind)?.has(id),
+          (t) => !!t.agent_running || !!t.review_running || !!isRunningMapRef?.current?.get(t.id),
+        )
+      : undefined;
 
   return (
     <div style={{ position: "relative", margin: "0 8px" }}>
@@ -129,7 +148,7 @@ export function ThreadItem({
             <span
               onClick={(e) => {
                 e.stopPropagation();
-                setCollapsed((c) => !c);
+                if (!expandAll) setCollapsed(!collapsed);
               }}
               style={{
                 position: "absolute",
@@ -297,7 +316,7 @@ export function ThreadItem({
               marginLeft={isUnread || activePills.length > 0 || reviewing || fixing || badges.length > 0 || thread.diff_additions > 0 || thread.diff_deletions > 0 ? 4 : "auto"}
             />
           )}
-          {(thread.container_running || thread.agent_running || isRunningMapRef?.current?.get(thread.id) || reviewing) && (
+          {ownRunning && (
             <span
               style={{
                 width: 6,
@@ -307,6 +326,16 @@ export function ThreadItem({
                 flexShrink: 0,
                 marginLeft: isUnread || hasAnyPill || thread.diff_additions > 0 || thread.diff_deletions > 0 ? 4 : "auto",
               }}
+            />
+          )}
+          {below && (
+            <RollupPills
+              pills={below.pills.map(({ kind: p, count }) => ({ key: p.kind, label: p.label, color: colors[p.color], count }))}
+              running={below.running}
+              runningColor={colors.active}
+              open={hovered}
+              background={selected ? colors.selectedBg : colors.sidebar}
+              marginLeft={isUnread || hasAnyPill || ownRunning || hasDiff ? 4 : "auto"}
             />
           )}
         </button>
@@ -367,6 +396,7 @@ export function ThreadItem({
             isRunningMapRef={isRunningMapRef}
             unreadIdsRef={unreadIdsRef}
             pillsRef={pillsRef}
+            expandAll={expandAll}
           />
         ))}
     </div>

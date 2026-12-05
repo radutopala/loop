@@ -371,6 +371,17 @@ describe("CanvasLayout", () => {
     expect(box.style.backgroundColor).toBe("rgba(255, 255, 255, 0.8)");
   });
 
+  it("keeps every move of a drag that lands between renders", () => {
+    const { last } = renderLayout(canvasOf([tile("a", "notes", 0, 0, 500, 400, 1), tile("b", "git", 600, 0, 500, 400, 5)]));
+    fireEvent.mouseDown(header("Notes"), { clientX: 0, clientY: 0 });
+    act(() => {
+      document.dispatchEvent(new MouseEvent("mousemove", { clientX: 30, clientY: 20 }));
+      document.dispatchEvent(new MouseEvent("mousemove", { clientX: 60, clientY: 40 }));
+    });
+    fireEvent.mouseUp(document);
+    expect(last().tiles[0]).toMatchObject({ x: 60, y: 40, zIndex: 6 });
+  });
+
   describe("learn dock", () => {
     const dock = (over: Partial<LearnDock> = {}): LearnDock => ({ shown: true, ms: 0, running: false, pane: <div>learn pane</div>, ...over });
 

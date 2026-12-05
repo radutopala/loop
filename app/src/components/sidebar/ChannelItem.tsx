@@ -6,13 +6,15 @@ import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import type { Channel } from "../../types";
 import type { OpenPRHandler } from "../shared/OpenPRs";
+import { rollupBelow } from "./attention";
+import { useCollapsed } from "./collapse";
 import { NewThreadInput } from "./NewThreadInput";
 import type { PillKind } from "./pills";
 import { fixingPill, pluginBadgeTitle, REVIEWING_PILL, useShownPills } from "./pills";
 import { RowInfoPopup } from "./RowInfoPopup";
 import { useExpandToSelected, useRevealSelected } from "./reveal";
 import { SidebarWorktreeButton } from "./SidebarWorktreeButton";
-import { PillDeck, StatusPill } from "./StatusPill";
+import { PillDeck, RollupPills, StatusPill } from "./StatusPill";
 import { ThreadItem, type ThreadReorder } from "./ThreadItem";
 
 interface ChannelItemProps {
@@ -43,6 +45,8 @@ interface ChannelItemProps {
   isRunningMapRef?: React.RefObject<Map<string, string>>;
   unreadIdsRef?: React.RefObject<Set<string>>;
   pillsRef?: React.RefObject<Map<PillKind, Set<string>>>;
+  /** Shows the row open even if collapsed, e.g. while a search or filter narrows the tree. */
+  expandAll?: boolean;
 }
 
 export function ChannelItem({
@@ -71,6 +75,7 @@ export function ChannelItem({
   isRunningMapRef,
   unreadIdsRef,
   pillsRef,
+  expandAll,
 }: ChannelItemProps) {
   const { colors } = useTheme();
   // The open row's bell already counts its notifications.
@@ -79,13 +84,25 @@ export function ChannelItem({
   const pills = useShownPills();
   const fixing = fixingPill(channel.pr_attention, pills);
   const [creating, setCreating] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [folded, setCollapsed] = useCollapsed(channel.id);
+  const collapsed = folded && !expandAll;
   const rowRef = useRef<HTMLDivElement>(null);
   const { hovered, onMouseEnter, onMouseLeave, onMouseMove } = useRowHover();
   useExpandToSelected(threads, threadsByParent, selectedId, setCollapsed);
   useRevealSelected(rowRef, selected);
 
   const hasThreads = threads.length > 0;
+  // A collapsed row shows what its threads hold, beside its own pills.
+  const below =
+    collapsed && hasThreads
+      ? rollupBelow(
+          threads,
+          threadsByParent,
+          pills,
+          (p, id) => !!pillsRef?.current?.get(p.kind)?.has(id),
+          (t) => !!t.agent_running || !!t.review_running || !!isRunningMapRef?.current?.get(t.id),
+        )
+      : undefined;
 
   return (
     <div draggable onDragStart={() => onDragStart(channel.id)} onDragOver={(e) => onDragOver(e, channel.id)} onDrop={(e) => onDrop(e, channel.id)} onDragEnd={onDragEnd}>
@@ -144,7 +161,7 @@ export function ChannelItem({
           </span>
         ) : hasThreads ? (
           <button
-            onClick={() => setCollapsed((v) => !v)}
+            onClick={() => !expandAll && setCollapsed(!collapsed)}
             style={{
               background: "none",
               border: "none",
@@ -221,6 +238,15 @@ export function ChannelItem({
             <StatusPill key={`plugin:${b.plugin_id}`} label={b.text} color={colors.textMuted} title={pluginBadgeTitle(b)} />
           ))}
           {notes > 0 && <StatusPill label={unreadLabel(notes)} color={colors.textMuted} />}
+          {below && (
+            <RollupPills
+              pills={below.pills.map(({ kind: p, count }) => ({ key: p.kind, label: p.label, color: colors[p.color], count }))}
+              running={below.running}
+              runningColor={colors.active}
+              open={hovered}
+              background={selected ? colors.selectedBg : colors.sidebar}
+            />
+          )}
           {(channel.container_running || channel.agent_running || isRunningMapRef?.current?.get(channel.id) || channel.review_running) && (
             <span
               style={{
@@ -339,6 +365,7 @@ export function ChannelItem({
             isRunningMapRef={isRunningMapRef}
             unreadIdsRef={unreadIdsRef}
             pillsRef={pillsRef}
+            expandAll={expandAll}
           />
         ))}
     </div>

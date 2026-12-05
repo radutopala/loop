@@ -92,40 +92,51 @@ export function CanvasLayout({ canvas, renderLeaf, agentInfoMap, containerStats,
   const canvasRef = useRef(canvas);
   canvasRef.current = canvas;
 
+  // A drag reports several moves between renders: each builds on the canvas
+  // the previous one made, not on the last one rendered, or its move is lost.
+  const commit = useCallback(
+    (next: CanvasNode) => {
+      canvasRef.current = next;
+      onCanvasChange(next);
+    },
+    [onCanvasChange],
+  );
+
   const handleMoveTile = useCallback(
     (id: string, dx: number, dy: number) => {
       const c = canvasRef.current;
-      onCanvasChange({
+      commit({
         ...c,
         tiles: c.tiles.map((t) => (t.id === id ? { ...t, x: t.x + dx, y: t.y + dy } : t)),
       });
     },
-    [onCanvasChange],
+    [commit],
   );
 
   const handleResizeTile = useCallback(
     (id: string, width: number, height: number) => {
       const c = canvasRef.current;
-      onCanvasChange({
+      commit({
         ...c,
         tiles: c.tiles.map((t) => (t.id === id ? { ...t, width, height } : t)),
       });
     },
-    [onCanvasChange],
+    [commit],
   );
 
   const handleBringToFront = useCallback(
     (id: string) => {
-      const maxZ = Math.max(...canvas.tiles.map((t) => t.zIndex), 0);
-      const tile = canvas.tiles.find((t) => t.id === id);
+      const c = canvasRef.current;
+      const maxZ = Math.max(...c.tiles.map((t) => t.zIndex), 0);
+      const tile = c.tiles.find((t) => t.id === id);
       if (tile && tile.zIndex < maxZ) {
-        onCanvasChange({
-          ...canvas,
-          tiles: canvas.tiles.map((t) => (t.id === id ? { ...t, zIndex: maxZ + 1 } : t)),
+        commit({
+          ...c,
+          tiles: c.tiles.map((t) => (t.id === id ? { ...t, zIndex: maxZ + 1 } : t)),
         });
       }
     },
-    [canvas, onCanvasChange],
+    [commit],
   );
 
   const handleCloseTile = useCallback(

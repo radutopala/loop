@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { css } from "../../test/shared-colors";
-import { PillDeck, StatusPill } from "./StatusPill";
+import { PillDeck, RollupPills, StatusPill } from "./StatusPill";
 
 const pills = [
   { key: "gate", label: "gate", color: "red" },
@@ -58,5 +58,38 @@ describe("PillDeck", () => {
     expect(shown.map((p) => p.dataset.pill)).toEqual(["cmt", "ci", "gate"]);
     expect(shown[2]!.style.color).toBe(css("red"));
     expect(shown[0]!.style.color).toBe("transparent");
+  });
+});
+
+describe("RollupPills", () => {
+  const rolled = [
+    { key: "gate", label: "gate", color: "red", count: 2 },
+    { key: "ci", label: "ci", color: "blue", count: 1 },
+  ];
+
+  it("renders nothing when nothing is lit or running below", () => {
+    const { container } = render(<RollupPills pills={[]} running={false} runningColor="green" open={false} background="black" />);
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("shows dashed pills with their counts and a running ring", () => {
+    const { getByTestId } = render(<RollupPills pills={rolled} running runningColor="green" open background="black" marginLeft="auto" />);
+    const group = getByTestId("sidebar-rollup");
+    expect(group.style.marginLeft).toBe("auto");
+    const labels = [...group.querySelectorAll<HTMLElement>("[data-pill]")];
+    expect(labels.map((p) => p.dataset.pill)).toEqual(["gate×2", "ci"]);
+    expect(labels.every((p) => p.style.border.includes("dashed"))).toBe(true);
+    const ring = getByTestId("sidebar-rollup-running");
+    expect(ring.style.border).toContain(css("green"));
+  });
+
+  it("stacks its pills as a deck while closed, and shows only a ring with nothing lit", () => {
+    const { getByTestId, unmount } = render(<RollupPills pills={rolled} running={false} runningColor="green" open={false} background="black" />);
+    expect(getByTestId("sidebar-rollup").querySelector("[data-pill-deck='2']")).toBeTruthy();
+    expect(() => getByTestId("sidebar-rollup-running")).toThrow();
+    unmount();
+    const ring = render(<RollupPills pills={[]} running runningColor="green" open={false} background="black" />);
+    expect(ring.getByTestId("sidebar-rollup").querySelectorAll("[data-pill]")).toHaveLength(0);
+    expect(ring.getByTestId("sidebar-rollup-running")).toBeTruthy();
   });
 });
