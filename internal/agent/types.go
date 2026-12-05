@@ -70,6 +70,11 @@ type AgentRequest struct {
 	// changes state is denied, so the run can only look (and a learn pass
 	// propose).
 	ReadOnly bool `json:"read_only,omitempty"`
+	// AllowMonitor takes Claude's Monitor tool out of
+	// claude_batch_disallowed_tools for this one-shot run. A scheduled task
+	// run sets it: the CLI keeps a --print run going while a monitor
+	// watches, and starts a turn for each event it reports.
+	AllowMonitor bool `json:"allow_monitor,omitempty"`
 	// AllowTools are Loop MCP tools a ReadOnly run may call after all, out
 	// of the ones it is denied: the review verification step records
 	// verdicts through update_review_comment.

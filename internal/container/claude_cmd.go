@@ -176,7 +176,7 @@ const reviewModeSettings = `{"env":{"CLAUDE_CODE_REPORT_FINDINGS":"1","CLAUDE_CO
 func buildClaudeCmd(cfg *config.Config, mcpConfigPath string, req *agent.AgentRequest) []string {
 	// Per-channel on-demand overrides beat the merged config's model/effort.
 	// Shallow-copy so the cached config is never mutated.
-	if req.Model != "" || req.Effort != "" || req.ReviewMode || req.ReadOnly {
+	if req.Model != "" || req.Effort != "" || req.ReviewMode || req.ReadOnly || req.AllowMonitor {
 		override := *cfg
 		if req.Model != "" {
 			override.ClaudeModel = req.Model
@@ -190,6 +190,10 @@ func buildClaudeCmd(cfg *config.Config, mcpConfigPath string, req *agent.AgentRe
 		// rather than fork. See agent.AgentRequest.ReviewMode.
 		if req.ReviewMode {
 			override.ClaudeBatchDisallowedTools = withoutTool(cfg.ClaudeBatchDisallowedTools, reportFindingsTool)
+		}
+		// A task run may watch with Monitor; see agent.AgentRequest.AllowMonitor.
+		if req.AllowMonitor {
+			override.ClaudeBatchDisallowedTools = withoutTool(override.ClaudeBatchDisallowedTools, monitorTool)
 		}
 		// A read-only run looks (and a learn run proposes); it never
 		// changes anything itself. See readOnlyDisallowedTools. The tools
@@ -425,8 +429,9 @@ func (b *ClaudeCmdBuilder) writeAgentMCPConfig(cfg *config.Config, workDir, chan
 	_ = b.writeFileIn(workDir, configPath, data, 0o644)
 }
 
-// monitorTool is the CLI's Monitor tool. A one-shot run denies it: the run
-// ends at its result, so the monitor's events would reach nobody.
+// monitorTool is the CLI's Monitor tool. A one-shot run denies it by
+// default, since the run, and so the channel, stays busy for as long as
+// the watch lasts. Live sessions and task runs allow it.
 const monitorTool = "Monitor"
 
 // buildLiveClaudeCmd builds the command of a live session: one long-lived

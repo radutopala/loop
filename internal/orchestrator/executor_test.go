@@ -127,6 +127,7 @@ func (s *TaskExecutorSuite) TestHappyPathWithSession() {
 			req.ForkSession == true &&
 			req.ChannelID == "ch1" && // non-local: the run stays registered under the channel
 			req.DirPath == "/home/user/project" &&
+			req.AllowMonitor && // a task run may watch with Monitor
 			len(req.Messages) == 1 &&
 			req.Messages[0].Role == "user" &&
 			req.Messages[0].Content == "task #1\ndo stuff"
