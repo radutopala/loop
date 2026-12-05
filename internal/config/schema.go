@@ -1132,6 +1132,7 @@ func buildSchema(goos string) *ConfigSchema {
 									"script":         {Type: "string", Title: "Script", XWidget: "textarea"},
 									"max_iterations": {Type: "integer", Title: "Max Iterations"},
 									"condition":      {Type: "string", Title: "Loop Condition"},
+									"review":         {Type: "boolean", Title: "Review Loop", Description: "Parse the body's 'review' bash child (loop review:run --wait) into {{.Review.*}}"},
 									"message":        {Type: "string", Title: "Approval Message"},
 									"timeout":        {Type: "string", Title: "Timeout"},
 									"plugin":         {Type: "string", Title: "Plugin", Description: "Plugin id, for plugin nodes"},

@@ -643,6 +643,33 @@ func (s *EngineSuite) TestLoopBodyReviewExecErrorRotatesPrevIDs() {
 	require.True(s.T(), runCtx.Review.ParseFailed, "ParseFailed must gate the fix child's `when` so the loop retries the review")
 }
 
+// TestLoopBodyReviewOptIn verifies a workflow of any name gets the review
+// child's output parsed into runCtx.Review when its loop sets review.
+func (s *EngineSuite) TestLoopBodyReviewOptIn() {
+	e := s.engine.(*defaultEngine)
+	s.store.On("UpsertNodeRun", mock.Anything, mock.Anything).Return(nil)
+	s.bashRunner.On("RunBash", mock.Anything, "loop review:run --wait", "", "", "").
+		Return("loop-dockerproxy started\n"+`{"status":"ready","no_comments":false,"comments":[{"id":"c1"}]}`, nil)
+
+	loopNode := &config.NodeDef{
+		ID:     "loop",
+		Type:   config.NodeTypeLoop,
+		Review: true,
+		Body: []*config.NodeDef{
+			{ID: reviewBodyNodeID, Type: config.NodeTypeBash, Script: "loop review:run --wait"},
+		},
+	}
+	run := &db.WorkflowRun{ID: "r1", WorkflowName: "build-review-fix"}
+	runCtx := &RunContext{NodeOutputs: map[string]string{}}
+	var mu sync.Mutex
+
+	_, err := e.executeLoopBody(context.Background(), run, loopNode, runCtx, &mu, 0)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), []string{"c1"}, runCtx.Review.IDs)
+	require.False(s.T(), runCtx.Review.NoComments)
+	require.Contains(s.T(), runCtx.Review.CommentsJSON, `"c1"`)
+}
+
 // TestLoopBodyReviewExecErrorOnUnseededWorkflowSkipsRotation verifies the
 // outer `isSeeded` gate around the rotation branch: a workflow NOT in
 // reviewParsedWorkflows must NOT have its runCtx.Review touched on a failing

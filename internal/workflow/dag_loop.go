@@ -23,7 +23,8 @@ import (
 const reviewBodyNodeID = "review"
 
 // reviewParsedWorkflows enumerates the workflow names whose body child
-// `reviewBodyNodeID` is treated as the review CLI envelope. Scoped so a
+// `reviewBodyNodeID` is treated as the review CLI envelope; any other
+// workflow opts in with `"review": true` on the loop node. Scoped so a
 // user-authored workflow that happens to name a bash child "review" doesn't
 // have its stdout silently consumed and reshaped into runCtx.Review.
 var reviewParsedWorkflows = map[string]struct{}{
@@ -152,7 +153,7 @@ func (e *defaultEngine) executeLoopBody(ctx context.Context, run *db.WorkflowRun
 			status = db.NodeRunStatusFailed
 		}
 
-		e.applyReviewOutcome(run, child, runCtx, mu, res.output, execErr)
+		e.applyReviewOutcome(run, loopNode, child, runCtx, mu, res.output, execErr)
 		e.persistBodyChildEnd(run, child, iteration, res, status, execErr, attempts, now)
 
 		if execErr != nil {
@@ -273,17 +274,18 @@ func (e *defaultEngine) runBodyChild(ctx context.Context, run *db.WorkflowRun, c
 }
 
 // applyReviewOutcome feeds the review bash child's stdout into
-// runCtx.Review for the seeded review workflows. On a failed review child
+// runCtx.Review for the seeded review workflows and loops that set review.
+// On a failed review child
 // the captured output is unreliable — but the stale Comments / IDs from the
 // previous iteration MUST NOT be reused by the next iteration's SameAsPrev
 // compare. Rotate IDs into PrevIDs (preserving the last-good baseline) and
 // clear the rest. ParseFailed gates the fix child's `when:` so the loop
 // retries the review rather than fixing stale findings.
-func (e *defaultEngine) applyReviewOutcome(run *db.WorkflowRun, child *config.NodeDef, runCtx *RunContext, mu *sync.Mutex, output string, execErr error) {
+func (e *defaultEngine) applyReviewOutcome(run *db.WorkflowRun, loopNode, child *config.NodeDef, runCtx *RunContext, mu *sync.Mutex, output string, execErr error) {
 	if child.Type != config.NodeTypeBash || child.ID != reviewBodyNodeID {
 		return
 	}
-	if _, isSeeded := reviewParsedWorkflows[run.WorkflowName]; !isSeeded {
+	if _, isSeeded := reviewParsedWorkflows[run.WorkflowName]; !isSeeded && !loopNode.Review {
 		return
 	}
 	mu.Lock()

@@ -82,6 +82,7 @@ type NodeDef struct {
 	MaxIterations int             `json:"max_iterations,omitempty" jsonschema:"Maximum iterations for 'loop' nodes (default 10)"`
 	Condition     string          `json:"condition,omitempty" jsonschema:"Go template evaluated after each 'loop' iteration; stops when it renders 'true'"`
 	Body          []*NodeDef      `json:"body,omitempty" jsonschema:"Child nodes executed in order per iteration. For 'loop' nodes only. Empty body keeps the legacy self-prompt behavior."`
+	Review        bool            `json:"review,omitempty" jsonschema:"For 'loop' nodes with a body: parse the output of the body's bash child with id 'review', which runs 'loop review:run --wait', into {{.Review.*}} after each iteration"`
 	Message       string          `json:"message,omitempty" jsonschema:"Approval message shown to the human for 'approval' nodes; supports templates"`
 	Plugin        string          `json:"plugin,omitempty" jsonschema:"Installed plugin id for 'plugin' nodes"`
 	Action        string          `json:"action,omitempty" jsonschema:"Action id from the plugin's manifest for 'plugin' nodes. Mutually exclusive with tool."`
