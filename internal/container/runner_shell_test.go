@@ -920,6 +920,27 @@ func (s *RunnerSuite) TestBuildClaudeCmdReadOnly() {
 	require.Less(s.T(), t, slices.Index(cmd, "--print"))
 }
 
+// TestBuildClaudeCmdAllowMonitor verifies a task run keeps Monitor while the
+// other batch denials stay, and leaves the shared config untouched.
+func (s *RunnerSuite) TestBuildClaudeCmdAllowMonitor() {
+	cfg := &config.Config{ClaudeBinPath: "claude", ClaudeBatchDisallowedTools: config.DefaultBatchDisallowedTools()}
+	req := &agent.AgentRequest{
+		ChannelID:    "ch-1",
+		Messages:     []agent.AgentMessage{{Role: "user", Content: "task #1\nwatch"}},
+		AllowMonitor: true,
+	}
+
+	cmd := buildClaudeCmd(cfg, "/work/.loop/mcp-ch-1.json", req)
+	denied := strings.Split(cmd[slices.Index(cmd, "--disallowedTools")+1], ",")
+	require.Equal(s.T(), []string{"ScheduleWakeup", "CronCreate", "CronDelete", "CronList", "ReportFindings"}, denied)
+	require.Equal(s.T(), config.DefaultBatchDisallowedTools(), cfg.ClaudeBatchDisallowedTools)
+
+	// Without the flag a one-shot run still denies it.
+	req.AllowMonitor = false
+	cmd = buildClaudeCmd(cfg, "/work/.loop/mcp-ch-1.json", req)
+	require.Contains(s.T(), strings.Split(cmd[slices.Index(cmd, "--disallowedTools")+1], ","), "Monitor")
+}
+
 // TestBuildClaudeCmdReadOnlyAllowTools verifies the tools a read-only request
 // allows are left out of its denials, and only those.
 func (s *RunnerSuite) TestBuildClaudeCmdReadOnlyAllowTools() {

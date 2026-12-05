@@ -648,7 +648,8 @@ func stringDefault(val, def string) string {
 // resumes. ScheduleWakeup and the Cron* tools schedule future re-invocations
 // that never fire. Monitor keeps the run, and so the channel, busy for as long
 // as the watch lasts; Loop's own monitor MCP tool runs the watch outside the
-// run and wakes the channel when it ends. Override via the
+// run and wakes the channel when it ends. Live sessions and task runs
+// allow Monitor (see agent.AgentRequest.AllowMonitor). Override via the
 // `claude_batch_disallowed_tools` config key (global/project/worktree).
 // ReportFindings is denied for a different reason: it reports code-review
 // findings into a harness UI channel that batch runs don't render, so an

@@ -347,6 +347,7 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 		DirPath:       dirPath,
 		ParentDirPath: parentDirPath,
 		AgentID:       agent.ChatAgentID,
+		AllowMonitor:  true,
 	}
 	// Per-channel on-demand model/effort overrides apply to scheduled runs too.
 	if channel != nil {
