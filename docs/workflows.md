@@ -139,8 +139,9 @@ Runs either a single prompt repeatedly, or an ordered sequence of child nodes pe
 | `body` | Ordered list of child node definitions executed sequentially per iteration. Each child can be a `prompt`, `bash` or `plugin` node; nested `loop` and `approval` types are rejected at load time. Children may declare `depends_on` against siblings for visual edges in the DAG graph; execution order is the array order regardless. Mutually exclusive with `prompt` / `prompt_path`. |
 | `max_iterations` | Maximum number of iterations (default: 10) |
 | `condition` | Go template evaluated after each iteration; stops when it renders `"true"`. A condition that fails to render fails the loop. |
+| `review` | Parse the body's `bash` child with id `review` as `loop review:run --wait` output into `{{.Review.*}}`. See [Review loops](#review-loops). |
 
-Each iteration's output is available as `{{.NodeOutputs.<id>}}` (overwritten each iteration; downstream nodes see the final output). The condition template receives the same `RunContext` as other templates, plus per-iteration state like `{{.Review.*}}` populated by the bash review parser (used by the seeded `review-loop` / `review-fix-loop` workflows — see [Review Panel](review.md)).
+Each iteration's output is available as `{{.NodeOutputs.<id>}}` (overwritten each iteration; downstream nodes see the final output). The condition template receives the same `RunContext` as other templates, plus per-iteration state like `{{.Review.*}}` populated by the bash review parser (in the seeded `review-loop` / `review-fix-loop` workflows and loops that set `review` — see [Review loops](#review-loops)).
 
 Per-iteration node runs are persisted as separate rows in `workflow_node_runs` (keyed by `(run_id, node_id, iteration)`), so the full execution history of every iteration is preserved.
 
@@ -175,6 +176,37 @@ Loop with a body — runs `review → fix → verify` per iteration, stops when 
 
 ```jsonc
 { "id": "check", "type": "bash", "depends_on": ["loop"], "script": "loop review:verify --wait" }
+```
+
+#### Review loops
+
+Set `"review": true` on a loop node to give a workflow of your own the review state the seeded `review-loop` and `review-fix-loop` get by name. After each iteration's `bash` body child with id `review`, which runs `loop review:run --wait`, Loop parses its output into:
+
+| Field | Description |
+|---|---|
+| `{{.Review.NoComments}}` | The review left no comments, counting none the dedup pass marked `false_positive` or `already_fixed`. |
+| `{{.Review.SameAsPrev}}` | The comments are the same set as the previous iteration's, so another fix round is unlikely to help. |
+| `{{.Review.CommentsJSON}}` | The comments as JSON, without the ones dedup marked `false_positive` or `already_fixed`, for a fix prompt. |
+| `{{.Review.ParseFailed}}` | The review step failed or printed no review result. The comments are cleared rather than reused, and a fix step gated on it waits for the next iteration's review. It never stops the loop. |
+
+The state resets when the loop ends, so nodes after it don't see the last iteration's findings. A loop that sets `review` without a `bash` body child `review` is rejected when the workflow is saved or started, as is `review` on any other node.
+
+```jsonc
+{
+  "name": "build-review-fix",
+  "nodes": [
+    { "id": "build", "type": "bash", "script": "make build" },
+    {
+      "id": "loop", "type": "loop", "depends_on": ["build"], "review": true, "max_iterations": 3,
+      "condition": "{{ or .Review.NoComments .Review.SameAsPrev }}",
+      "body": [
+        { "id": "review", "type": "bash", "script": "loop review:run --channel-id {{.ChannelID}} --api-url $LOOP_API_URL --wait --no-verify" },
+        { "id": "fix", "type": "prompt", "depends_on": ["review"], "when": "{{ and (not .Review.NoComments) (not .Review.ParseFailed) }}", "prompt": "Fix these review comments and commit:\n\n{{.Review.CommentsJSON}}" }
+      ]
+    },
+    { "id": "check", "type": "bash", "depends_on": ["loop"], "script": "loop review:verify --wait" }
+  ]
+}
 ```
 
 ### Approval Node (`"type": "approval"`)

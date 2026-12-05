@@ -304,6 +304,7 @@ type schemaNodeDef struct {
 	MaxIterations int                 `json:"max_iterations,omitempty" jsonschema:"Maximum iterations for 'loop' nodes (default 10)"`
 	Condition     string              `json:"condition,omitempty" jsonschema:"Go template evaluated after each 'loop' iteration; stops when it renders 'true'"`
 	Body          []any               `json:"body,omitempty" jsonschema:"Child nodes executed in order per iteration. For 'loop' nodes only. Empty body keeps the legacy self-prompt behavior."`
+	Review        bool                `json:"review,omitempty" jsonschema:"For 'loop' nodes with a body: parse the output of the body's bash child with id 'review', which runs 'loop review:run --wait', into {{.Review.*}} after each iteration"`
 	Message       string              `json:"message,omitempty" jsonschema:"Approval message shown to the human for 'approval' nodes; supports templates"`
 	Timeout       string              `json:"timeout,omitempty" jsonschema:"Per-node timeout as a Go time.Duration (e.g. '5m')."`
 	Retry         *config.RetryConfig `json:"retry,omitempty" jsonschema:"Optional retry policy for transient failures"`

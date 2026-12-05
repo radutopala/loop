@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/radutopala/loop/internal/config"
 )
@@ -17,6 +18,8 @@ import (
 //     JSON object or comes with an action
 //   - loop body children of types the body executor doesn't handle
 //     (loop/approval)
+//   - review set on a node that isn't a loop, or on a loop without a bash
+//     body child "review" whose output it would parse
 //   - body-child IDs that collide with a top-level node ID (which would
 //     cause node_runs UPSERT collisions on the (run_id, node_id, 0) row)
 //   - duplicate body-child IDs across loops in the same workflow (two
@@ -43,7 +46,15 @@ func ValidateWorkflowDef(wfDef *config.WorkflowDef) error {
 			}
 		}
 		if n.Type != config.NodeTypeLoop {
+			if n.Review {
+				return fmt.Errorf("node %q: review is only for loop nodes", n.ID)
+			}
 			continue
+		}
+		if n.Review && !slices.ContainsFunc(n.Body, func(c *config.NodeDef) bool {
+			return c != nil && c.Type == config.NodeTypeBash && c.ID == reviewBodyNodeID
+		}) {
+			return fmt.Errorf("loop %q: review needs a bash body child with id %q that runs loop review:run --wait", n.ID, reviewBodyNodeID)
 		}
 		// Track per-loop occurrences so two body children of the SAME loop
 		// with the same ID also surface as a precise error.
@@ -63,6 +74,9 @@ func ValidateWorkflowDef(wfDef *config.WorkflowDef) error {
 			}
 			if err := validateNodeTemplates(child); err != nil {
 				return fmt.Errorf("loop %q: %w", n.ID, err)
+			}
+			if child.Review {
+				return fmt.Errorf("loop %q: body child %q sets review, which belongs on the loop node", n.ID, child.ID)
 			}
 			switch child.Type {
 			case config.NodeTypePrompt, config.NodeTypeBash:

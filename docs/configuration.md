@@ -514,6 +514,7 @@ Layered global → project like `learn`, and resolved for a channel the same way
 | `script` | `string` | Shell command(s) for `bash` nodes, passed to `/bin/sh -c`. Any sh-compatible content — one-liners, multi-line scripts, pipelines, heredocs. To run a script file on disk, just invoke it (e.g. `bash workflows/build.sh`); the bash container shares the same mounts as agent containers. Supports templates. |
 | `max_iterations` | `int` | Max iterations for `loop` nodes (default: 10). |
 | `condition` | `string` | Template for `loop` nodes; stops when it renders `"true"`. |
+| `review` | `bool` | For `loop` nodes with a `body`: after each iteration's `bash` child with id `review` (which runs `loop review:run --wait`), parse its output into `{{.Review.*}}`. See [Review loops](workflows.md#review-loops). |
 | `body` | `NodeDef[]` | Optional child nodes for `loop` nodes. When set, each iteration runs the body sequentially instead of re-running the loop node's own prompt. Children may be `prompt`, `bash` or `plugin` only — nested `loop` and `approval` are rejected by the validator. Mutually exclusive with `prompt`/`prompt_path` on the loop node itself. |
 | `message` | `string` | Approval message for `approval` nodes. Supports templates. |
 | `plugin` | `string` | Plugin id for `plugin` nodes. |

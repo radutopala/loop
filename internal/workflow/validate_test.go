@@ -247,6 +247,43 @@ func (s *ValidateSuite) TestLoopBodyRejectsForwardDependsOn() {
 	require.Contains(s.T(), err.Error(), "second")
 }
 
+func (s *ValidateSuite) TestReviewLoop() {
+	reviewChild := &config.NodeDef{ID: reviewBodyNodeID, Type: config.NodeTypeBash, Script: "loop review:run --wait"}
+	tests := []struct {
+		name    string
+		node    config.NodeDef
+		wantErr string
+	}{
+		{name: "loop with a review bash child", node: config.NodeDef{ID: "loop", Type: config.NodeTypeLoop, Review: true, Body: []*config.NodeDef{
+			reviewChild,
+			{ID: "fix", Type: config.NodeTypePrompt, Prompt: "{{.Review.CommentsJSON}}"},
+		}}},
+		{name: "loop without a review child", node: config.NodeDef{ID: "loop", Type: config.NodeTypeLoop, Review: true, Body: []*config.NodeDef{
+			{ID: "check", Type: config.NodeTypeBash, Script: "loop review:run --wait"},
+		}}, wantErr: `loop "loop": review needs a bash body child with id "review"`},
+		{name: "loop whose review child is a prompt", node: config.NodeDef{ID: "loop", Type: config.NodeTypeLoop, Review: true, Body: []*config.NodeDef{
+			{ID: reviewBodyNodeID, Type: config.NodeTypePrompt, Prompt: "review"},
+		}}, wantErr: `loop "loop": review needs a bash body child`},
+		{name: "loop without a body", node: config.NodeDef{ID: "loop", Type: config.NodeTypeLoop, Review: true, Prompt: "again"},
+			wantErr: `loop "loop": review needs a bash body child`},
+		{name: "not a loop", node: config.NodeDef{ID: "b", Type: config.NodeTypeBash, Script: "true", Review: true},
+			wantErr: `node "b": review is only for loop nodes`},
+		{name: "on a body child", node: config.NodeDef{ID: "loop", Type: config.NodeTypeLoop, Body: []*config.NodeDef{
+			{ID: reviewBodyNodeID, Type: config.NodeTypeBash, Script: "loop review:run --wait", Review: true},
+		}}, wantErr: `loop "loop": body child "review" sets review, which belongs on the loop node`},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			err := ValidateWorkflowDef(&config.WorkflowDef{Name: "wf", Nodes: []config.NodeDef{tt.node}})
+			if tt.wantErr == "" {
+				require.NoError(s.T(), err)
+				return
+			}
+			require.ErrorContains(s.T(), err, tt.wantErr)
+		})
+	}
+}
+
 func (s *ValidateSuite) TestPluginNode() {
 	plugin := func(n config.NodeDef) config.NodeDef {
 		n.ID = "n"
