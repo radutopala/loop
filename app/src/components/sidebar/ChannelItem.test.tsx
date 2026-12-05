@@ -174,6 +174,20 @@ describe("ChannelItem", () => {
       expect(screen.getByTestId("sidebar-rollup-running")).toBeTruthy();
     });
 
+    it("fills the rolled-up deck with the selected row's background", () => {
+      renderItem({
+        selected: true,
+        threads: [threadA, threadB],
+        pillsRef: pillsRef([
+          ["gate", ["t1"]],
+          ["ci", ["t2"]],
+        ]),
+      });
+      fireEvent.click(row().querySelector("button")!);
+      const pill = screen.getByTestId("sidebar-rollup").querySelector<HTMLElement>("[data-pill='gate']")!;
+      expect(pill.style.background).toBe(css(darkColors.selectedBg));
+    });
+
     it("shows nothing rolled up when its threads hold nothing", () => {
       renderItem({ threads: [threadA] });
       fireEvent.click(row().querySelector("button")!);

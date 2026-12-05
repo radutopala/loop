@@ -101,9 +101,9 @@ export function ThreadItem({
   const ownRunning = !!(thread.container_running || thread.agent_running || isRunningMapRef?.current?.get(thread.id) || reviewing);
   // A collapsed row shows what its sub-threads hold, after its own pills.
   const below =
-    collapsed && hasChildren
+    collapsed && subThreads && hasChildren
       ? rollupBelow(
-          subThreads ?? NO_THREADS,
+          subThreads,
           threadsByParent,
           pills,
           (p, id) => !!pillsRef?.current?.get(p.kind)?.has(id),

@@ -314,6 +314,20 @@ describe("ThreadItem", () => {
       expect(screen.getByTestId("sidebar-rollup").style.marginLeft).toBe(margin);
     });
 
+    it("fills the rolled-up deck with the selected row's background", () => {
+      renderThread({
+        selected: true,
+        subThreads: subs,
+        pillsRef: pillsRef([
+          ["gate", ["s1"]],
+          ["ci", ["s2"]],
+        ]),
+      });
+      fireEvent.click(chevron());
+      const pill = screen.getByTestId("sidebar-rollup").querySelector<HTMLElement>("[data-pill='gate']")!;
+      expect(pill.style.background).toBe(css(darkColors.selectedBg));
+    });
+
     it("counts a sub-thread running in the chat store as running below", () => {
       renderThread({ subThreads: subs, isRunningMapRef: { current: new Map([["s2", "running"]]) } });
       fireEvent.click(chevron());
