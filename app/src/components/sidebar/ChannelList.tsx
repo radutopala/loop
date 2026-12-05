@@ -30,6 +30,8 @@ interface ChannelListProps {
   isRunningMapRef?: React.RefObject<Map<string, string>>;
   unreadIdsRef?: React.RefObject<Set<string>>;
   pillsRef?: React.RefObject<Map<PillKind, Set<string>>>;
+  /** Shows every row open, collapsed or not, e.g. while a search or filter narrows the tree. */
+  expandAll?: boolean;
 }
 
 export function ChannelList({
@@ -57,6 +59,7 @@ export function ChannelList({
   isRunningMapRef,
   unreadIdsRef,
   pillsRef,
+  expandAll,
 }: ChannelListProps) {
   return (
     <>
@@ -88,6 +91,7 @@ export function ChannelList({
           isRunningMapRef={isRunningMapRef}
           unreadIdsRef={unreadIdsRef}
           pillsRef={pillsRef}
+          expandAll={expandAll}
         />
       )}
       {topLevel.map((channel) => (
@@ -117,6 +121,7 @@ export function ChannelList({
           isRunningMapRef={isRunningMapRef}
           unreadIdsRef={unreadIdsRef}
           pillsRef={pillsRef}
+          expandAll={expandAll}
         />
       ))}
     </>

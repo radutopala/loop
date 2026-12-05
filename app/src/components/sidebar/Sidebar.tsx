@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { forkThread, type TagCount } from "../../api/channels";
 import { setGlobalConfigValue } from "../../api/configApi";
 import { useTheme } from "../../ThemeContext";
@@ -11,6 +11,7 @@ import { ContextMenu } from "../shared/ContextMenu";
 import type { OpenPRHandler } from "../shared/OpenPRs";
 import { pruneToLit } from "./attention";
 import { ChannelList } from "./ChannelList";
+import { pruneCollapsed } from "./collapse";
 import { DescriptionDialog } from "./DescriptionDialog";
 import type { PillKind } from "./pills";
 import { ShownPillsContext, SIDEBAR_PILLS, shownPills } from "./pills";
@@ -210,6 +211,12 @@ export function Sidebar({
   // as recent activity before the next channel refresh brings its newest
   // message's time.
   const seenActiveAtRef = useRef(new Map<string, number>());
+
+  // Forget the collapsed rows that are gone. An empty list is a sidebar
+  // still loading, not one whose rows were all deleted.
+  useEffect(() => {
+    if (channels.length > 0) pruneCollapsed(new Set(channels.map((c) => c.id)));
+  }, [channels]);
 
   const changeTab = useCallback((next: SectionKey) => {
     setTab(next);
@@ -723,6 +730,7 @@ export function Sidebar({
               isRunningMapRef={isRunningMapRef}
               unreadIdsRef={unreadIdsRef}
               pillsRef={pillsRef}
+              expandAll={searching || needsYou}
             />
           )}
         </div>

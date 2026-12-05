@@ -29,3 +29,37 @@ export function pruneToLit<T extends { id: string }>(threadsByParent: Record<str
   }
   return out;
 }
+
+/** What a collapsed row hides: the pills lit on the sessions below it, with
+ *  how many hold each, and whether an agent or review runs down there. */
+export interface Rollup<K> {
+  pills: { kind: K; count: number }[];
+  running: boolean;
+}
+
+/**
+ * Sums up threads and, at any depth, their sub-threads, for a collapsed row
+ * to show what it hides. kinds is the pills in display order; has says
+ * whether a session has one lit.
+ */
+export function rollupBelow<T extends { id: string }, K>(
+  threads: ReadonlyArray<T>,
+  threadsByParent: Record<string, ReadonlyArray<T>> | undefined,
+  kinds: ReadonlyArray<K>,
+  has: (kind: K, id: string) => boolean,
+  running: (session: T) => boolean,
+): Rollup<K> {
+  const counts = new Map<K, number>();
+  let anyRunning = false;
+  const seen = new Set<string>();
+  const stack = [...threads];
+  while (stack.length > 0) {
+    const t = stack.pop() as T;
+    if (seen.has(t.id)) continue;
+    seen.add(t.id);
+    for (const k of kinds) if (has(k, t.id)) counts.set(k, (counts.get(k) ?? 0) + 1);
+    anyRunning ||= running(t);
+    stack.push(...(threadsByParent?.[t.id] ?? []));
+  }
+  return { pills: kinds.filter((k) => counts.has(k)).map((k) => ({ kind: k, count: counts.get(k) as number })), running: anyRunning };
+}

@@ -119,6 +119,14 @@ Right-click the bell to pick the pills. A pill you turn off no longer shows on r
 
 Resting the pointer on a control in the tab bar shows a card like a row's info. The bell's card says whether the list shows all sessions or only the ones that need you, and lists every pill with what it waits on, marking the ones turned off. The task toggle's card says whether task threads are shown or hidden in each tab. A tab's card says what it lists, how many sessions Recent has, and how the bell and the task toggle are set for it.
 
+### Collapsed rows
+
+The chevron on a channel or thread with threads under it folds them away. The choice survives reloads and restarts: the folded rows' ids are stored in `localStorage` under `loop-sidebar-collapsed`, and the ids of channels and threads that no longer exist are dropped once the channel list loads. Opening a session inside a folded row unfolds the rows above it.
+
+A folded row rolls up what's under it, at every depth, so nothing that needs you hides behind a chevron. Each lit pill below it shows once with a dashed border, e.g. `cnf×4` for four threads with a merge conflict. Dashed rolled-up pills stack in a deck after the row's own solid ones, in the same order. A hollow ring after them means an agent or a review is running somewhere below. Turning a pill off from the bell hides it from the roll-up too.
+
+A search or the bell shows every row unfolded, since they already narrow the tree to what you're looking for, and leaves the stored choice alone: clearing them folds the rows again.
+
 ---
 
 ## Selection Mode
@@ -173,7 +181,7 @@ Each channel item (`ChannelItem` component) displays:
 
 | Element | Description |
 |---------|-------------|
-| Collapse chevron | Shown when channel has threads. Rotates 90 degrees when collapsed. Click to toggle. |
+| Collapse chevron | Shown when channel has threads. Rotates 90 degrees when collapsed. Click to toggle; the choice is kept, and a folded row rolls up the pills below it (see [Collapsed rows](#collapsed-rows)). |
 | Hash symbol (`#`) | Channel prefix, dimmed text |
 | Channel name | Truncated with ellipsis. Shows `dir_path.split("/").pop()` if no name set. |
 | Status pills | `rev` (`colors.active`) when a review session is ready, `rev…` (`colors.active`) while a review runs, `ask` (`colors.warning`) when an agent is parked on an `AskUserQuestion` card. Pills come from store refs (`reviewChannelIdsRef`, `askUserChannelIdsRef`) that are kept in sync via WebSocket events and rehydrated on reconnect against `/api/review/sessions` and `/api/asks/pending`. The `rev…` pill comes from the channel's `review_running`, which `/api/channels` reports and each `review.status` event patches. Status pills have no tooltip, so they don't cover the [row info](#row-info) popup, which says why the PR/MR pills are lit; only a plugin badge shows its plugin's title. |

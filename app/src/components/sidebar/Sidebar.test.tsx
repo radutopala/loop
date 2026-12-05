@@ -542,6 +542,35 @@ describe("Sidebar", () => {
     });
   });
 
+  describe("collapsed rows", () => {
+    const collapsedIds = () => JSON.parse(localStorage.getItem("loop-sidebar-collapsed") ?? "null");
+
+    it("forgets the collapsed rows that are gone, once channels load", () => {
+      localStorage.setItem("loop-sidebar-collapsed", JSON.stringify(["a", "gone"]));
+      const { rerender } = setup({ channels: [] });
+      expect(collapsedIds()).toEqual(["a", "gone"]);
+      rerender({ channels: all });
+      expect(collapsedIds()).toEqual(["a"]);
+      expect(threadNames()).toEqual(["bee"]);
+    });
+
+    it("opens collapsed rows while a search narrows the tree", async () => {
+      localStorage.setItem("loop-sidebar-collapsed", JSON.stringify(["a", "a1"]));
+      const { user } = setup();
+      await user.type(screen.getByPlaceholderText("Search..."), "deep");
+      expect(threadNames()).toEqual(["one", "deep"]);
+      await user.clear(screen.getByPlaceholderText("Search..."));
+      expect(threadNames()).toEqual(["bee"]);
+    });
+
+    it("opens collapsed rows under the needs-you filter", () => {
+      localStorage.setItem("loop-sidebar-collapsed", JSON.stringify(["a"]));
+      localStorage.setItem("loop-sidebar-needs-you", "true");
+      setup({ pillsRef: pillsRef([["gate", ["s1"]]]) });
+      expect(threadNames()).toEqual(["one", "deepgate"]);
+    });
+  });
+
   describe("needs you", () => {
     it("shows only the rows with a lit pill, and their parents", () => {
       setup({ pillsRef: pillsRef([["gate", ["s1"]]]) });

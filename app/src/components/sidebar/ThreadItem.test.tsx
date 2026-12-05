@@ -43,7 +43,10 @@ function pillsRef(entries: [PillKind, string[]][]) {
 }
 
 describe("ThreadItem", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
   afterEach(() => vi.restoreAllMocks());
 
   it("shows the session name and selects the thread on click", () => {
@@ -273,6 +276,57 @@ describe("ThreadItem", () => {
       expect(chevron.querySelector("svg")!.style.transform).toBe("rotate(-90deg)");
       fireEvent.click(chevron);
       expect(screen.getByText("sub one")).toBeTruthy();
+    });
+
+    const chevron = () => row().querySelector<HTMLElement>("span[style*='cursor: pointer']")!;
+
+    it("stays collapsed across a remount", () => {
+      const { unmount } = renderThread({ subThreads: subs });
+      fireEvent.click(chevron());
+      unmount();
+      renderThread({ subThreads: subs });
+      expect(screen.queryByText("sub one")).toBeNull();
+    });
+
+    it("shows what its sub-threads hold after its own pills while collapsed", () => {
+      renderThread({
+        subThreads: subs,
+        threadsByParent: { s1: [thread({ id: "g1", name: "grandchild", parent_id: "s1", review_running: true })] },
+        pillsRef: pillsRef([
+          ["ask", ["t1", "s2"]],
+          ["conflict", ["g1"]],
+        ]),
+      });
+      fireEvent.click(chevron());
+      // A closed deck puts its top pill last in the DOM.
+      expect(pillLabels()).toEqual(["ask", "cnf", "ask"]);
+      expect(screen.getByTestId("sidebar-rollup").style.marginLeft).toBe("4px");
+      expect(screen.getByTestId("sidebar-rollup-running")).toBeTruthy();
+    });
+
+    it.each<[string, Partial<Props>, string]>([
+      ["first on an otherwise bare row", {}, "auto"],
+      ["after the row's running dot", { thread: thread({ agent_running: true }) }, "4px"],
+      ["after the row's diff", { thread: thread({ diff_additions: 1 }) }, "4px"],
+    ])("lays the rollup out %s", (_, props, margin) => {
+      renderThread({ subThreads: subs, pillsRef: pillsRef([["gate", ["s1"]]]), ...props });
+      fireEvent.click(chevron());
+      expect(screen.getByTestId("sidebar-rollup").style.marginLeft).toBe(margin);
+    });
+
+    it("counts a sub-thread running in the chat store as running below", () => {
+      renderThread({ subThreads: subs, isRunningMapRef: { current: new Map([["s2", "running"]]) } });
+      fireEvent.click(chevron());
+      expect(screen.getByTestId("sidebar-rollup-running")).toBeTruthy();
+    });
+
+    it("opens a collapsed row under expandAll, down the tree, and ignores the chevron", () => {
+      localStorage.setItem("loop-sidebar-collapsed", JSON.stringify(["t1", "s1"]));
+      renderThread({ subThreads: subs, threadsByParent: { s1: [thread({ id: "g1", name: "grandchild", parent_id: "s1" })] }, expandAll: true });
+      expect(screen.getByText("grandchild")).toBeTruthy();
+      fireEvent.click(chevron());
+      expect(screen.getByText("sub one")).toBeTruthy();
+      expect(JSON.parse(localStorage.getItem("loop-sidebar-collapsed")!)).toEqual(["t1", "s1"]);
     });
 
     it("renders sub-threads without a by-parent map", () => {

@@ -47,7 +47,10 @@ function pillsRef(entries: [PillKind, string[]][]) {
 }
 
 describe("ChannelItem", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
 
   it.each<[string, Partial<Channel>, string]>([
     ["its name", {}, "proj"],
@@ -134,6 +137,57 @@ describe("ChannelItem", () => {
       expect(chevron.querySelector("svg")!.style.transform).toBe("rotate(-90deg)");
       fireEvent.click(chevron);
       expect(screen.getByText("beta")).toBeTruthy();
+    });
+
+    it("stays collapsed across a remount", () => {
+      const props = { threads: [threadA] };
+      const { unmount } = renderItem(props);
+      fireEvent.click(row().querySelector("button")!);
+      unmount();
+      renderItem(props);
+      expect(screen.queryByText("alpha")).toBeNull();
+      expect(row().querySelector("button svg")!.getAttribute("style")).toContain("rotate(-90deg)");
+    });
+
+    it("shows what its threads hold beside its own pills while collapsed", () => {
+      const sub = channel({ id: "s1", name: "sub", parent_id: "t1", agent_running: true });
+      renderItem({
+        threads: [threadA, threadB],
+        threadsByParent: { t1: [sub] },
+        pillsRef: pillsRef([
+          ["gate", ["c1", "t1", "s1"]],
+          ["ci", ["t2"]],
+        ]),
+      });
+      expect(screen.queryByTestId("sidebar-rollup")).toBeNull();
+      fireEvent.click(row().querySelector("button")!);
+      // A closed deck puts its top pill last in the DOM.
+      expect(pillLabels()).toEqual(["gate", "ci", "gate×2"]);
+      const rollup = screen.getByTestId("sidebar-rollup");
+      expect(rollup.querySelector("[data-pill='gate×2']")).toBeTruthy();
+      expect(screen.getByTestId("sidebar-rollup-running")).toBeTruthy();
+    });
+
+    it("counts a thread running in the chat store or a review as running below", () => {
+      renderItem({ threads: [threadA, channel({ id: "t2", name: "beta", parent_id: "c1", review_running: true })], isRunningMapRef: { current: new Map([["t1", "running"]]) } });
+      fireEvent.click(row().querySelector("button")!);
+      expect(screen.getByTestId("sidebar-rollup-running")).toBeTruthy();
+    });
+
+    it("shows nothing rolled up when its threads hold nothing", () => {
+      renderItem({ threads: [threadA] });
+      fireEvent.click(row().querySelector("button")!);
+      expect(screen.queryByTestId("sidebar-rollup")).toBeNull();
+    });
+
+    it("opens a collapsed row under expandAll without forgetting the collapse", () => {
+      localStorage.setItem("loop-sidebar-collapsed", JSON.stringify(["c1"]));
+      renderItem({ threads: [threadA], expandAll: true, pillsRef: pillsRef([["gate", ["t1"]]]) });
+      expect(screen.getByText("alpha")).toBeTruthy();
+      expect(screen.queryByTestId("sidebar-rollup")).toBeNull();
+      fireEvent.click(row().querySelector("button")!);
+      expect(screen.getByText("alpha")).toBeTruthy();
+      expect(JSON.parse(localStorage.getItem("loop-sidebar-collapsed")!)).toEqual(["c1"]);
     });
 
     it("has a spacer and no chevron without threads", () => {
