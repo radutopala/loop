@@ -208,6 +208,9 @@ interface CodeEditorProps {
   /** Asks the agent about the selected lines; the context menu offers it
    *  when set. */
   onAskAgent?: (selection: WalkthroughRange) => void;
+  /** Quotes the selected lines in the chat composer, for the user to ask
+   *  about; the context menu offers it when set. */
+  onQuoteInChat?: (selection: WalkthroughRange) => void;
   /** Where the tab was left, restored as the file opens. */
   tabViewFor?: (pathKey: string) => TabView | undefined;
   /** Called, settled, as the tab's selection or scroll changes, and as
@@ -254,6 +257,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     walkthroughHandlers,
     onSelectionChange,
     onAskAgent,
+    onQuoteInChat,
     tabViewFor,
     onTabViewChange,
     compareWith,
@@ -604,15 +608,13 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
         },
       });
     }
-    const selected = view && onAskAgent ? selectedRange(view.state) : null;
-    if (view && selected && onAskAgent) {
-      // The ask quotes the whole selection, cutting it short itself.
+    const selected = view && (onAskAgent || onQuoteInChat) ? selectedRange(view.state) : null;
+    if (view && selected) {
+      // Both quote the whole selection, cutting it short themselves.
       const { from, to } = view.state.selection.main;
-      items.push({
-        label: "Ask the agent about this",
-        separator: true,
-        onClick: () => onAskAgent({ ...selected, text: view.state.sliceDoc(from, to) }),
-      });
+      const range = () => ({ ...selected, text: view.state.sliceDoc(from, to) });
+      if (onAskAgent) items.push({ label: "Ask the agent about this", separator: true, onClick: () => onAskAgent(range()) });
+      if (onQuoteInChat) items.push({ label: "Quote in chat", separator: !onAskAgent, onClick: () => onQuoteInChat(range()) });
     }
     items.push({
       label: "Select All",

@@ -14,7 +14,7 @@ import { openChannelFile } from "../../utils/openChannelFile";
 import { Spinner } from "../chat/ExplainButton";
 import { HoverTip } from "../chat/HoverTip";
 import { ContextMenu, type MenuItem } from "../shared/ContextMenu";
-import { askAgent, askMessage } from "./askAgent";
+import { askAgent, askMessage, quoteInChat, quoteMessage } from "./askAgent";
 import { CodeEditor, isHtmlFile, isMarkdownFile } from "./CodeEditor";
 import { FileIcon, parsePathKey } from "./EditorFileTree";
 import { loadPreviewModes, type PreviewMode, savePreviewModes } from "./editorPreviewModes";
@@ -280,6 +280,14 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
       const tab = selectedPathRef.current;
       if (!tab) return;
       askAgent(channelId, askMessage(absolutePathRef.current(tab), range.start_line, range.end_line, range.text)).catch(logErr("asking the agent about the selection"));
+    },
+    [channelId],
+  );
+  const handleQuoteInChat = useCallback(
+    (range: WalkthroughRange) => {
+      const tab = selectedPathRef.current;
+      if (!tab) return;
+      quoteInChat(channelId, quoteMessage(absolutePathRef.current(tab), range.start_line, range.end_line, range.text));
     },
     [channelId],
   );
@@ -828,6 +836,7 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
             walkthroughHandlers={walkthroughHandlers}
             onSelectionChange={handleSelectionChange}
             onAskAgent={handleAskAgent}
+            onQuoteInChat={handleQuoteInChat}
             tabViewFor={editorState.tabViewFor}
             onTabViewChange={editorState.saveTabView}
             compareWith={compareWith ?? headDiff ?? null}
