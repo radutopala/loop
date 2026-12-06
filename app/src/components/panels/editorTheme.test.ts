@@ -24,6 +24,13 @@ describe("buildEditorTheme", () => {
     expect(styles).toContain("font-size: 15px");
   });
 
+  it("keeps a language server's hover a scrolling box with code set apart", () => {
+    view = new EditorView({ doc: "x", extensions: buildEditorTheme(darkColors), parent: document.body });
+    const styles = css();
+    expect(styles).toMatch(/\.cm-lsp-hover-tooltip[^{]*\{[^}]*max-width: min\(64em, 90vw\);[^}]*max-height: min\(24em, 50vh\);[^}]*overflow-y: auto/);
+    expect(styles).toMatch(new RegExp(`\\.cm-lsp-hover-tooltip pre[^{]*\\{[^}]*background-color: ${darkColors.bg}`));
+  });
+
   it("falls back to 13px text without a font size", () => {
     view = new EditorView({ doc: "x", extensions: buildEditorTheme(darkColors), parent: document.body });
     expect(css()).toContain("font-size: 13px");

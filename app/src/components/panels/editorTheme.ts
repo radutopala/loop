@@ -86,6 +86,38 @@ export function buildEditorTheme(palette: ColorPalette, editorFontSize?: number)
         border: `1px solid ${tooltipBorder}`,
         color: textColor,
       },
+      // A language server's hover can be a whole page of docs (rust-analyzer
+      // sends std's examples): keep it a box that scrolls, prose in the UI
+      // font, code blocks set apart.
+      ".cm-tooltip .cm-lsp-hover-tooltip": {
+        maxWidth: "min(64em, 90vw)",
+        maxHeight: "min(24em, 50vh)",
+        overflowY: "auto",
+        padding: "4px 10px",
+        fontFamily: fonts.sans,
+        fontSize: "12px",
+        lineHeight: "1.45",
+      },
+      ".cm-lsp-hover-tooltip pre, .cm-lsp-hover-tooltip code": {
+        fontFamily: "'JetBrains Mono', " + fonts.mono,
+      },
+      ".cm-lsp-hover-tooltip pre": {
+        backgroundColor: palette.bg,
+        borderRadius: "4px",
+        padding: "6px 8px",
+        margin: "6px 0",
+        overflowX: "auto",
+        whiteSpace: "pre",
+      },
+      ".cm-lsp-hover-tooltip h1, .cm-lsp-hover-tooltip h2, .cm-lsp-hover-tooltip h3": {
+        fontSize: "13px",
+        margin: "10px 0 4px",
+      },
+      ".cm-lsp-hover-tooltip hr": {
+        border: "none",
+        borderTop: `1px solid ${tooltipBorder}`,
+        margin: "6px 0",
+      },
       ".cm-panels": {
         backgroundColor: palette.surface,
         color: textColor,
