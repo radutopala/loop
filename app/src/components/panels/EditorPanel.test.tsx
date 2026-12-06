@@ -10,7 +10,7 @@ import { ThemeProvider } from "../../ThemeContext";
 import { darkColors } from "../../theme";
 import { logErr } from "../../utils/log";
 import { openChannelFile } from "../../utils/openChannelFile";
-import { askAgent, askMessage } from "./askAgent";
+import { askAgent, askMessage, quoteInChat, quoteMessage } from "./askAgent";
 import { EditorPanel } from "./EditorPanel";
 import { emptyGitLineChanges } from "./editorGitGutter";
 import type { WalkthroughCard, WalkthroughHandlers, WalkthroughRange } from "./editorWalkthrough";
@@ -38,6 +38,7 @@ vi.mock("../../utils/openChannelFile", () => ({
 vi.mock("./askAgent", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./askAgent")>()),
   askAgent: vi.fn(() => Promise.resolve()),
+  quoteInChat: vi.fn(),
 }));
 
 vi.mock("../../lsp/useLsp", async (importOriginal) => ({
@@ -70,6 +71,7 @@ interface CapturedCodeEditorProps {
   walkthroughHandlers: WalkthroughHandlers;
   onSelectionChange: (range: WalkthroughRange | null) => void;
   onAskAgent: (range: WalkthroughRange) => void;
+  onQuoteInChat: (range: WalkthroughRange) => void;
   compareWith: string | null;
   compareSource: "disk" | "head";
   tabSize: number;
@@ -974,14 +976,19 @@ describe("EditorPanel", () => {
       // Ask agent with active tab
       lastCodeEditorProps?.onAskAgent({ start_line: 2, end_line: 4, text: "abc" });
       expect(askAgent).toHaveBeenCalledWith("ch-1", askMessage("/w/app/src/a.ts", 2, 4, "abc"));
+      lastCodeEditorProps?.onQuoteInChat({ start_line: 2, end_line: 4, text: "abc" });
+      expect(quoteInChat).toHaveBeenCalledWith("ch-1", quoteMessage("/w/app/src/a.ts", 2, 4, "abc"));
 
       // With no active tab -> selection sets null, askAgent is no-op
       vi.mocked(askAgent).mockClear();
+      vi.mocked(quoteInChat).mockClear();
       rerenderState({ selectedPath: null });
       lastCodeEditorProps?.onSelectionChange({ start_line: 1, end_line: 1, text: "x" });
       expect(setEditorSelection).toHaveBeenLastCalledWith("ch-1", null);
       lastCodeEditorProps?.onAskAgent({ start_line: 1, end_line: 1, text: "x" });
       expect(askAgent).not.toHaveBeenCalled();
+      lastCodeEditorProps?.onQuoteInChat({ start_line: 1, end_line: 1, text: "x" });
+      expect(quoteInChat).not.toHaveBeenCalled();
 
       // Unmount clears selection
       vi.mocked(setEditorSelection).mockClear();

@@ -604,9 +604,22 @@ describe("CodeEditor", () => {
       expect(view()?.state.doc.toString()).toBe(" one\nline two\nline three\n");
     });
 
-    it("leaves out Ask without a selection to ask about", () => {
-      renderEditor({ onAskAgent: vi.fn(), editorMenu: menuAt });
-      expect(screen.queryByRole("menuitem", { name: "Ask the agent about this" })).toBeNull();
+    it("leaves out Ask and Quote without a selection to ask about", () => {
+      renderEditor({ onAskAgent: vi.fn(), onQuoteInChat: vi.fn(), editorMenu: menuAt });
+      expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Select All", "Find..."]);
+    });
+
+    it.each([
+      ["with Ask", true, ["Copy", "Cut", "Ask the agent about this", "Quote in chat", "Select All", "Find..."]],
+      ["alone", false, ["Copy", "Cut", "Quote in chat", "Select All", "Find..."]],
+    ])("quotes the selection in chat %s", (_name, withAsk, labels) => {
+      const onQuoteInChat = vi.fn();
+      const { view, rerender } = renderEditor({ onQuoteInChat, onAskAgent: withAsk ? vi.fn() : undefined });
+      act(() => view()!.dispatch({ selection: EditorSelection.single(5, 13) }));
+      rerender({ editorMenu: menuAt });
+      expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(labels);
+      fireEvent.click(item("Quote in chat"));
+      expect(onQuoteInChat).toHaveBeenCalledWith({ start_line: 1, end_line: 2, text: "one\nline" });
     });
 
     it("offers Select All and Find that do nothing while no file is open", async () => {
