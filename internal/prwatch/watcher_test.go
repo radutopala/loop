@@ -1282,3 +1282,9 @@ func (s *WatcherSuite) TestAlertedElsewhereNewHead() {
 	require.Empty(s.T(), got.Reason)
 	require.Nil(s.T(), got.Failed)
 }
+
+// A PR watch's prompt is Loop's, so a search for the user's own messages
+// leaves it out.
+func (s *WatcherSuite) TestAuthorIsALoopPrompt() {
+	require.Contains(s.T(), db.LoopPromptAuthors, AuthorID)
+}

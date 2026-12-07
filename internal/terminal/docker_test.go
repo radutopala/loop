@@ -357,9 +357,34 @@ func (s *DockerSuite) TestDefaultShellCmd() {
 }
 
 func (s *DockerSuite) TestPidFileCmd() {
+	const pid = "/tmp/.loop-exec-abc.pid"
+	tests := []struct {
+		name string
+		cmd  []string
+		want []string
+	}{
+		{
+			name: "an explicit command runs as given",
+			cmd:  []string{"claude", "--resume", "x"},
+			want: []string{"/bin/sh", "-c", `echo $$ > "$0"; exec "$@"`, pid, "claude", "--resume", "x"},
+		},
+		{
+			name: "a bash with arguments runs as given",
+			cmd:  []string{"/bin/bash", "-c", "ls"},
+			want: []string{"/bin/sh", "-c", `echo $$ > "$0"; exec "$@"`, pid, "/bin/bash", "-c", "ls"},
+		},
+		{
+			name: "a bare bash is the default shell, reading loop's bashrc",
+			cmd:  []string{"/bin/bash"},
+			want: []string{"/bin/bash", "-c", "echo $$ > " + pid + "; exec /bin/bash --rcfile /etc/loop/bashrc -i"},
+		},
+	}
 	c := &DockerExecClient{}
-	cmd := c.PidFileCmd("/tmp/.loop-exec-abc.pid", []string{"claude", "--resume", "x"})
-	require.Equal(s.T(), []string{"/bin/sh", "-c", `echo $$ > "$0"; exec "$@"`, "/tmp/.loop-exec-abc.pid", "claude", "--resume", "x"}, cmd)
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			require.Equal(s.T(), tt.want, c.PidFileCmd(pid, tt.cmd))
+		})
+	}
 }
 
 func (s *DockerSuite) TestExecCreateNoTTY() {

@@ -163,10 +163,13 @@ type terminalWSConn struct {
 	rootDirs func(ctx context.Context, channelID string) ([]string, error)
 	// mkdirAll creates a channel's work dir for a host shell.
 	mkdirAll func(path string, perm os.FileMode) error
-	logger   *slog.Logger
-	writeMu  sync.Mutex
-	stopOnce sync.Once
-	stopCh   chan struct{}
+	// historyEnv returns the env that makes a host shell share a channel's
+	// history; nil leaves the shell's own. May be nil.
+	historyEnv func(channelID string) []string
+	logger     *slog.Logger
+	writeMu    sync.Mutex
+	stopOnce   sync.Once
+	stopCh     chan struct{}
 
 	sessionID     string
 	outputCh      <-chan []byte
@@ -591,6 +594,15 @@ func (t *terminalWSConn) isLoopWorkDir(dir string) bool {
 	return t.loopDir != "" && filepath.Base(dir) == "work" && filepath.Dir(filepath.Dir(dir)) == t.loopDir
 }
 
+// shellHistoryEnv returns the env that gives a host shell channelID's
+// history.
+func (t *terminalWSConn) shellHistoryEnv(channelID string) []string {
+	if t.historyEnv == nil {
+		return nil
+	}
+	return t.historyEnv(channelID)
+}
+
 func (t *terminalWSConn) handleCreateHost(ctx context.Context, msg wsControlMessage) {
 	if t.hostManager == nil {
 		t.sendError("host terminal not configured", wsErrCodeSessionFailed)
@@ -640,7 +652,7 @@ func (t *terminalWSConn) handleCreateHost(ctx context.Context, msg wsControlMess
 
 	t.detachCurrent()
 
-	sid, output, history, done, err := t.hostManager.CreateSession(ctx, dirPath, nil)
+	sid, output, history, done, err := t.hostManager.CreateSessionWithEnv(ctx, dirPath, nil, t.shellHistoryEnv(msg.ChannelID))
 	if err != nil {
 		t.sendError(err.Error(), wsErrCodeSessionFailed)
 		return
@@ -1162,6 +1174,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	tc := newTerminalWSConn(conn, s.termManager, s.hostTermManager, s.containerRegistry, s.cmdBuilder, s.store, s.loopDir, s.termDelays, s.logger)
 	tc.rootDirs = s.allDirPaths
 	tc.mkdirAll = s.sys.MkdirAll
+	tc.historyEnv = s.hostHistoryEnv
 	tc.releaseShell = s.releaseShell
 	tc.claimShell = s.claimShell
 	if s.agentRegistry != nil {

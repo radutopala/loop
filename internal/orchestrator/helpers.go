@@ -84,8 +84,11 @@ func taskPromptWithHeader(taskID int64, prompt string) string {
 	return fmt.Sprintf("task #%d\n%s", taskID, prompt)
 }
 
+// scheduledTaskAuthorID authors a scheduled task's prompt.
+const scheduledTaskAuthorID = "scheduled-task"
+
 func storeUserTaskPrompt(ctx context.Context, store db.Store, broadcaster events.Broadcaster, channelID, content string) {
-	storeUserPrompt(ctx, store, broadcaster, channelID, "scheduled-task", "scheduled task", content)
+	storeUserPrompt(ctx, store, broadcaster, channelID, scheduledTaskAuthorID, "scheduled task", content)
 }
 
 // storeUserPrompt is storeUserTaskPrompt for any author. It returns the

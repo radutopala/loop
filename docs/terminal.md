@@ -29,6 +29,18 @@ Paste an image into any terminal pane (⌘/Ctrl-V). Loop saves it under the work
 
 While a Chat Terminal pane's session is running, its footer has the same **»** button as the chat composer, next to the `#` prompt-shortcut picker. Clicking it types `continue` into the agent and presses Enter, so it carries on where it stopped. Shell panes don't run Claude, so they don't get it.
 
+### Shell History
+
+A channel's shells keep one history between them, in Loop's database, so ↑ and Ctrl-R find a command run in another pane, even one still open, or before a restart. Its threads and worktree threads share it. Its Docker shells keep one history and its Host shells another, since a command from one often doesn't run in the other. The history goes when the channel is deleted.
+
+- Each prompt stores the command just run and adds the ones the channel's other shells ran since. ↑ and Ctrl-R sync first too, at most once a second, so a command typed in one pane is a ↑ away in the next.
+  - zsh syncs on ↑ only from an empty line, not while you walk the history or search for a typed prefix.
+  - bash 3 (macOS's `/bin/bash`) can't sync from a key: there, the other shells' commands arrive at the next prompt. Press Enter on an empty line to fetch them.
+- The history isn't kept in the project, so a command with a secret in it can't end up in a commit. A command starting with a space isn't kept when the shell ignores those (`HISTCONTROL=ignorespace` in bash, `HIST_IGNORE_SPACE` in zsh).
+- [`shell_history`](configuration.md#shell-history) turns it off for Docker shells (`docker: false`) or Host shells (`host: false`): those keep their own history again, the container's going when the container does, and a Host shell's being your usual `~/.zsh_history` or `~/.bash_history`. A shell already open keeps what it loaded until it's reopened. `size` (default `10000`) is how many commands each history keeps; `0` turns both off.
+- A shell loads the shared history at its first prompt, after your own startup files: until Loop answers, it keeps the history file they set. A Host shell opened outside a channel keeps its own history.
+- A Docker shell's bash runs `loop history:init bash` from `/etc/loop/bashrc`, after your `.bashrc`. A Host shell's zsh reads your own `.zshenv`, `.zprofile` and `.zshrc` (from your `ZDOTDIR` too) through a startup dir Loop writes to `~/.loop/zsh/`, then loads the history; a Host shell's bash loads it from `PROMPT_COMMAND`. Both sync through [`POST /api/shell-history/sync`](api.md#post-apishell-historysync). Windows shells keep their own history.
+
 ---
 
 ## WebSocket Protocol
@@ -331,7 +343,7 @@ Managed by `HostExecClient` which runs shell processes directly on the host mach
 
 Uses `creack/pty` to start processes with a pseudo-terminal:
 
-- **ExecCreate:** Prepares the command with `Setsid: true` (new process group). Validates the command via `exec.LookPath`.
+- **ExecCreate:** Prepares the command with `Setsid: true` (new process group). Validates the command via `exec.LookPath`. When a session names a channel's [shell history](#shell-history), sets the shell to load it: `PROMPT_COMMAND` for bash, and for zsh a `ZDOTDIR` startup dir it writes first.
 - **ExecAttach:** Starts the process via `pty.Start` and returns a `hostPTYConn` wrapping the PTY file descriptor.
 - **ExecResize:** Uses `pty.Setsize` to change the PTY window size.
 - **Cleanup (hostPTYConn.Close):**

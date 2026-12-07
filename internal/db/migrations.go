@@ -725,6 +725,18 @@ var migrations = []migration{
 	// container_id is the container the agent run that wrote the row ran
 	// in: a path a tool used there names a file in that container.
 	sqlMigration(`ALTER TABLE messages ADD COLUMN container_id TEXT NOT NULL DEFAULT ''`),
+	// shell_history is the commands run in a channel's terminal shells,
+	// its threads' and worktree threads' among them, shared live between
+	// them; target is docker or host.
+	sqlMigration(`CREATE TABLE IF NOT EXISTS shell_history (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		channel_id TEXT NOT NULL,
+		target TEXT NOT NULL,
+		session TEXT NOT NULL,
+		command TEXT NOT NULL,
+		created_at TIMESTAMP NOT NULL
+	)`),
+	sqlMigration(`CREATE INDEX IF NOT EXISTS idx_shell_history_channel ON shell_history(channel_id, target, id)`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

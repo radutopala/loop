@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -148,8 +149,14 @@ func (c *DockerExecClient) DefaultShellCmd(pidFile string) []string {
 }
 
 // PidFileCmd returns cmd wrapped to write its PID to pidFile first, so an
-// explicit command can be killed the way the default shell is.
+// explicit command can be killed the way the default shell is. A bare
+// /bin/bash, which the Docker Shell and chat shell panes ask for, is the
+// default shell, so it reads /etc/loop/bashrc too, and shares the
+// channel's history.
 func (c *DockerExecClient) PidFileCmd(pidFile string, cmd []string) []string {
+	if slices.Equal(cmd, []string{"/bin/bash"}) {
+		return c.DefaultShellCmd(pidFile)
+	}
 	return append([]string{"/bin/sh", "-c", `echo $$ > "$0"; exec "$@"`, pidFile}, cmd...)
 }
 

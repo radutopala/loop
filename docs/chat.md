@@ -92,6 +92,7 @@ Only replies that recorded their place in the session can be forked: replies str
 The magnifier at the top right of the chat, or <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> while the chat has focus, opens a find bar above the messages:
 
 - It searches every message in the channel, including ones not loaded yet. The match is case-insensitive and literal: `%` and `_` match only themselves.
+- The **All / Me / Agent** pill picks whose messages are searched. **Me** finds only what you sent: the prompts Loop writes itself, such as a scheduled task's or a PR watch's, are left out.
 - The count shows the current match and the total, as `N / M`, newest first. It shows `no matches` when nothing matches.
 - <kbd>Enter</kbd> or the up arrow steps to an older match. <kbd>Shift</kbd>+<kbd>Enter</kbd> or the down arrow steps to a newer one. Both ends wrap.
 - Each match is shown the way a message link shows its message: older messages are paged in until it's loaded, then it's scrolled into view and highlighted. Its `#id` label copies the link to it.
@@ -718,6 +719,7 @@ The chat view tracks whether the user is scrolled to the bottom.
 - **Auto-scroll disabled:** If the user scrolls up (more than 40px from the bottom), auto-scroll is paused.
 - **Re-enabling:** Scrolling back to the bottom re-enables auto-scroll. Sending a message calls `scrollToBottom()` which re-enables auto-scroll.
 - **Jump to latest:** While scrolled up, a `↓ Jump to latest` pill floats centered above the bottom edge (above the [trigger quote](#trigger-quote) when it shows). A click goes straight to the latest message, without a smooth scroll, and re-enables auto-scroll; the pill goes once the view is at the bottom.
+- **Your messages:** With two or more of your messages loaded, or one and older messages still to load, an up/down pair sits in a small drawer on the composer's right edge. ↑ goes to the nearest message you sent above the view's top, paging older messages in until it finds one, ↓ to the next one below it, straight there rather than with a smooth scroll, and marks it as a search does. A button with nowhere to go is dimmed.
 
 ### Scroll Detection
 

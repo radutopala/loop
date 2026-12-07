@@ -767,6 +767,12 @@ func (r *DockerRunner) createAndStartContainer(
 	downloadsDir := DownloadsDir(baseCfg.LoopDir, channelID)
 	binds = append(binds, downloadsDir+":"+downloadsDir+":ro")
 
+	// A shell container's bash shares its channel's Docker shell history
+	// (see /etc/loop/bashrc).
+	if cType == ContainerTypeShell && baseCfg.ShellHistory.DockerOn() {
+		env = append(env, EnvShellHistory+"=1")
+	}
+
 	containerName = r.containerName(channelID, dirPath)
 
 	// Per-container bearer token authenticates HTTP callbacks from the

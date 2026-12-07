@@ -459,6 +459,7 @@ type deleteStep struct {
 var deleteChannelSteps = []deleteStep{
 	{`DELETE FROM messages WHERE channel_id = \?`, "deleting messages for channel"},
 	{`DELETE FROM quality_snapshots WHERE channel_id = \?`, "deleting quality snapshots for channel"},
+	{`DELETE FROM shell_history WHERE channel_id = \?`, "deleting shell history for channel"},
 	{`DELETE FROM messages WHERE channel_id IN \(SELECT channel_id FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(\?\)\)`, "deleting hidden thread messages"},
 	{`DELETE FROM quality_snapshots WHERE channel_id IN \(SELECT channel_id FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(\?\)\)`, "deleting hidden thread quality snapshots"},
 	{`DELETE FROM learn_proposals WHERE channel_id IN \(\?\)`, "deleting learn proposals"},

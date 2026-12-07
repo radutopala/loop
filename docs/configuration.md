@@ -76,6 +76,16 @@ Both `claude_model` and `claude_effort` can additionally be **overridden per cha
 | `live_session_platforms` | `[]string` | `[]` | Platforms whose channels get live sessions (`"local"`, `"discord"`, `"slack"`). Empty means all. |
 | `live_session_idle_sec` | `int` | `600` | Stop a live session after this many seconds without a turn or background task; the next message starts it again on the same session. `0` never stops it. |
 
+#### Shell History
+
+A channel's terminal shells, with its threads' and worktree threads', share one history in Loop's database, its Docker and its Host shells apart. See [Shell History](terminal.md#shell-history). Global only, grouped under `"shell_history"`:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `shell_history.docker` | `bool` | `true` | Docker shells share their channel's history. `false` leaves each its own, gone with its container. |
+| `shell_history.host` | `bool` | `true` | Host shells share their channel's history. `false` leaves them your own history file, such as `~/.zsh_history`. |
+| `shell_history.size` | `int` | `10000` | Commands a channel's Docker and Host history each keep. `0` turns both off. |
+
 #### Browser Automation
 
 Browser settings are grouped under `"browser"`:
@@ -967,6 +977,13 @@ The AWS CLI saves a token in `~/.aws/sso/cache` or `~/.aws/cli/cache` by writing
   //"container_memory_mb": 2048,
   //"container_cpus": 1.0,
   //"container_keep_alive_sec": 300,
+  // Terminal shell history: a channel's shells, with its threads' and worktree
+  // threads', share one history in Loop's database, Docker and Host shells apart.
+  //"shell_history": {
+  //  "docker": true, // false = each Docker shell keeps its own, gone with its container
+  //  "host": true, // false = Host shells use your own history file, e.g. ~/.zsh_history
+  //  "size": 10000 // commands each keeps; 0 = both off
+  //},
   //"live_sessions": true, // run chat turns in one long-lived claude process per channel; false = a container per turn
   //"live_session_platforms": [], // platforms whose channels get live sessions ("local", "discord", "slack"); empty = all
   //"live_session_idle_sec": 600, // stop an idle live session after this long (the next message starts it again); 0 = never

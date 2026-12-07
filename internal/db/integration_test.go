@@ -469,7 +469,8 @@ func (s *IntegrationSuite) TestSearchChannelMessagesMatchesLiterally() {
 	otherChatID := seedChannel(s.T(), store, "ch2")
 	ids := map[string]int64{}
 	insert := func(chat int64, channel, msgID, content string) {
-		m := &Message{ChatID: chat, ChannelID: channel, MsgID: msgID, Content: content, Kind: MessageKindMessage, CreatedAt: time.Now()}
+		// The agent wrote b; the user the rest.
+		m := &Message{ChatID: chat, ChannelID: channel, MsgID: msgID, Content: content, IsBot: msgID == "b", Kind: MessageKindMessage, CreatedAt: time.Now()}
 		require.NoError(s.T(), store.InsertMessage(ctx, m))
 		ids[msgID] = m.ID
 	}
@@ -477,19 +478,28 @@ func (s *IntegrationSuite) TestSearchChannelMessagesMatchesLiterally() {
 	insert(chatID, "ch1", "b", "deploy at 50x off")
 	insert(chatID, "ch1", "c", "snake_case deploy")
 	insert(otherChatID, "ch2", "d", "deploy elsewhere")
+	// Prompts Loop wrote, which aren't the user's; a live session's turn is.
+	for _, author := range append([]string{"loop-live"}, LoopPromptAuthors...) {
+		m := &Message{ChatID: chatID, ChannelID: "ch1", MsgID: author, AuthorID: author, Content: "deploy from " + author, Kind: MessageKindMessage, CreatedAt: time.Now()}
+		require.NoError(s.T(), store.InsertMessage(ctx, m))
+		ids[author] = m.ID
+	}
 	require.NoError(s.T(), store.InsertAgentEvent(ctx, &Message{ChatID: chatID, ChannelID: "ch1", Content: "deploy tool call", Kind: MessageKindToolUse, CreatedAt: time.Now()}))
 
 	tests := []struct {
-		query string
-		want  []int64
+		query  string
+		author MessageAuthor
+		want   []int64
 	}{
-		{query: "DEPLOY", want: []int64{ids["c"], ids["b"], ids["a"]}},
+		{query: "DEPLOY AT", want: []int64{ids["b"], ids["a"]}},
 		{query: "50%", want: []int64{ids["a"]}},
 		{query: "e_c", want: []int64{ids["c"]}},
 		{query: "nothing", want: nil},
+		{query: "deploy", author: AuthorUser, want: []int64{ids["loop-live"], ids["c"], ids["a"]}},
+		{query: "deploy", author: AuthorAgent, want: []int64{ids["b"]}},
 	}
 	for _, tc := range tests {
-		got, err := store.SearchChannelMessages(ctx, "ch1", tc.query, 10)
+		got, err := store.SearchChannelMessages(ctx, "ch1", tc.query, tc.author, 10)
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), tc.want, got, tc.query)
 	}

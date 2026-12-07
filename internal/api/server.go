@@ -101,6 +101,8 @@ type QueueResumer interface {
 
 // serverSystem abstracts OS operations needed by Server.
 type serverSystem interface {
+	// Executable is the loop binary a host shell runs to sync its history.
+	Executable() (string, error)
 	Stat(name string) (os.FileInfo, error)
 	Lstat(name string) (os.FileInfo, error)
 	ReadFile(name string) ([]byte, error)
@@ -730,6 +732,7 @@ func (s *Server) registerSystemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/browser/profile/reset", s.browser.handleBrowserProfileReset)
 	mux.HandleFunc("GET /api/browser/cookies/sources", s.browser.handleBrowserCookieSources)
 	mux.HandleFunc("POST /api/browser/cookies/import", s.browser.handleBrowserCookieImport)
+	mux.HandleFunc("POST /api/shell-history/sync", s.handleShellHistorySync)
 	mux.HandleFunc("GET /api/dictation/status", s.handleDictationStatus)
 	mux.HandleFunc("POST /api/dictation/model", s.handleDictationModel)
 	mux.HandleFunc("GET /api/dictation/stream", s.handleDictationStream)

@@ -1503,3 +1503,32 @@ func (s *RunnerSuite) TestClaudeCmdBuilderDefaultTranscriptCheck() {
 	got := builder.BuildInteractiveCmd("ch-1", s.T().TempDir(), "", "sess-never-existed", "", true)
 	require.NotContains(s.T(), got, "--resume")
 }
+
+func (s *RunnerSuite) TestCreateShellContainerHistory() {
+	ctx := context.Background()
+	tests := []struct {
+		name string
+		hist config.ShellHistoryConfig
+		want bool
+	}{
+		{"shares the channel's history", config.ShellHistoryConfig{Docker: true, Host: true, Size: 50}, true},
+		{"keeps bash's own while Docker shells' is off", config.ShellHistoryConfig{Host: true, Size: 50}, false},
+		{"keeps bash's own with no size", config.ShellHistoryConfig{Docker: true, Host: true}, false},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			s.cfg.ShellHistory = tt.hist
+			var got *ContainerConfig
+			s.client.On("ContainerCreate", ctx, mock.MatchedBy(func(cfg *ContainerConfig) bool {
+				got = cfg
+				return true
+			}), mock.Anything).Return(testContainerID, nil)
+			s.client.On("ContainerStart", ctx, testContainerID).Return(nil)
+
+			_, err := s.runner.CreateShellContainer(ctx, "ch-1", "/home/testuser/proj", "")
+			require.NoError(s.T(), err)
+			require.Equal(s.T(), tt.want, slices.Contains(got.Env, EnvShellHistory+"=1"))
+		})
+	}
+}

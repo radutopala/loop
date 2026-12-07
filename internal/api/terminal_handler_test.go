@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+
+	"github.com/radutopala/loop/internal/config"
 )
 
 type MockTerminalManager struct {
@@ -124,6 +126,8 @@ func (s *TerminalHandlerSuite) SetupTest() {
 	s.srv = nilServer()
 	s.srv.termDelays = fastTerminalDelays()
 	s.srv.SetTerminalManager(s.terminal)
+	// A config of its own, not the machine's: shell history is off in it.
+	s.srv.configs.load = func() (*config.Config, error) { return &config.Config{}, nil }
 }
 
 // fastTerminalDelays keeps a pane's waits short, so tests needn't sleep

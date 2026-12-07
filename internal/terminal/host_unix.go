@@ -8,11 +8,15 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/creack/pty"
+
+	"github.com/radutopala/loop/internal/shellhistory"
 )
 
 // hostExec holds state for a single host exec process.
@@ -26,6 +30,10 @@ type hostPlatform struct {
 	ptyStart              func(cmd *exec.Cmd) (*os.File, error)
 	ptySetsize            func(f *os.File, sz *pty.Winsize) error
 	processCleanupTimeout time.Duration
+	// mkdirAll and writeFile write the zsh startup shim a shell with a
+	// history of its own reads.
+	mkdirAll  func(path string, perm os.FileMode) error
+	writeFile func(name string, data []byte, perm os.FileMode) error
 }
 
 // platformDefaults sets the Unix-specific defaults on HostExecClient.
@@ -45,12 +53,21 @@ func platformDefaults(c *HostExecClient) {
 	c.ptyStart = pty.Start
 	c.ptySetsize = pty.Setsize
 	c.processCleanupTimeout = 3 * time.Second
+	c.mkdirAll = os.MkdirAll
+	c.writeFile = os.WriteFile
 }
 
 // ExecCreate creates a new exec process. The dirPath parameter
 // is used as the working directory. The process is not started until
 // ExecAttach is called.
-func (c *HostExecClient) ExecCreate(_ context.Context, dirPath string, cmd []string, _ bool) (string, error) {
+func (c *HostExecClient) ExecCreate(ctx context.Context, dirPath string, cmd []string, tty bool) (string, error) {
+	return c.ExecCreateWithEnv(ctx, dirPath, cmd, nil, tty)
+}
+
+// ExecCreateWithEnv is ExecCreate with env set over the inherited
+// environment. shellhistory.EnvChannel in env makes the shell share that
+// channel's history (see withHistory).
+func (c *HostExecClient) ExecCreateWithEnv(_ context.Context, dirPath string, cmd, extra []string, _ bool) (string, error) {
 	if len(cmd) == 0 {
 		shell := c.defaultShell()
 		cmd = append([]string{shell}, c.defaultShellArgs()...)
@@ -73,6 +90,10 @@ func (c *HostExecClient) ExecCreate(_ context.Context, dirPath string, cmd []str
 		// `claude` launched in a Host Shell keeps its TUI pinned. Skipped if the
 		// user already set it in their own environment.
 		env = append(env, "CLAUDE_CODE_NO_FLICKER=1")
+	}
+	env, err = c.withHistory(cmd[0], env, extra)
+	if err != nil {
+		return "", err
 	}
 	command.Env = env
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -184,4 +205,33 @@ func (h *hostPTYConn) Close() error {
 		closeErr = h.pty.Close()
 	})
 	return closeErr
+}
+
+// withHistory returns env with extra over it. When extra names a shell
+// history channel, shell also runs the shell history init; for a zsh, the
+// startup shim in extra's EnvHistoryShim dir is written first.
+func (c *HostExecClient) withHistory(shell string, env, extra []string) ([]string, error) {
+	shim := envValue(extra, EnvHistoryShim)
+	var rest []string
+	for _, kv := range extra {
+		if !strings.HasPrefix(kv, EnvHistoryShim+"=") {
+			rest = append(rest, kv)
+		}
+	}
+	env = mergeEnv(env, rest)
+	if envValue(rest, shellhistory.EnvChannel) == "" {
+		return env, nil
+	}
+	hist, files := shellHistoryEnv(shell, shim, env)
+	if files != nil {
+		if err := c.mkdirAll(shim, 0o700); err != nil {
+			return nil, fmt.Errorf("creating zsh startup dir: %w", err)
+		}
+		for name, body := range files {
+			if err := c.writeFile(filepath.Join(shim, name), []byte(body), 0o600); err != nil {
+				return nil, fmt.Errorf("writing zsh startup file: %w", err)
+			}
+		}
+	}
+	return mergeEnv(env, hist), nil
 }

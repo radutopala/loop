@@ -10,6 +10,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -17,6 +20,8 @@ import (
 	"github.com/creack/pty"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+
+	"github.com/radutopala/loop/internal/shellhistory"
 )
 
 type HostSuite struct {
@@ -560,4 +565,99 @@ func (s *HostSuite) TestExecCreateSetsNoFlickerDefault() {
 	he := s.client.execs[id]
 	s.client.mu.Unlock()
 	require.Contains(s.T(), he.cmd.Env, "CLAUDE_CODE_NO_FLICKER=1")
+}
+
+func (s *HostSuite) TestExecCreateWithEnvHistory() {
+	errBoom := errors.New("boom")
+	const shim = "/loop/zsh"
+	histEnv := []string{shellhistory.EnvChannel + "=ch-1", shellhistory.EnvBin + "=/bin/loop", EnvHistoryShim + "=" + shim}
+	tests := []struct {
+		name      string
+		shell     string
+		extra     []string
+		mkdirErr  error
+		writeErr  error
+		wantErr   string
+		wantEnv   []string
+		noEnv     []string
+		wantDirs  []string
+		wantFiles []string
+	}{
+		{
+			name:    "no channel leaves the shell's history alone, with the other env",
+			shell:   "/bin/bash",
+			extra:   []string{"FOO=bar", EnvHistoryShim + "=" + shim},
+			wantEnv: []string{"FOO=bar"},
+			noEnv:   []string{"PROMPT_COMMAND", "ZDOTDIR", EnvHistoryShim},
+		},
+		{
+			name:    "bash boots the init",
+			shell:   "/bin/bash",
+			extra:   histEnv,
+			wantEnv: []string{shellhistory.EnvChannel + "=ch-1", shellhistory.EnvBin + "=/bin/loop"},
+			noEnv:   []string{"ZDOTDIR", EnvHistoryShim},
+		},
+		{
+			name:      "zsh reads its startup files through the shim",
+			shell:     "/bin/zsh",
+			extra:     histEnv,
+			wantEnv:   []string{"ZDOTDIR=" + shim, shellhistory.EnvChannel + "=ch-1"},
+			noEnv:     []string{EnvHistoryShim},
+			wantDirs:  []string{shim},
+			wantFiles: []string{shim + "/.zprofile", shim + "/.zshenv", shim + "/.zshrc"},
+		},
+		{
+			name:     "the zsh shim dir can't be made",
+			shell:    "/bin/zsh",
+			extra:    histEnv,
+			mkdirErr: errBoom,
+			wantErr:  "creating zsh startup dir: boom",
+		},
+		{
+			name:     "a zsh shim file can't be written",
+			shell:    "/bin/zsh",
+			extra:    histEnv,
+			writeErr: errBoom,
+			wantErr:  "writing zsh startup file: boom",
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			c := NewHostExecClient()
+			c.lookPath = func(string) (string, error) { return tt.shell, nil }
+			var dirs, files []string
+			c.mkdirAll = func(path string, perm os.FileMode) error {
+				require.Equal(s.T(), os.FileMode(0o700), perm)
+				dirs = append(dirs, path)
+				return tt.mkdirErr
+			}
+			c.writeFile = func(name string, data []byte, perm os.FileMode) error {
+				require.Equal(s.T(), os.FileMode(0o600), perm)
+				require.NotEmpty(s.T(), data)
+				files = append(files, name)
+				return tt.writeErr
+			}
+
+			id, err := c.ExecCreateWithEnv(context.Background(), "/tmp", []string{tt.shell, "-l"}, tt.extra, true)
+			if tt.wantErr != "" {
+				require.EqualError(s.T(), err, tt.wantErr)
+				require.Empty(s.T(), c.execs)
+				return
+			}
+			require.NoError(s.T(), err)
+			env := c.execs[id].cmd.Env
+			for _, kv := range tt.wantEnv {
+				require.Contains(s.T(), env, kv)
+			}
+			for _, key := range tt.noEnv {
+				require.Equal(s.T(), envValue(os.Environ(), key), envValue(env, key), "%s is the inherited one", key)
+			}
+			if filepath.Base(tt.shell) == "bash" && envValue(tt.extra, shellhistory.EnvChannel) != "" {
+				require.True(s.T(), strings.HasPrefix(envValue(env, "PROMPT_COMMAND"), shellhistory.BashBoot))
+			}
+			require.Equal(s.T(), tt.wantDirs, dirs)
+			slices.Sort(files)
+			require.Equal(s.T(), tt.wantFiles, files)
+		})
+	}
 }

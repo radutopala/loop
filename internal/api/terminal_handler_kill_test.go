@@ -133,7 +133,7 @@ func (s *TerminalHandlerSuite) TestHostSessionDetachedOnDisconnect() {
 
 	outCh := make(chan []byte, 64)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, mock.AnythingOfType("string"), []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, mock.AnythingOfType("string"), []string(nil), mock.Anything).
 		Return("host-sess-dc", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("DetachSession", "host-sess-dc", mock.Anything).Return(nil)
 
@@ -194,7 +194,7 @@ func (s *TerminalHandlerSuite) TestHostCreateParentFallbackLoopDir() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, "/tmp/loop-test/ch-thread/work", []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, "/tmp/loop-test/ch-thread/work", []string(nil), mock.Anything).
 		Return("host-fallback-1", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
 
@@ -223,7 +223,7 @@ func (s *TerminalHandlerSuite) TestHostCreateLoopDirFallback() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, "/tmp/loop-test/ch-nodir/work", []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, "/tmp/loop-test/ch-nodir/work", []string(nil), mock.Anything).
 		Return("host-fallback-2", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
 

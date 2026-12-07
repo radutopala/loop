@@ -250,8 +250,8 @@ func (m *MockStore) GetMessagesCursor(ctx context.Context, channelID string, cur
 	return args.Get(0).([]*db.Message), args.Error(1)
 }
 
-func (m *MockStore) SearchChannelMessages(ctx context.Context, channelID, query string, limit int) ([]int64, error) {
-	args := m.Called(ctx, channelID, query, limit)
+func (m *MockStore) SearchChannelMessages(ctx context.Context, channelID, query string, author db.MessageAuthor, limit int) ([]int64, error) {
+	args := m.Called(ctx, channelID, query, author, limit)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
@@ -819,4 +819,14 @@ func (m *MockStore) ListChannelTags(ctx context.Context) ([]db.TagCount, error) 
 	args := m.Called(ctx)
 	tags, _ := args.Get(0).([]db.TagCount)
 	return tags, args.Error(1)
+}
+
+func (m *MockStore) AddShellHistory(ctx context.Context, channelID, target, session, command string, keep int) (int64, error) {
+	args := m.Called(ctx, channelID, target, session, command, keep)
+	return args.Get(0).(int64), args.Error(1)
+}
+
+func (m *MockStore) ListShellHistory(ctx context.Context, channelID, target, session string, after int64, limit int) ([]*db.ShellHistoryEntry, error) {
+	args := m.Called(ctx, channelID, target, session, after, limit)
+	return args.Get(0).([]*db.ShellHistoryEntry), args.Error(1)
 }

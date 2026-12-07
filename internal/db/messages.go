@@ -514,14 +514,53 @@ func (s *SQLiteStore) SearchMessages(ctx context.Context, query string, limit in
 	return scanMessages(rows)
 }
 
-// SearchChannelMessages returns the ids of the channel's messages whose
-// content contains query, newest first. The query is matched literally:
-// LIKE wildcards in it are escaped.
-func (s *SQLiteStore) SearchChannelMessages(ctx context.Context, channelID, query string, limit int) ([]int64, error) {
+// MessageAuthor narrows a search to the messages the user sent or the ones
+// the agent did; AuthorAny keeps both. The user's leave out the prompts Loop
+// writes itself (LoopPromptAuthors).
+type MessageAuthor string
+
+const (
+	AuthorAny   MessageAuthor = ""
+	AuthorUser  MessageAuthor = "user"
+	AuthorAgent MessageAuthor = "agent"
+)
+
+// LoopPromptAuthors are the author ids of the prompts Loop writes into a
+// chat itself: they show as user messages (is_bot = 0), but the user didn't
+// type them. A live session's turns (loop-live) aren't here: the user typed
+// those into the session.
+var LoopPromptAuthors = []string{"scheduled-task", "loop-learn", "loop-explain", "loop-pr", "loop-plugin", "loop-prompt-edit"}
+
+// authorClause returns the condition author adds to a search, and its args.
+func authorClause(author MessageAuthor) (string, []any) {
+	switch author {
+	case AuthorUser:
+		args := make([]any, len(LoopPromptAuthors))
+		for i, a := range LoopPromptAuthors {
+			args[i] = a
+		}
+		return ` AND is_bot = 0 AND author_id NOT IN (?` + strings.Repeat(`, ?`, len(args)-1) + `)`, args
+	case AuthorAgent:
+		return ` AND is_bot = 1`, nil
+	}
+	return "", nil
+}
+
+// ValidAuthor reports whether a is one of the MessageAuthor values.
+func ValidAuthor(a MessageAuthor) bool {
+	return a == AuthorAny || a == AuthorUser || a == AuthorAgent
+}
+
+// SearchChannelMessages returns the ids of the channel's messages from
+// author whose content contains query, newest first. The query is matched
+// literally: LIKE wildcards in it are escaped.
+func (s *SQLiteStore) SearchChannelMessages(ctx context.Context, channelID, query string, author MessageAuthor, limit int) ([]int64, error) {
 	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query)
+	clause, authorArgs := authorClause(author)
+	args := append([]any{channelID, "%" + escaped + "%"}, authorArgs...)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id FROM messages WHERE channel_id = ? AND kind = 'message' AND content LIKE ? ESCAPE '\' ORDER BY id DESC LIMIT ?`,
-		channelID, "%"+escaped+"%", limit,
+		`SELECT id FROM messages WHERE channel_id = ? AND kind = 'message' AND content LIKE ? ESCAPE '\'`+clause+` ORDER BY id DESC LIMIT ?`,
+		append(args, limit)...,
 	)
 	if err != nil {
 		return nil, err
