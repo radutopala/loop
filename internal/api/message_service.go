@@ -25,6 +25,8 @@ type ChannelLister interface {
 	SearchMessages(ctx context.Context, query string, limit int) ([]*db.Message, error)
 	SearchChannelMessages(ctx context.Context, channelID, query string, author db.MessageAuthor, limit int) ([]int64, error)
 	AddShellHistory(ctx context.Context, channelID, target, session, command string, keep int) (int64, error)
+	SaveChannelPR(ctx context.Context, pr *db.ChannelPR) error
+	ListChannelPRs(ctx context.Context) (map[string]*db.ChannelPR, error)
 	ListShellHistory(ctx context.Context, channelID, target, session string, after int64, limit int) ([]*db.ShellHistoryEntry, error)
 	GetMessagesAround(ctx context.Context, channelID string, messageID int64, limit int) ([]*db.Message, error)
 	GetTimeline(ctx context.Context, channelID string, cursorPosition, cursorID int64, limit int) ([]*db.Message, error)

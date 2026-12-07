@@ -1,3 +1,4 @@
+import type { PRInfo as ForgePR } from "../api/git";
 import type { PRAttention } from "../api/pr";
 
 export type { PanelType } from "./panels";
@@ -67,6 +68,8 @@ export interface Channel {
   pr_kind?: string;
   pr_number?: number;
   pr_title?: string;
+  /** The PR of the last lookup of the branch checked out now, shown while it's looked up again; unset without one. */
+  saved_pr?: ForgePR;
 }
 
 /** A plugin's badge on a sidebar row: a short label and its tooltip. */

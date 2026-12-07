@@ -3,6 +3,7 @@ import { useChannelPR, useChannelPRStatus } from "../../hooks/useChannelPR";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import type { Channel } from "../../types";
+import { RefreshIcon } from "../shared/RefreshIcon";
 import { InfoPopup, infoBorder } from "./InfoPopup";
 import { type RowInfoLine, rowInfoLines } from "./rowInfo";
 import { sessionName } from "./sessions";
@@ -26,7 +27,7 @@ export function RowInfoPopup({ channel, anchorRef, hovered }: RowInfoPopupProps)
   const { colors } = useTheme();
   // Looked up only once the pointer rests on the row: each lookup can run gh for
   // seconds, and crossing the sidebar on the way to a chat passes many rows.
-  const pr = useChannelPR(channel.id, channel.branch, hovered, PR_LOOKUP_DELAY_MS);
+  const { pr, refreshing } = useChannelPR(channel.id, channel.branch, channel.saved_pr, hovered, PR_LOOKUP_DELAY_MS);
   // The watcher's status, only for a row with a PR/MR pill to explain.
   const status = useChannelPRStatus(channel.id, hovered && (!!channel.pr_attention || (channel.unresolved_threads ?? 0) > 0));
   const lines = rowInfoLines(channel, pr, status);
@@ -62,6 +63,10 @@ export function RowInfoPopup({ channel, anchorRef, hovered }: RowInfoPopupProps)
               <span style={{ ...label, ...(line.key === "branch" ? { color: colors.active } : {}), display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <RowInfoIcon kind={line.key} />
                 {line.key}
+                {line.key === "pr" && refreshing && (
+                  // Centered on the label's lowercase letters, not its line box.
+                  <RefreshIcon testId="sidebar-row-info-pr-refreshing" color={colors.textDim} style={{ position: "relative", top: 1 }} />
+                )}
               </span>
               <span style={value}>
                 <span data-testid={`sidebar-row-info-${line.key}`} style={line.key === "branch" ? branch : undefined}>

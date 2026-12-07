@@ -109,6 +109,22 @@ describe("InfoPopup", () => {
     expect(remove.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(["mousedown", "dragstart", "wheel"]));
   });
 
+  it("stays closed when the unhover changes its height", () => {
+    // Unhovering drops lines (a PR's "refreshing…", the watcher's status), so
+    // the popup's last render is a different height than the one it sits at.
+    let h = 40;
+    const real = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.testid === "popup" ? rect(0, h) : real.call(this);
+    });
+    const ref = anchorIn();
+    const { rerender } = render(<InfoPopup anchorRef={ref} hovered testId="popup" title="t" />);
+    expect(popup()).toBeTruthy();
+    h = 20;
+    rerender(<InfoPopup anchorRef={ref} hovered={false} testId="popup" title="t" />);
+    expect(popup()).toBeNull();
+  });
+
   it.each([
     ["dark", darkColors.inputBorder],
     ["light", lightColors.bg],

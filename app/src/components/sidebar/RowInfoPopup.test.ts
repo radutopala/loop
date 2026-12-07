@@ -84,6 +84,16 @@ describe("RowInfoPopup's PR lookup", () => {
     expect(shown("pr")).toBeUndefined();
   });
 
+  it("shows the channel's saved PR in the hover's first frame, marked refreshing until the lookup lands", async () => {
+    hover(true, { ...channel, saved_pr: { number: 41, state: "OPEN" } as PRInfo });
+    expect(shown("pr")).toContain("41");
+    expect(testId("sidebar-row-info-pr-refreshing")?.tagName).toBe("svg");
+    await wait(250);
+    expect(lookup).toHaveBeenCalledWith("row");
+    expect(shown("pr")).toContain("42");
+    expect(testId("sidebar-row-info-pr-refreshing")).toBeNull();
+  });
+
   const testId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
 
   it("shows the full name with a trimmed description over the lines, ruled off from them", () => {

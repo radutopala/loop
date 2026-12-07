@@ -737,6 +737,14 @@ var migrations = []migration{
 		created_at TIMESTAMP NOT NULL
 	)`),
 	sqlMigration(`CREATE INDEX IF NOT EXISTS idx_shell_history_channel ON shell_history(channel_id, target, id)`),
+	// channel_prs keeps the last PR/MR lookup of each channel's branch, so
+	// the app shows it at once while it looks the PR up again (see ChannelPR).
+	sqlMigration(`CREATE TABLE IF NOT EXISTS channel_prs (
+		channel_id TEXT PRIMARY KEY,
+		branch     TEXT NOT NULL,
+		pr         TEXT NOT NULL DEFAULT '',
+		checked_at DATETIME NOT NULL
+	)`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

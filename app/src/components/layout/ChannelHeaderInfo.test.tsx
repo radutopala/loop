@@ -23,10 +23,18 @@ function renderInfo(over: Partial<Channel> = {}, hideBranch?: boolean) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  prMock.mockReturnValue(null);
+  prMock.mockReturnValue({ pr: null, refreshing: false });
   commitsMock.mockResolvedValue([]);
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 });
+
+// tip hovers el and returns the hover popup's text, then moves off it.
+async function tip(el: HTMLElement): Promise<string | null> {
+  fireEvent.mouseEnter(el);
+  const text = (await screen.findByTestId("hover-tip")).textContent;
+  fireEvent.mouseLeave(el);
+  return text;
+}
 
 afterEach(() => {
   delete (navigator as { clipboard?: unknown }).clipboard;
@@ -39,23 +47,23 @@ describe("ChannelHeaderInfo", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("shows a channel's path, id and that it has no session", () => {
+  it("shows a channel's path, id and that it has no session", async () => {
     renderInfo({ display_path: "~/proj" });
-    expect(screen.getByText("~/proj").title).toBe("/home/u/proj\nDouble-click to copy path");
+    expect(await tip(screen.getByText("~/proj"))).toBe("Path/home/u/proj\nDouble-click to copy");
     expect(screen.getByLabelText("Channel").textContent).toBe("#");
-    expect(screen.getByText("ch-1").title).toBe("Channel ch-1\nDouble-click to copy");
+    expect(await tip(screen.getByText("ch-1"))).toBe("Channelch-1\nDouble-click to copy");
     expect(screen.getByText("no session")).toBeTruthy();
     expect(screen.queryByTestId("header-ticket")).toBeNull();
     expect(screen.queryByTestId("header-pr")).toBeNull();
     expect(screen.queryByLabelText("Commit")).toBeNull();
-    expect(prMock).toHaveBeenCalledWith("ch-1", "");
+    expect(prMock).toHaveBeenCalledWith("ch-1", "", undefined);
   });
 
-  it("shows the raw path without a display one, and a thread's icon", () => {
+  it("shows the raw path without a display one, and a thread's icon", async () => {
     renderInfo({ parent_id: "ch-0" });
     expect(screen.getByText("/home/u/proj")).toBeTruthy();
     expect(screen.getByLabelText("Thread")).toBeTruthy();
-    expect(screen.getByText("ch-1").title).toBe("Thread ch-1\nDouble-click to copy");
+    expect(await tip(screen.getByText("ch-1"))).toBe("Threadch-1\nDouble-click to copy");
   });
 
   it.each([
@@ -74,6 +82,13 @@ describe("ChannelHeaderInfo", () => {
     expect(selectAll).toHaveBeenCalledWith(el);
   });
 
+  it("explains the session, commit and branch on hover", async () => {
+    renderInfo({ session_id: "sess-9", commit: "abc1234", branch: "main" });
+    expect(await tip(screen.getByText("sess-9"))).toBe("Sessionsess-9\nDouble-click to copy");
+    expect(await tip(screen.getByText("abc1234"))).toBe("Commitabc1234\nDouble-click to copy");
+    expect(await tip(screen.getByText("main", { selector: "span" }))).toBe("Branchmain\nDouble-click to copy");
+  });
+
   it("copies even without a selection to update", () => {
     vi.spyOn(window, "getSelection").mockReturnValue(null);
     renderInfo({ session_id: "sess-9", commit: "abc1234", branch: "main" });
@@ -81,19 +96,28 @@ describe("ChannelHeaderInfo", () => {
     expect(writeText).toHaveBeenCalledTimes(5);
   });
 
-  it("opens the ticket and the PR on click", () => {
-    prMock.mockReturnValue({ number: 12, url: "https://forge.example/pr/12", base_ref: "main", head_ref: "x", state: "OPEN", title: "Fix" });
+  it("opens the ticket and the PR on click", async () => {
+    prMock.mockReturnValue({ pr: { number: 12, url: "https://forge.example/pr/12", base_ref: "main", head_ref: "x", state: "OPEN", title: "Fix" }, refreshing: false });
     renderInfo({ ticket_url: "  https://tickets.example/browse/ABC-7  ", branch: "x" });
     const ticket = screen.getByTestId("header-ticket");
     expect(ticket.textContent).toBe("ABC-7");
+    expect(await tip(ticket)).toBe("Tickethttps://tickets.example/browse/ABC-7\nClick to open");
     fireEvent.click(ticket);
     expect(openMock).toHaveBeenCalledWith("https://tickets.example/browse/ABC-7");
     const pr = screen.getByTestId("header-pr");
     expect(pr.textContent).toBe("PR #12");
-    expect(pr.title).toBe("PR #12 Fix (open)\nhttps://forge.example/pr/12\nClick to open");
+    expect(await tip(pr)).toBe("PR #12 Fix (open)https://forge.example/pr/12\nClick to open");
     expect(screen.getByTestId("header-pr-state").dataset.state).toBe("open");
     fireEvent.click(pr);
     expect(openMock).toHaveBeenCalledWith("https://forge.example/pr/12");
+    expect(screen.queryByTestId("header-pr-refreshing")).toBeNull();
+  });
+
+  it("marks a saved PR shown while it's looked up again", () => {
+    prMock.mockReturnValue({ pr: { number: 12, url: "u", base_ref: "main", head_ref: "x", state: "OPEN" }, refreshing: true });
+    renderInfo({ branch: "x" });
+    expect(screen.getByTestId("header-pr").textContent).toBe("PR #12");
+    expect(screen.getByTestId("header-pr-refreshing")).toBeTruthy();
   });
 
   it("hides the branch when asked, and colors a worktree's", () => {
@@ -113,8 +137,9 @@ describe("ChannelHeaderInfo", () => {
   it("flags a worktree still at its base branch's tip", async () => {
     commitsMock.mockResolvedValue([{ hash: "abc1234def", short: "abc1234", subject: "", author: "", date: "" }]);
     renderInfo({ worktree: true, base_branch: "main", commit: "abc1234", branch: "wt" });
-    expect(await screen.findByText("= main")).toBeTruthy();
+    const flag = await screen.findByText("= main");
     expect(commitsMock).toHaveBeenCalledWith("ch-1", "main", 1);
+    expect(await tip(flag)).toBe('No commits yetThis worktree is still at the same commit as its base branch "main".');
   });
 
   it("matches the base's tip by a hash prefix", async () => {
