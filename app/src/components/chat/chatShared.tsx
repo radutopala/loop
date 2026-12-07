@@ -166,7 +166,7 @@ export function renderInputWithLinks(input: string, toolName: string, channelId:
   let last = 0;
   candidates.forEach((c, i) => {
     if (c.start > last) parts.push(input.slice(last, c.start));
-    parts.push(<FileLink key={`tool-link-${i}`} channelId={channelId} raw={c.raw} line={c.line} checkPath={pathInDir(c.raw, c.start, dirs)} />);
+    parts.push(<FileLink key={`tool-link-${i}`} channelId={channelId} raw={c.raw} line={c.line} endLine={c.endLine} checkPath={pathInDir(c.raw, c.start, dirs)} />);
     last = c.start + c.length;
   });
   if (last < input.length) parts.push(input.slice(last));

@@ -15,6 +15,8 @@ export interface FileLinkProps {
   channelId: string;
   raw: string;
   line: number | null;
+  /** The last line of the range the link names, from line. */
+  endLine?: number | null;
   /** The path to look up, when it differs from raw: raw joined to the dir
    * a shell command moved to. */
   checkPath?: string;
@@ -23,7 +25,7 @@ export interface FileLinkProps {
   label?: string;
 }
 
-export function FileLink({ channelId, raw, line, checkPath, label }: FileLinkProps) {
+export function FileLink({ channelId, raw, line, endLine, checkPath, label }: FileLinkProps) {
   const { colors } = useTheme();
   const containerId = useContext(ContainerContext);
   const path = checkPath ?? raw;
@@ -42,7 +44,7 @@ export function FileLink({ channelId, raw, line, checkPath, label }: FileLinkPro
     };
   }, [channelId, path, containerId]);
 
-  const display = label ?? (line ? `${raw}:${line}` : raw);
+  const display = label ?? (line ? `${raw}:${line}${endLine ? `-${endLine}` : ""}` : raw);
 
   if (status.kind !== "valid") {
     // Render as plain text while pending/unknown/invalid — keeps layout stable.

@@ -269,6 +269,14 @@ describe("MarkdownContent", () => {
       expect(msg().querySelector(":scope > p")?.textContent).toBe("after");
     });
 
+    it("shows a fenced block in a quote as code", () => {
+      renderMarkdown("> a.rs:1-2\n> ```\n> enum List {\n>\n> }\n> ```\n>\n> after");
+      const quote = screen.getByTestId("block-quote");
+      expect(quote.querySelector("pre")?.textContent).toContain("enum List {\n\n}");
+      expect([...quote.querySelectorAll("blockquote > p")].map((p) => p.textContent)).toEqual(["a.rs:1-2", "", "after"]);
+      expect(quote.textContent).not.toContain("```");
+    });
+
     it("copies the quote as text and as markdown", async () => {
       const { user } = renderMarkdown("> first\n>\n> second");
       const quote = screen.getByTestId("block-quote");

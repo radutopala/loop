@@ -21,9 +21,11 @@ export interface ParsedCandidate {
   raw: string;
   /** Optional 1-based line number parsed from a trailing `:N` suffix. */
   line: number | null;
+  /** The last line of a `:N-M` range, else null. */
+  endLine: number | null;
   /** Position of `raw` in the original input string. */
   start: number;
-  /** Length of the entire matched token (including the optional `:N` suffix). */
+  /** Length of the entire matched token (including the optional `:N` or `:N-M` suffix). */
   length: number;
 }
 
@@ -32,7 +34,8 @@ export interface ParsedCandidate {
 //   - absolute paths starting with `/` (e.g. /Users/.../file.go)
 //   - absolute paths of two or more segments without an extension
 //     (/tmp/out1202), when the last doesn't end in "."
-// Optional `:NNN` (or `:LNNN`) line suffix is captured separately so callers can jump.
+// Optional `:NNN` (or `:LNNN`) line suffix is captured separately so callers can jump;
+// a range (`:NNN-MMM`) stays in the link and jumps to its first line.
 //
 // Notes:
 //   - Two-segment minimum prevents matching common URLs ("foo.com")
@@ -40,7 +43,7 @@ export interface ParsedCandidate {
 //   - Trailing punctuation (".", ",", ")", "]", "'", '"', ";", ":") is excluded
 //   - A match never starts right after `/`, `.` or a word char, so a path
 //     inside a URL (https://host/a/b.txt) isn't taken
-const PATH_REGEX = /(?<![\w./])((?:\/|(?:[\w.\-+@]+\/)+)[\w.\-+@]+(?:\/[\w.\-+@]+)*\.[a-zA-Z0-9]{1,8}|\/[\w.\-+@]+(?:\/[\w.\-+@]+)*\/[\w.\-+@]*[\w\-+@])(?::L?(\d+))?(?![\w/])/g;
+const PATH_REGEX = /(?<![\w./])((?:\/|(?:[\w.\-+@]+\/)+)[\w.\-+@]+(?:\/[\w.\-+@]+)*\.[a-zA-Z0-9]{1,8}|\/[\w.\-+@]+(?:\/[\w.\-+@]+)*\/[\w.\-+@]*[\w\-+@])(?::L?(\d+)(?:-L?(\d+))?)?(?![\w/])/g;
 
 export function findCandidatePaths(text: string): ParsedCandidate[] {
   const out: ParsedCandidate[] = [];
@@ -52,9 +55,11 @@ export function findCandidatePaths(text: string): ParsedCandidate[] {
     // Group 1 is required by the regex, so it's always a non-empty match.
     const raw = m[1]!;
     const lineStr = m[2];
+    const endStr = m[3];
     out.push({
       raw,
       line: lineStr ? parseInt(lineStr, 10) : null,
+      endLine: endStr ? parseInt(endStr, 10) : null,
       start: m.index,
       length: m[0].length,
     });
