@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
 
+	"github.com/radutopala/loop/internal/db"
 	"github.com/radutopala/loop/internal/githubapi"
 	"github.com/radutopala/loop/internal/gitlabapi"
 	"github.com/radutopala/loop/internal/gitutil"
@@ -80,10 +82,48 @@ func (s *Server) handleChannelPR(w http.ResponseWriter, r *http.Request) {
 
 	resp := prResponse{Present: pr != nil, PR: pr}
 	s.prLookup.put(dirPath, branch, resp)
+	s.savePR(r.Context(), channelID, branch, pr)
 	if pr != nil && s.prWatch != nil {
 		s.prWatch.Watch(channelID)
 	}
 	writeHTTPJSON(w, http.StatusOK, resp, s.logger)
+}
+
+// savedPRs is every channel's saved PR lookup, by channel id; nil when it
+// can't be read, as the channel list does without.
+func (s *Server) savedPRs(ctx context.Context) map[string]*db.ChannelPR {
+	prs, err := s.store.ListChannelPRs(ctx)
+	if err != nil {
+		s.logger.Warn("reading the saved prs failed", "err", err)
+	}
+	return prs
+}
+
+// savedPR is the PR of a channel's saved lookup when that was of branch;
+// nil when it had none, was of another branch, or can't be read.
+func (s *Server) savedPR(saved *db.ChannelPR, branch string) *githubapi.PRInfo {
+	if saved == nil || saved.PR == "" || branch == "" || saved.Branch != branch {
+		return nil
+	}
+	var pr githubapi.PRInfo
+	if err := json.Unmarshal([]byte(saved.PR), &pr); err != nil {
+		s.logger.Warn("reading the saved pr failed", "channel_id", saved.ChannelID, "err", err)
+		return nil
+	}
+	return &pr
+}
+
+// savePR saves a lookup of branch's PR, nil without one, for the channel
+// list to carry (see savedPR).
+func (s *Server) savePR(ctx context.Context, channelID, branch string, pr *githubapi.PRInfo) {
+	saved := &db.ChannelPR{ChannelID: channelID, Branch: branch, CheckedAt: s.prLookup.now()}
+	if pr != nil {
+		data, _ := json.Marshal(pr)
+		saved.PR = string(data)
+	}
+	if err := s.store.SaveChannelPR(ctx, saved); err != nil {
+		s.logger.Warn("saving the pr failed", "channel_id", channelID, "err", err)
+	}
 }
 
 // lookupBranchPR finds branch's PR, or MR when dirPath's origin is a GitLab

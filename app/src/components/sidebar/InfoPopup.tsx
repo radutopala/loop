@@ -53,13 +53,16 @@ export function InfoPopup({ anchorRef, hovered, testId, title, children }: InfoP
 
   // Center it on the anchor, kept on screen; the arrow still points at the
   // anchor when it's shifted. After every render, since content arriving
-  // late (a row's PR line) makes it taller.
+  // late (a row's PR line) makes it taller. An update of the latest position,
+  // not this render's: the render that unhovers can change the height too
+  // (its PR stops refreshing), and must not bring back the popup the hover's
+  // cleanup just hid.
   useLayoutEffect(() => {
     const el = popupRef.current;
     if (!el || !pos) return;
     const h = el.getBoundingClientRect().height;
     const top = Math.round(Math.max(8, Math.min(pos.mid - h / 2, window.innerHeight - 8 - h)));
-    if (top !== pos.top) setPos({ ...pos, top });
+    if (top !== pos.top) setPos((p) => p && { ...p, top });
   });
 
   if (!pos) return null;

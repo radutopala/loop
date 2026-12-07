@@ -11,6 +11,7 @@ import (
 
 	"github.com/radutopala/loop/internal/container"
 	"github.com/radutopala/loop/internal/db"
+	"github.com/radutopala/loop/internal/githubapi"
 	"github.com/radutopala/loop/internal/gitutil"
 	"github.com/radutopala/loop/internal/review"
 )
@@ -105,6 +106,10 @@ type channelResponse struct {
 	PRKind   string `json:"pr_kind,omitempty"`
 	PRNumber int    `json:"pr_number,omitempty"`
 	PRTitle  string `json:"pr_title,omitempty"`
+	// SavedPR is the PR of the channel's last PR lookup, when that was of
+	// the branch checked out now, so the app shows it at once while it
+	// looks the PR up again; absent otherwise.
+	SavedPR *githubapi.PRInfo `json:"saved_pr,omitempty"`
 }
 
 // homeDisplayPath shows dir under home as ~: "/Users/me/dev/x" → "~/dev/x".
@@ -210,6 +215,7 @@ func (s *Server) handleSearchChannels(w http.ResponseWriter, r *http.Request) {
 
 	reviews := s.reviewSummaries()
 	prFlags := s.prFlags(r.Context())
+	savedPRs := s.savedPRs(r.Context())
 	badges := s.pluginBadgesByChannel(r.Context())
 
 	// Without a home dir the paths show in full.
@@ -353,6 +359,7 @@ func (s *Server) handleSearchChannels(w http.ResponseWriter, r *http.Request) {
 			PRKind:              prFlags[ch.ChannelID].Kind,
 			PRNumber:            prFlags[ch.ChannelID].Number,
 			PRTitle:             prFlags[ch.ChannelID].Title,
+			SavedPR:             s.savedPR(savedPRs[ch.ChannelID], git.Branch),
 		})
 	}
 

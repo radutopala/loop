@@ -157,6 +157,10 @@ describe("fetchChannels", () => {
         review_enabled: true,
         last_activity_at: "2026-01-02T03:04:05Z",
         task_id: 7,
+        pr_kind: "pr",
+        pr_number: 9,
+        pr_title: "Fix",
+        saved_pr: { number: 9, url: "u", base_ref: "dev", head_ref: "main", state: "OPEN" },
       },
       { channel_id: "c2", name: "two", dir_path: "/q", parent_id: "c1", active: false, container_running: false, agent_running: false },
     ]);
@@ -176,6 +180,10 @@ describe("fetchChannels", () => {
       review_enabled: true,
       last_activity_at: Date.parse("2026-01-02T03:04:05Z"),
       task_id: 7,
+      pr_kind: "pr",
+      pr_number: 9,
+      pr_title: "Fix",
+      saved_pr: { number: 9, url: "u", base_ref: "dev", head_ref: "main", state: "OPEN" },
     });
     expect(b).toMatchObject({
       id: "c2",

@@ -20,6 +20,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const none = { pr: null, refreshing: false };
+
 describe("useChannelPR", () => {
   afterEach(() => {
     cleanup();
@@ -33,28 +35,64 @@ describe("useChannelPR", () => {
     await act(async () => {});
     expect(fetchPR).toHaveBeenCalledTimes(1);
     expect(fetchPR).toHaveBeenCalledWith("open");
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual(none);
   });
 
   it("returns the branch's PR when one is present", async () => {
     vi.mocked(fetchPR).mockResolvedValue({ present: true, pr });
     const { result } = renderHook(() => useChannelPR("ch", "feature"));
-    await waitFor(() => expect(result.current).toEqual(pr));
+    await waitFor(() => expect(result.current).toEqual({ pr, refreshing: false }));
   });
 
   it("is null when present comes without a PR", async () => {
     vi.mocked(fetchPR).mockResolvedValue({ present: true });
     const { result } = renderHook(() => useChannelPR("ch", "feature"));
     await act(async () => {});
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual(none);
   });
 
-  it("is null when the lookup fails", async () => {
+  it("shows the saved PR from the first render, refreshing, until the lookup lands", async () => {
+    const fresh = deferred<{ present: boolean; pr?: PRInfo }>();
+    vi.mocked(fetchPR).mockReturnValue(fresh.promise);
+    const saved = { ...pr, number: 6 };
+    const { result } = renderHook(() => useChannelPR("ch", "feature", saved));
+    expect(result.current).toEqual({ pr: saved, refreshing: true });
+    await act(async () => fresh.resolve({ present: false }));
+    expect(result.current).toEqual(none);
+  });
+
+  it("keeps the saved PR when the lookup fails", async () => {
+    vi.mocked(fetchPR).mockRejectedValue(new Error("gh down"));
+    const { result } = renderHook(() => useChannelPR("ch", "feature", pr));
+    await waitFor(() => expect(result.current).toEqual({ pr, refreshing: false }));
+  });
+
+  it("shows the saved PR, not refreshing, while disabled, and refreshes it again once enabled", async () => {
+    vi.mocked(fetchPR).mockResolvedValue({ present: true, pr });
+    const saved = { ...pr, number: 6 };
+    const { result, rerender } = renderHook(({ enabled }) => useChannelPR("ch", "feature", saved, enabled), { initialProps: { enabled: false } });
+    expect(result.current).toEqual({ pr: saved, refreshing: false });
+    rerender({ enabled: true });
+    expect(result.current).toEqual({ pr: saved, refreshing: true });
+    await waitFor(() => expect(result.current).toEqual({ pr, refreshing: false }));
+    rerender({ enabled: false });
+    expect(result.current).toEqual({ pr: saved, refreshing: false });
+    rerender({ enabled: true });
+    expect(result.current).toEqual({ pr: saved, refreshing: true });
+    await act(async () => {});
+  });
+
+  it("ignores a saved PR without a branch", () => {
+    const { result } = renderHook(() => useChannelPR("ch", undefined, pr));
+    expect(result.current).toEqual(none);
+  });
+
+  it("is empty when the lookup fails without a saved PR", async () => {
     vi.mocked(fetchPR).mockResolvedValueOnce({ present: true, pr }).mockRejectedValueOnce(new Error("gh down"));
     const { result, rerender } = renderHook(({ branch }) => useChannelPR("ch", branch), { initialProps: { branch: "a" } });
-    await waitFor(() => expect(result.current).toEqual(pr));
+    await waitFor(() => expect(result.current).toEqual({ pr, refreshing: false }));
     rerender({ branch: "b" });
-    await waitFor(() => expect(result.current).toBeNull());
+    await waitFor(() => expect(result.current).toEqual(none));
     expect(fetchPR).toHaveBeenCalledTimes(2);
   });
 
@@ -63,16 +101,16 @@ describe("useChannelPR", () => {
     ["no channel", "", "feature", true],
     ["no branch", "ch", undefined, true],
   ])("skips the lookup when %s", async (_name, channelId, branch, enabled) => {
-    const { result } = renderHook(() => useChannelPR(channelId, branch, enabled));
+    const { result } = renderHook(() => useChannelPR(channelId, branch, undefined, enabled));
     await act(async () => {});
     expect(fetchPR).not.toHaveBeenCalled();
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual(none);
   });
 
   it("waits the delay before asking, and not at all when disabled meanwhile", async () => {
     vi.useFakeTimers();
     vi.mocked(fetchPR).mockResolvedValue({ present: true, pr });
-    const { result, rerender } = renderHook(({ enabled }) => useChannelPR("ch", "feature", enabled, 1000), { initialProps: { enabled: true } });
+    const { result, rerender } = renderHook(({ enabled }) => useChannelPR("ch", "feature", undefined, enabled, 1000), { initialProps: { enabled: true } });
     act(() => vi.advanceTimersByTime(999));
     expect(fetchPR).not.toHaveBeenCalled();
     rerender({ enabled: false });
@@ -82,7 +120,7 @@ describe("useChannelPR", () => {
     rerender({ enabled: true });
     await act(async () => vi.advanceTimersByTime(1000));
     expect(fetchPR).toHaveBeenCalledTimes(1);
-    expect(result.current).toEqual(pr);
+    expect(result.current).toEqual({ pr, refreshing: false });
   });
 
   it("drops an answer that lands after the channel changed", async () => {
@@ -95,7 +133,7 @@ describe("useChannelPR", () => {
       first.resolve({ present: true, pr });
       second.reject(new Error("no"));
     });
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual(none);
 
     const third = deferred<{ present: boolean; pr?: PRInfo }>();
     vi.mocked(fetchPR)
@@ -104,7 +142,7 @@ describe("useChannelPR", () => {
     rerender({ ch: "c" });
     rerender({ ch: "d" });
     await act(async () => third.reject(new Error("late")));
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual(none);
   });
 });
 

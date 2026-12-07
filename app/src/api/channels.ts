@@ -1,5 +1,6 @@
 import type { AskUserQuestionData, Channel, ExitPlanModeData, Message, PluginBadge, TimelineResponse } from "../types";
 import { apiFetch, apiFetchFresh, getApiUrl, getWsUrl, wsProtocols } from "./api";
+import type { PRInfo } from "./git";
 import type { PRAttention } from "./pr";
 
 /** Open a one-shot WebSocket to send a kill message for a channel's agent container. */
@@ -71,6 +72,10 @@ interface ChannelAPIResponse {
   plugin_badges?: PluginBadge[];
   pr_attention?: PRAttention;
   unresolved_threads?: number;
+  pr_kind?: string;
+  pr_number?: number;
+  pr_title?: string;
+  saved_pr?: PRInfo;
 }
 
 export async function fetchChannels(): Promise<Channel[]> {
@@ -117,6 +122,10 @@ export async function fetchChannels(): Promise<Channel[]> {
     plugin_badges: c.plugin_badges,
     pr_attention: c.pr_attention,
     unresolved_threads: c.unresolved_threads,
+    pr_kind: c.pr_kind,
+    pr_number: c.pr_number,
+    pr_title: c.pr_title,
+    saved_pr: c.saved_pr,
   }));
 }
 

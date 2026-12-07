@@ -313,6 +313,7 @@ func (s *ServerSuite) TestChannelPRWatchesPR() {
 	ci.On("Watch", "th-w").Once()
 	s.srv.SetPRWatcher(ci)
 	s.store.On("GetChannel", mock.Anything, "th-w").Return(&db.Channel{ChannelID: "th-w", DirPath: dir}, nil)
+	s.store.On("SaveChannelPR", mock.Anything, mock.Anything).Return(nil)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/channels/{id}/pr", s.srv.handleChannelPR)
 	w := httptest.NewRecorder()
@@ -347,6 +348,7 @@ func (s *ServerSuite) TestSearchChannelsPRFlags() {
 				{ChannelID: "ch-2", Name: "thread", DirPath: "/a", ParentID: "ch-1", Platform: types.PlatformLocal},
 			}, nil)
 			s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
+			s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
 			if ci := tt.ci(); ci != nil {
 				s.srv.SetPRWatcher(ci)
 			}

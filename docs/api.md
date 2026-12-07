@@ -169,6 +169,7 @@ List all channels with optional filtering. Enriches each channel with container 
 - `ticket_url` is the URL of the channel or thread's ticket, set via [`POST /api/channels/{id}/ticket`](#post-apichannelsidticket). Omitted when unset.
 - `tags` are the channel or thread's tags, sorted, edited via [`POST /api/channels/{id}/tags`](#post-apichannelsidtags). Omitted when it has none.
 - `pr_kind` (`pr` or `mr`), `pr_number` and `pr_title` are the thread's PR/MR as the [PR watcher](#pr-watching) last saw it on the branch, merged or closed ones included; the sidebar's search matches them. Omitted when it hasn't seen one, once the branch has none, and when PR watching is off. Patched live from `channel.pr` events.
+- `saved_pr` is the PR the last [PR lookup](#get-apichannelsidpr) found, in the same shape as that lookup's `pr`, when that lookup was of the branch checked out now. Read from the database, without running `gh` or `glab`, so the app shows it at once while it looks the PR up again. Omitted when the last lookup found none, was of another branch, or there's been none.
 - `trust_pending` is `true` when the project config's host-reaching fields changed since you last trusted them, so they don't apply yet (see [`GET /api/config/project/trust`](#get-apiconfigprojecttrust)). For a worktree chain it's the root checkout's config. Omitted otherwise, and when the config can't be read.
 - `pr_attention` is what the thread's PR/MR needs (see [PR watching](#pr-watching)): `failed` for a failure no agent is fixing, which lights the sidebar's `ci` pill, `fixing` while the thread's agent was sent to fix one (`ci…`), or `conflict` for a merge conflict with the base (`cnf`), which is always the owner's to resolve. Omitted otherwise, and when PR watching is off. The sidebar patches it live from `channel.pr` events.
 - `unresolved_threads` counts the PR/MR's unresolved review threads, which light the sidebar's `cmt` pill. Omitted when there are none, and when PR watching is off. Patched live from `channel.pr` events.
@@ -2401,6 +2402,8 @@ A GitLab merge request has `"kind": "mr"`, its IID as `number`, and GitLab's low
 - A repo without an `origin` remote looks nothing up. An `origin` on a GitLab host (its name contains `gitlab`, or the `glab` config lists it) runs `glab mr list --source-branch <branch> --all`, newest first; `gitlab.glab_config_dir` picks the config, so the account, it uses. Any other host goes to `gh`, GitHub Enterprise included.
 - Environmental failures (`gh` or `glab` not installed, network) degrade to `present: false` rather than a 5xx so the UI hides the PR chip silently.
 - A PR/MR found has the [PR watcher](#pr-watching) poll the thread's checks.
+- Each lookup, a PR or none, is saved with the channel, one per channel, and dropped with it. The channel list carries the saved PR as `saved_pr` (see [`GET /api/channels`](#get-apichannels)), for the app to show while it looks the PR up again.
+- `?fresh=1` skips the one-minute cache.
 
 **Errors:** `404` if channel not found.
 

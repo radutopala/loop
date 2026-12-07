@@ -337,7 +337,9 @@ The tags show as a line of the [row info](#row-info) popup, after the ticket, an
 
 ### Pull Request
 
-The PR open on a row's branch isn't stored: the daemon looks it up with `gh`, or with `glab` when the repo's `origin` is a GitLab host (see [GitLab](configuration.md#gitlab)) (`GET /api/channels/{id}/pr`, cached for a minute per directory and branch, and dropped when the branch poller sees the branch or commit change). So it follows the branch: a new PR or a branch switch shows without anyone setting it. Without `gh` (or `glab`), without an `origin` remote, or for a branch with no PR, nothing shows.
+The PR open on a row's branch isn't set by anyone: the daemon looks it up with `gh`, or with `glab` when the repo's `origin` is a GitLab host (see [GitLab](configuration.md#gitlab)) (`GET /api/channels/{id}/pr`, cached for a minute per directory and branch, and dropped when the branch poller sees the branch or commit change). So it follows the branch: a new PR or a branch switch shows without anyone setting it. Without `gh` (or `glab`), without an `origin` remote, or for a branch with no PR, nothing shows.
+
+Each lookup is saved with the channel, so the app doesn't wait on `gh` to show it: the channel list carries the saved PR of the branch checked out (`saved_pr`), so the header and the popup show it from their first frame while they look the PR up again, then the new one. Meanwhile the header and the popup show a spinning arrow after the PR. A lookup that fails keeps the saved PR.
 
 It shows in the [row info](#row-info) popup, looked up only while the popup is open, and in the workspace header after the ticket (`ChannelHeaderInfo`, `useChannelPR`) as `PR #42` with a dot in GitHub's state colors: green open, grey draft, purple merged, red closed. A GitLab merge request shows as `MR !12`. Clicking it opens the PR; hovering shows its title, state and URL. The Git panel shows the same PR as a chip.
 
