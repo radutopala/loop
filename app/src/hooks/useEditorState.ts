@@ -186,8 +186,8 @@ export interface EditorStateApi {
   saveFile: (filePath?: string) => void;
   saveAllDirty: () => void;
   clearError: () => void;
-  /** Open a file (a preview tab, or a kept one when pin) and scroll to the given 1-based line once loaded. */
-  openFileAtLine: (path: string, line: number | null, pin?: boolean) => void;
+  /** Open a file (a preview tab, or a kept one when pin) and scroll to the given 1-based line once loaded; with endLine, select line through endLine. */
+  openFileAtLine: (path: string, line: number | null, pin?: boolean, endLine?: number) => void;
   /** Remembers where the cursor is, before a jump, to go back to. */
   navRecord: () => void;
   /** Goes back to where the last jump left from. */
@@ -335,7 +335,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
   const [notice, setNotice] = useState<{ pathKey: string; message: string } | null>(null);
 
   const codeEditorRef = useRef<CodeEditorHandle | null>(null);
-  const pendingScrollRef = useRef<{ pathKey: string; line: number } | null>(null);
+  const pendingScrollRef = useRef<{ pathKey: string; line: number; endLine?: number } | null>(null);
   const selectedPathRef = useRef(selectedPath);
   selectedPathRef.current = selectedPath;
   // Counts switchToTab's loads, so a fetch that finishes after another tab
@@ -680,7 +680,8 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
     if (pending.pathKey !== selectedPathRef.current) return;
     const editor = codeEditorRef.current;
     if (!editor) return;
-    editor.scrollToLine(pending.line);
+    if (pending.endLine) editor.scrollToLine(pending.line, pending.endLine);
+    else editor.scrollToLine(pending.line);
     pendingScrollRef.current = null;
   }, []);
 
@@ -708,9 +709,9 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
   );
 
   const openFileAtLine = useCallback(
-    (path: string, line: number | null, pin = false) => {
+    (path: string, line: number | null, pin = false, endLine?: number) => {
       if (line !== null) {
-        pendingScrollRef.current = { pathKey: path, line };
+        pendingScrollRef.current = endLine ? { pathKey: path, line, endLine } : { pathKey: path, line };
       } else {
         pendingScrollRef.current = null;
       }

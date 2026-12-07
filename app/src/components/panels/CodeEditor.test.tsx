@@ -384,6 +384,18 @@ describe("CodeEditor", () => {
       expect(line()).toBe(1);
     });
 
+    it.each([
+      ["selects whole lines", 2, 3, "line two\nline three"],
+      ["clamps the range's end to the document", 3, 99, "line three\n"],
+      ["keeps a cursor for an end at or before the start", 3, 3, ""],
+    ])("%s", (_name, line, endLine, text) => {
+      const { ref, view } = renderEditor();
+      act(() => ref.current!.scrollToLine(line, endLine));
+      const sel = view()!.state.selection.main;
+      expect(view()!.state.doc.lineAt(sel.anchor).number).toBe(line);
+      expect(view()!.state.sliceDoc(sel.from, sel.to)).toBe(text);
+    });
+
     it("says which line the cursor is on, and none without a file", () => {
       const { ref, rerender } = renderEditor();
       act(() => ref.current!.scrollToLine(3));
