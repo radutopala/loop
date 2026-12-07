@@ -1,5 +1,8 @@
+import { useRef, useState } from "react";
 import { useTheme } from "../../ThemeContext";
+import { fonts } from "../../theme";
 import type { ImageBuildStatusData, ImageUpdateAvailableData, UpdateStatus } from "../../types";
+import { InfoPopup } from "./InfoPopup";
 
 interface SidebarFooterProps {
   updateStatus?: UpdateStatus | null;
@@ -87,30 +90,11 @@ export function SidebarFooter({
         </button>
       )}
       {building && (
-        <div
-          title={buildingImages.join("\n") || undefined}
-          style={{
-            ...footerBtnStyle,
-            color: colors.warning,
-            cursor: "default",
-          }}
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{ animation: "spin 1s linear infinite" }}
-          >
-            <path d="M21 12a9 9 0 1 1-3-6.7" />
-            <polyline points="21,3 21,9 15,9" />
-          </svg>
-          {imageBuildStatus?.state === "building" ? "Building image..." : `Building ${buildingImages.length} project image${buildingImages.length === 1 ? "" : "s"}...`}
-        </div>
+        <ImageBuildRow
+          style={{ ...footerBtnStyle, color: colors.warning, cursor: "default" }}
+          label={imageBuildStatus?.state === "building" ? "Building image..." : `Building ${buildingImages.length} project image${buildingImages.length === 1 ? "" : "s"}...`}
+          images={buildingImages}
+        />
       )}
       {imageBuildStatus?.state === "failed" && (
         <div
@@ -294,6 +278,38 @@ export function SidebarFooter({
         </svg>
         README
       </button>
+    </div>
+  );
+}
+
+interface ImageBuildRowProps {
+  style: React.CSSProperties;
+  label: string;
+  /** The images being built, listed in the popup the row shows on hover. */
+  images: string[];
+}
+
+/** ImageBuildRow is the footer's build spinner; hovered, it lists the images being built. */
+function ImageBuildRow({ style, label, images }: ImageBuildRowProps) {
+  const { colors } = useTheme();
+  const ref = useRef<HTMLDivElement>(null);
+  const [hovered, setHovered] = useState(false);
+  return (
+    <div ref={ref} data-testid="image-build-status" style={style} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ animation: "spin 1s linear infinite" }}>
+        <path d="M21 12a9 9 0 1 1-3-6.7" />
+        <polyline points="21,3 21,9 15,9" />
+      </svg>
+      {label}
+      {images.length > 0 && (
+        <InfoPopup anchorRef={ref} hovered={hovered} testId="image-build-info" title={label}>
+          {images.map((image) => (
+            <div key={image} style={{ gridColumn: "1 / -1", color: colors.textLight, fontFamily: fonts.mono, fontSize: 12, overflowWrap: "anywhere" }}>
+              {image}
+            </div>
+          ))}
+        </InfoPopup>
+      )}
     </div>
   );
 }
