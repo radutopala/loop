@@ -265,6 +265,9 @@ func (s *SessionSuite) TestWriteFailures() {
 	require.Eventually(s.T(), func() bool { return strings.Contains(s.log.String(), "sending file changes") }, 5*time.Second, time.Millisecond)
 	s.conn.in <- []byte(`{}`)
 	require.Eventually(s.T(), func() bool { return strings.Contains(s.log.String(), "writing to server") }, 5*time.Second, time.Millisecond)
+	// The server exits once the session is shutting it down: exiting
+	// earlier races the editor's end, and Run would report ErrExited.
+	require.Eventually(s.T(), func() bool { _, _, stdinClosed := s.proc.state(); return stdinClosed }, 5*time.Second, time.Millisecond)
 	s.proc.exit()
 	require.NoError(s.T(), <-done)
 }
