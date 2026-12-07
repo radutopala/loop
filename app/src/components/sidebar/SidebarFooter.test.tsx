@@ -99,9 +99,22 @@ describe("SidebarFooter", () => {
       expect(screen.queryByText("Claude update available")).toBeNull();
     });
 
-    it("names the images it builds", () => {
+    it("lists the images it builds in a popup on hover", async () => {
       render(<SidebarFooter imageBuildStatus={{ state: "building", images: ["loop-agent:latest", "loop-chrome:latest"] }} />);
-      expect(screen.getByText("Building image...").getAttribute("title")).toBe("loop-agent:latest\nloop-chrome:latest");
+      expect(screen.queryByTestId("image-build-info")).toBeNull();
+      await userEvent.hover(screen.getByTestId("image-build-status"));
+      const info = screen.getByTestId("image-build-info");
+      expect(screen.getByTestId("image-build-info-title").textContent).toBe("Building image...");
+      expect(info.textContent).toContain("loop-agent:latest");
+      expect(info.textContent).toContain("loop-chrome:latest");
+      await userEvent.unhover(screen.getByTestId("image-build-status"));
+      expect(screen.queryByTestId("image-build-info")).toBeNull();
+    });
+
+    it("shows no popup without images", async () => {
+      render(<SidebarFooter imageBuildStatus={{ state: "building" }} />);
+      await userEvent.hover(screen.getByTestId("image-build-status"));
+      expect(screen.queryByTestId("image-build-info")).toBeNull();
     });
 
     it.each([
@@ -109,7 +122,7 @@ describe("SidebarFooter", () => {
       [["proj-a:latest", "proj-b:latest"], "Building 2 project images..."],
     ])("keeps building project images %j after the agent image completed", (images, text) => {
       render(<SidebarFooter imageBuildStatus={{ state: "completed", images }} imageUpdateAvailable={update} />);
-      expect(screen.getByText(text).getAttribute("title")).toBe(images.join("\n"));
+      expect(screen.getByTestId("image-build-status").textContent).toBe(text);
       expect(screen.queryByText("Claude update available")).toBeNull();
     });
 
