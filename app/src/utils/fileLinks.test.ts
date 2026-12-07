@@ -37,6 +37,16 @@ describe("findCandidatePaths", () => {
     expect(found[0]!.length).toBe("internal/api/server.go:142".length);
   });
 
+  it.each([
+    ["a :N-M range", "see /w/src/adv.rs:364-369 now", 364, 369, "/w/src/adv.rs:364-369"],
+    ["an :LN-LM range", "see /w/src/adv.rs:L3-L9.", 3, 9, "/w/src/adv.rs:L3-L9"],
+    ["a single line", "see /w/src/adv.rs:7", 7, null, "/w/src/adv.rs:7"],
+  ])("parses %s, keeping it in the match", (_name, text, line, endLine, token) => {
+    const [c] = findCandidatePaths(text);
+    expect(c).toMatchObject({ raw: "/w/src/adv.rs", line, endLine });
+    expect(text.slice(c!.start, c!.start + c!.length)).toBe(token);
+  });
+
   it("parses a trailing :L line suffix", () => {
     const found = findCandidatePaths("see app/src/a.ts:L499 now");
     expect(found[0]).toMatchObject({ raw: "app/src/a.ts", line: 499, length: "app/src/a.ts:L499".length });

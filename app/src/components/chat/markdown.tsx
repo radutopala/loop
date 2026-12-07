@@ -69,7 +69,7 @@ function linkifyPaths(text: string, keyBase: number, channelId: string): React.R
   let last = 0;
   for (const c of findCandidatePaths(text)) {
     if (c.start > last) parts.push(text.slice(last, c.start));
-    parts.push(<FileLink key={`file-${keyBase}-${parts.length}`} channelId={channelId} raw={c.raw} line={c.line} />);
+    parts.push(<FileLink key={`file-${keyBase}-${parts.length}`} channelId={channelId} raw={c.raw} line={c.line} endLine={c.endLine} />);
     last = c.start + c.length;
   }
   if (last < text.length) parts.push(text.slice(last));
@@ -278,15 +278,31 @@ function BlockQuote({ lines, s, channelId }: { lines: string[]; s: Record<string
     <div data-testid="block-quote" style={{ position: "relative", paddingRight: 24, minHeight: 54 }} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <CopyButton text={text} visible={hovered} title="Copy as text" style={{ position: "absolute", top: 8, right: 0 }} />
       <CopyButton text={quote} icon={markupIcon} visible={hovered} title="Copy as quote" style={{ position: "absolute", top: 31, right: 0 }} />
-      <blockquote style={s.blockquote}>
-        {lines.map((ql, qi) => (
-          <p key={qi} style={s.paragraph}>
-            {ql ? formatInline(ql, s, channelId) : <br />}
-          </p>
-        ))}
-      </blockquote>
+      <blockquote style={s.blockquote}>{quoteBody(lines, s, channelId)}</blockquote>
     </div>
   );
+}
+
+/** A quote's lines: a fenced block in them as code, every other line a
+ *  paragraph of its own. */
+function quoteBody(lines: string[], s: Record<string, React.CSSProperties>, channelId: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  for (let i = 0; i < lines.length; ) {
+    const fence = readFence(lines, i);
+    if (fence) {
+      nodes.push(<CodeBlock key={nodes.length} body={fence.body} info={fence.info} s={s} />);
+      i = fence.next;
+      continue;
+    }
+    const ql = lines[i]!;
+    nodes.push(
+      <p key={nodes.length} style={s.paragraph}>
+        {ql ? formatInline(ql, s, channelId) : <br />}
+      </p>,
+    );
+    i++;
+  }
+  return nodes;
 }
 
 /** A display formula, centered, with a hover-revealed button that copies its LaTeX. */
