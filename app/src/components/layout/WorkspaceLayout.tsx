@@ -1073,7 +1073,7 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
       // The editor is in the layout: the view over it closes to show it.
       setLearnOpen(false);
       if (side?.open) side.close();
-      const { target, line, pin } = ce.detail;
+      const { target, line, pin, endLine } = ce.detail;
       const pathKey = target.container ? makeContainerKey(target.container.id, target.container.path) : makePathKey(target.rootIndex, target.relPath);
 
       const current = treeRef.current;
@@ -1098,7 +1098,8 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
         handleEmptyAdd("editor");
       }
 
-      editorState.openFileAtLine(pathKey, line, pin);
+      if (endLine) editorState.openFileAtLine(pathKey, line, pin, endLine);
+      else editorState.openFileAtLine(pathKey, line, pin);
     };
     window.addEventListener("loop:open-file", handler);
     return () => window.removeEventListener("loop:open-file", handler);

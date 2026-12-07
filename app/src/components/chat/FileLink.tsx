@@ -7,6 +7,8 @@ export interface FileLinkOpenDetail {
   channelId: string;
   target: FileLinkTarget;
   line: number | null;
+  /** The last line of a range to select, from line; absent for one line. */
+  endLine?: number | null;
   /** Open as a kept tab rather than the preview tab. */
   pin?: boolean;
 }
@@ -53,7 +55,7 @@ export function FileLink({ channelId, raw, line, endLine, checkPath, label }: Fi
 
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
-    const detail: FileLinkOpenDetail = { channelId, target: status.target, line };
+    const detail: FileLinkOpenDetail = { channelId, target: status.target, line, ...(line && endLine ? { endLine } : {}) };
     window.dispatchEvent(new CustomEvent<FileLinkOpenDetail>("loop:open-file", { detail }));
   };
 

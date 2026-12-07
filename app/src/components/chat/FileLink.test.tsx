@@ -39,14 +39,19 @@ describe("FileLink", () => {
     expect(detail).toEqual({ channelId: "ch-1", target: { rootIndex: 1, relPath: "src/a.go" }, line: 12 });
   });
 
-  it("reads a range of lines and opens it at its first", async () => {
+  it("reads a range of lines and opens it to select them", async () => {
     checkMock.mockResolvedValue([{ path: "src/r.go", exists: true, rel_path: "src/r.go", root_index: 0 }]);
     const opened = vi.fn();
     window.addEventListener("loop:open-file", opened);
     render(<FileLink channelId="ch-1" raw="src/r.go" line={364} endLine={369} />);
     await userEvent.click(await screen.findByRole("link", { name: "src/r.go:364-369" }));
     window.removeEventListener("loop:open-file", opened);
-    expect((opened.mock.calls[0]![0] as CustomEvent<FileLinkOpenDetail>).detail.line).toBe(364);
+    expect((opened.mock.calls[0]![0] as CustomEvent<FileLinkOpenDetail>).detail).toEqual({
+      channelId: "ch-1",
+      target: { rootIndex: 0, relPath: "src/r.go" },
+      line: 364,
+      endLine: 369,
+    });
   });
 
   it("checks checkPath but reads its label", async () => {

@@ -899,6 +899,17 @@ describe("useEditorState", () => {
       expect(result.current.previewTab).toBe("0:a.ts");
     });
 
+    it.each([
+      ["once the file loads", false],
+      ["at once when it's on screen", true],
+    ])("selects a range of lines %s", async (_name, shown) => {
+      const { result, editor } = shown ? await mountWithOpen("0:a.ts") : { ...(await mount()), editor: new FakeEditor("x") };
+      if (!shown) result.current.codeEditorRef.current = editor;
+      act(() => result.current.openFileAtLine("0:a.ts", 364, false, 369));
+      await flush();
+      expect(editor.scrollToLine).toHaveBeenCalledWith(364, 369);
+    });
+
     it("scrolls at once when the file is already on screen, and pins with pin", async () => {
       const { result, editor } = await mountWithOpen("0:a.ts");
       act(() => result.current.openFileAtLine("0:a.ts", 3, true));

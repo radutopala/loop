@@ -153,8 +153,8 @@ export interface CodeEditorHandle {
   getSelection(): { from: number; to: number; text: string } | null;
   /** Replace the current selection. */
   replaceSelection(text: string): void;
-  /** Move the cursor to the given 1-based line and scroll it into view. */
-  scrollToLine(line: number): void;
+  /** Move the cursor to the given 1-based line and scroll it into view; with endLine, select line through endLine. */
+  scrollToLine(line: number, endLine?: number): void;
   /** The 1-based line the cursor is on; null with no file shown. */
   cursorLine(): number | null;
 }
@@ -384,15 +384,17 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       const { from, to } = view.state.selection.main;
       view.dispatch({ changes: { from, to, insert: text } });
     },
-    scrollToLine(line: number) {
+    scrollToLine(line: number, endLine?: number) {
       const view = viewRef.current;
       if (!view) return;
       const total = view.state.doc.lines;
       const target = Math.max(1, Math.min(line, total));
       const lineInfo = view.state.doc.line(target);
+      // A range selects its whole lines, its first one at the anchor.
+      const selection = endLine && endLine > target ? EditorSelection.range(lineInfo.from, view.state.doc.line(Math.min(endLine, total)).to) : EditorSelection.cursor(lineInfo.from);
       view.dispatch({
-        selection: EditorSelection.cursor(lineInfo.from),
-        effects: EditorView.scrollIntoView(lineInfo.from, { y: "center" }),
+        selection,
+        effects: EditorView.scrollIntoView(selection, { y: "center" }),
       });
       view.focus();
     },
