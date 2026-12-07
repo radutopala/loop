@@ -430,6 +430,8 @@ export interface ImageBuildStatusData {
   state: "idle" | "building" | "completed" | "failed";
   phase?: string;
   error?: string;
+  /** The images still being built: project images go on after "completed". */
+  images?: string[];
 }
 
 export interface ImageUpdateAvailableData {

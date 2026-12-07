@@ -319,6 +319,9 @@ type ImageBuildStatusData struct {
 	State string `json:"state"`           // "idle", "building", "completed", "failed"
 	Phase string `json:"phase,omitempty"` // "removing", "building", ""
 	Error string `json:"error,omitempty"`
+	// Images are the images still being built, sorted; project images go
+	// on building after State says "completed".
+	Images []string `json:"images,omitempty"`
 }
 
 // ImageUpdateAvailableData is the payload for image.update_available events.

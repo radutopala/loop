@@ -578,10 +578,10 @@ describe("polling and status", () => {
     expect(sidebar().channels).toHaveLength(4);
   });
 
-  it("seeds the image status", async () => {
-    vi.mocked(getImageStatus).mockResolvedValue({ status: { state: "building" }, update_available: { latest_version: "v3" } } as never);
+  it.each([[{ state: "building" }], [{ state: "idle", images: ["proj:latest"] }]])("seeds the image status %j", async (status) => {
+    vi.mocked(getImageStatus).mockResolvedValue({ status, update_available: { latest_version: "v3" } } as never);
     await renderWithDm();
-    await waitFor(() => expect(sidebar().imageBuildStatus).toEqual({ state: "building" }));
+    await waitFor(() => expect(sidebar().imageBuildStatus).toEqual(status));
     expect(sidebar().imageUpdateAvailable).toEqual({ latest_version: "v3" });
   });
 

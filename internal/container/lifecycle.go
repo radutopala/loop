@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -32,6 +33,10 @@ type ImageBuildStatus struct {
 	Phase     string    `json:"phase,omitempty"` // "removing", "building", ""
 	Error     string    `json:"error,omitempty"`
 	StartedAt time.Time `json:"started_at,omitempty"`
+	// Images are the images still being built, sorted: the agent and
+	// browser images, and the project images built on the agent image,
+	// which go on after State says "completed".
+	Images []string `json:"images,omitempty"`
 }
 
 // ImageVersions stores the versions baked into the Docker image.
@@ -77,6 +82,10 @@ type ImageLifecycleManager struct {
 	buildsMu sync.Mutex
 	builds   map[string]int
 	changed  chan struct{}
+
+	// publishMu keeps status events in the order their snapshots were
+	// taken, as builds begin and end on several goroutines.
+	publishMu sync.Mutex
 }
 
 // BeginBuild marks images as being built, so containers created on them
@@ -89,26 +98,55 @@ type ImageLifecycleManager struct {
 // container started on one meanwhile would run the old project image against
 // the new daemon. So the cascade marks the project images it will rebuild
 // before the base build ends (see RebuildChildren).
+//
+// The images being built are part of the status, so the UI tells when a
+// build began or ended, the project images' too.
 func (m *ImageLifecycleManager) BeginBuild(images ...string) (end func()) {
 	m.buildsMu.Lock()
-	defer m.buildsMu.Unlock()
+	began := false
 	for _, image := range images {
-		m.builds[normalizeImageRef(image)]++
+		ref := normalizeImageRef(image)
+		began = began || m.builds[ref] == 0
+		m.builds[ref]++
+	}
+	m.buildsMu.Unlock()
+	if began {
+		m.broadcastStatus()
 	}
 	return sync.OnceFunc(func() {
 		m.buildsMu.Lock()
-		defer m.buildsMu.Unlock()
+		ended := false
 		for _, image := range images {
 			ref := normalizeImageRef(image)
 			if m.builds[ref]--; m.builds[ref] == 0 {
 				delete(m.builds, ref)
+				ended = true
 			}
 		}
 		if m.changed != nil {
 			close(m.changed)
 			m.changed = nil
 		}
+		m.buildsMu.Unlock()
+		if ended {
+			m.broadcastStatus()
+		}
 	})
+}
+
+// buildingImages returns the images being built, sorted.
+func (m *ImageLifecycleManager) buildingImages() []string {
+	m.buildsMu.Lock()
+	defer m.buildsMu.Unlock()
+	if len(m.builds) == 0 {
+		return nil
+	}
+	images := make([]string, 0, len(m.builds))
+	for ref := range m.builds {
+		images = append(images, ref)
+	}
+	slices.Sort(images)
+	return images
 }
 
 // WaitBuilds returns once none of images is being built, or with ctx's error;
@@ -217,16 +255,20 @@ func NewImageLifecycleManager(
 // Status returns the current image build status.
 func (m *ImageLifecycleManager) Status() ImageBuildStatus {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.status
+	s := m.status
+	m.mu.Unlock()
+	s.Images = m.buildingImages()
+	return s
 }
 
-// SetStatus updates the build status. Used by the startup image build
-// to keep the API status endpoint in sync with WebSocket events.
+// SetStatus updates the build status and broadcasts it. Used by the
+// startup image build, so the API status endpoint and the WebSocket events
+// say the same.
 func (m *ImageLifecycleManager) SetStatus(s ImageBuildStatus) {
 	m.mu.Lock()
 	m.status = s
 	m.mu.Unlock()
+	m.broadcastStatus()
 }
 
 // UpdateAvailable returns the cached update info, or nil if no update is available.
@@ -456,13 +498,13 @@ func (m *ImageLifecycleManager) broadcastStatus() {
 	if m.broadcaster == nil {
 		return
 	}
-	m.mu.Lock()
-	s := m.status
-	m.mu.Unlock()
-
+	m.publishMu.Lock()
+	defer m.publishMu.Unlock()
+	s := m.Status()
 	m.broadcaster.BroadcastImageBuildStatus(events.ImageBuildStatusData{
-		State: s.State,
-		Phase: s.Phase,
-		Error: s.Error,
+		State:  s.State,
+		Phase:  s.Phase,
+		Error:  s.Error,
+		Images: s.Images,
 	})
 }

@@ -241,7 +241,7 @@ func (s *MainSuite) TestEnsureImageWithBroadcastSuccess() {
 
 	// Idempotent, like the ends BeginBuild returns.
 	var ended []string
-	s.app.ensureImageWithBroadcast(ctx, dc, testConfig(), hub, mgr, slog.New(slog.NewTextHandler(io.Discard, nil)),
+	s.app.ensureImageWithBroadcast(ctx, dc, testConfig(), mgr, slog.New(slog.NewTextHandler(io.Discard, nil)),
 		sync.OnceFunc(func() { ended = append(ended, "agent") }), sync.OnceFunc(func() { ended = append(ended, "chrome") }))
 	require.Equal(s.T(), container.ImageBuildStatus{State: "building", Phase: "building"}, phase)
 	// The agent image's build ends once the project image cascade (none
@@ -265,7 +265,7 @@ func (s *MainSuite) TestEnsureImageWithBroadcastError() {
 	mgr := container.NewImageLifecycleManager(dc, hub, s.app.sys, nil, "", "", "", dc.LatestClaudeVersion)
 
 	var ended []string
-	s.app.ensureImageWithBroadcast(ctx, dc, testConfig(), hub, mgr, slog.New(slog.NewTextHandler(io.Discard, nil)),
+	s.app.ensureImageWithBroadcast(ctx, dc, testConfig(), mgr, slog.New(slog.NewTextHandler(io.Discard, nil)),
 		sync.OnceFunc(func() { ended = append(ended, "agent") }), sync.OnceFunc(func() { ended = append(ended, "chrome") }))
 	require.Equal(s.T(), []string{"chrome", "agent"}, ended, "a failed ensure must release both images")
 }

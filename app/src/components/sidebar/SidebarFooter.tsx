@@ -33,6 +33,10 @@ export function SidebarFooter({
   shareCount,
 }: SidebarFooterProps) {
   const { colors } = useTheme();
+  // Project images are built after the agent image, which "completed" is
+  // about, so a build goes on as long as images are listed.
+  const buildingImages = imageBuildStatus?.images ?? [];
+  const building = imageBuildStatus?.state === "building" || buildingImages.length > 0;
 
   const footerBtnStyle: React.CSSProperties = {
     display: "flex",
@@ -82,8 +86,9 @@ export function SidebarFooter({
                 : `Update available${updateStatus.version ? ` v${updateStatus.version}` : ""}`}
         </button>
       )}
-      {imageBuildStatus?.state === "building" && (
+      {building && (
         <div
+          title={buildingImages.join("\n") || undefined}
           style={{
             ...footerBtnStyle,
             color: colors.warning,
@@ -104,7 +109,7 @@ export function SidebarFooter({
             <path d="M21 12a9 9 0 1 1-3-6.7" />
             <polyline points="21,3 21,9 15,9" />
           </svg>
-          Building image...
+          {imageBuildStatus?.state === "building" ? "Building image..." : `Building ${buildingImages.length} project image${buildingImages.length === 1 ? "" : "s"}...`}
         </div>
       )}
       {imageBuildStatus?.state === "failed" && (
@@ -123,7 +128,7 @@ export function SidebarFooter({
           Image build failed
         </div>
       )}
-      {imageUpdateAvailable && imageBuildStatus?.state !== "building" && imageBuildStatus?.state !== "failed" && (
+      {imageUpdateAvailable && !building && imageBuildStatus?.state !== "failed" && (
         <button
           onClick={onRebuildImage}
           style={{
