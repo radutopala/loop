@@ -53,7 +53,7 @@ func (s *IntegrationSuite) TestPRState() {
 func (s *StoreSuite) TestPRStateErrors() {
 	ctx := context.Background()
 	boom := errors.New("boom")
-	cols := []string{"channel_id", "forge", "number", "agent_shas", "attempts", "last_failed_sha", "last_log_hash", "auto_fix_override", "merge_armed", "merge_via", "armed_sha", "attention", "watching", "infra_retried_sha", "reason", "failed", "open", "threads", "title", "updated_at"}
+	cols := []string{"channel_id", "forge", "number", "agent_shas", "attempts", "last_failed_sha", "last_log_hash", "auto_fix_override", "merge_armed", "merge_via", "armed_sha", "attention", "watching", "infra_retried_sha", "reason", "failed", "open", "threads", "title", "updated_at", "branch", "pr", "checked_at"}
 	tests := []struct {
 		name string
 		scan bool
@@ -74,12 +74,12 @@ func (s *StoreSuite) TestPRStateErrors() {
 			return err
 		}},
 		{"list scan", true, func() error {
-			s.mock.ExpectQuery(`FROM pr_state\s+WHERE channel_id IN`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", nil, "", "", "", "", false, "", "", "", false, "", "", "not a time"))
+			s.mock.ExpectQuery(`FROM pr_state\s+WHERE channel_id IN`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", nil, "", "", "", "", false, "", "", "", false, "", "", "not a time", "", "", nil))
 			_, err := s.store.ListPRStates(ctx)
 			return err
 		}},
 		{"list rows", false, func() error {
-			s.mock.ExpectQuery(`FROM pr_state\s+WHERE channel_id IN`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", nil, "", "", "", "", false, "", "", "", false, "", "", time.Now()).RowError(0, boom))
+			s.mock.ExpectQuery(`FROM pr_state\s+WHERE channel_id IN`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", nil, "", "", "", "", false, "", "", "", false, "", "", time.Now(), "", "", nil).RowError(0, boom))
 			_, err := s.store.ListPRStates(ctx)
 			return err
 		}},
@@ -100,8 +100,8 @@ func (s *StoreSuite) TestPRStateErrors() {
 // TestPRStateFailedUnparsable reads a stored failed list that isn't JSON as
 // no failed checks.
 func (s *StoreSuite) TestPRStateFailedUnparsable() {
-	cols := []string{"channel_id", "forge", "number", "agent_shas", "attempts", "last_failed_sha", "last_log_hash", "auto_fix_override", "merge_armed", "merge_via", "armed_sha", "attention", "watching", "infra_retried_sha", "reason", "failed", "open", "threads", "title", "updated_at"}
-	s.mock.ExpectQuery(`FROM pr_state WHERE`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", nil, "", "", "", "failed", false, "", "auto_fix_off", "{", false, "", "", time.Now()))
+	cols := []string{"channel_id", "forge", "number", "agent_shas", "attempts", "last_failed_sha", "last_log_hash", "auto_fix_override", "merge_armed", "merge_via", "armed_sha", "attention", "watching", "infra_retried_sha", "reason", "failed", "open", "threads", "title", "updated_at", "branch", "pr", "checked_at"}
+	s.mock.ExpectQuery(`FROM pr_state WHERE`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", nil, "", "", "", "failed", false, "", "auto_fix_off", "{", false, "", "", time.Now(), "", "", nil))
 	st, err := s.store.GetPRState(context.Background(), "ch")
 	require.NoError(s.T(), err)
 	require.Nil(s.T(), st.Failed)

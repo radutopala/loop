@@ -20,7 +20,10 @@ import (
 // or Loop ("loop") merges and ArmedSHA the head it was armed on. Attention
 // is "", "failed", "fixing" or "conflict"; Reason says why, and Failed are the failed
 // checks of the head that failed. Open is whether the last poll saw the PR/MR
-// open, and Threads are its unresolved review threads.
+// open, and Threads are its unresolved review threads. Branch, PR and
+// CheckedAt are the last lookup of the thread's branch PR/MR, as JSON, empty
+// when the branch had none; SavePRLookup keeps them, SavePRState leaves them
+// be.
 type PRState struct {
 	ChannelID       string
 	Forge           string
@@ -42,9 +45,17 @@ type PRState struct {
 	Threads         []string
 	Title           string
 	UpdatedAt       time.Time
+	Branch          string
+	PR              string
+	CheckedAt       time.Time
 }
 
-const prStateColumns = `channel_id, forge, number, agent_shas, attempts, last_failed_sha, last_log_hash, auto_fix_override, merge_armed, merge_via, armed_sha, attention, watching, infra_retried_sha, reason, failed, open, threads, title, updated_at`
+// prStateWriteColumns are the columns SavePRState writes; prStateColumns
+// adds the lookup's.
+const (
+	prStateWriteColumns = `channel_id, forge, number, agent_shas, attempts, last_failed_sha, last_log_hash, auto_fix_override, merge_armed, merge_via, armed_sha, attention, watching, infra_retried_sha, reason, failed, open, threads, title, updated_at`
+	prStateColumns      = prStateWriteColumns + `, branch, pr, checked_at`
+)
 
 // SavePRState stores st, replacing the channel's row.
 func (s *SQLiteStore) SavePRState(ctx context.Context, st *PRState) error {
@@ -53,7 +64,7 @@ func (s *SQLiteStore) SavePRState(ctx context.Context, st *PRState) error {
 		autoFix = sql.NullBool{Bool: *st.AutoFix, Valid: true}
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO pr_state (`+prStateColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO pr_state (`+prStateWriteColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(channel_id) DO UPDATE SET
 		   forge = excluded.forge, number = excluded.number, agent_shas = excluded.agent_shas,
 		   attempts = excluded.attempts, last_failed_sha = excluded.last_failed_sha,
@@ -69,6 +80,17 @@ func (s *SQLiteStore) SavePRState(ctx context.Context, st *PRState) error {
 	return err
 }
 
+// SavePRLookup stores a lookup of branch's PR/MR, pr as JSON or "" without
+// one, as the channel's.
+func (s *SQLiteStore) SavePRLookup(ctx context.Context, channelID, branch, pr string) error {
+	now := s.nowFunc()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO pr_state (channel_id, branch, pr, checked_at, updated_at) VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT(channel_id) DO UPDATE SET branch = excluded.branch, pr = excluded.pr, checked_at = excluded.checked_at`,
+		channelID, branch, pr, now, now)
+	return err
+}
+
 // GetPRState returns the channel's CI state, nil when it has none.
 func (s *SQLiteStore) GetPRState(ctx context.Context, channelID string) (*PRState, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT `+prStateColumns+` FROM pr_state WHERE channel_id = ?`, channelID)
@@ -80,7 +102,8 @@ func (s *SQLiteStore) GetPRState(ctx context.Context, channelID string) (*PRStat
 }
 
 // ListPRStates returns every channel's CI state, by channel. A deleted
-// channel's state is left out: its row isn't removed with it.
+// channel's state is left out: a poll in flight can save it after the
+// channel's delete removed it.
 func (s *SQLiteStore) ListPRStates(ctx context.Context) ([]*PRState, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+prStateColumns+` FROM pr_state
 		WHERE channel_id IN (SELECT channel_id FROM channels) ORDER BY channel_id`)
@@ -103,11 +126,13 @@ func scanPRState(r interface{ Scan(...any) error }) (*PRState, error) {
 	var st PRState
 	var shas, failed, threads string
 	var autoFix sql.NullBool
+	var checked sql.NullTime
 	if err := r.Scan(&st.ChannelID, &st.Forge, &st.Number, &shas, &st.Attempts, &st.LastFailedSHA,
 		&st.LastLogHash, &autoFix, &st.MergeArmed, &st.MergeVia, &st.ArmedSHA, &st.Attention, &st.Watching,
-		&st.InfraRetriedSHA, &st.Reason, &failed, &st.Open, &threads, &st.Title, &st.UpdatedAt); err != nil {
+		&st.InfraRetriedSHA, &st.Reason, &failed, &st.Open, &threads, &st.Title, &st.UpdatedAt, &st.Branch, &st.PR, &checked); err != nil {
 		return nil, err
 	}
+	st.CheckedAt = checked.Time
 	if failed != "" {
 		// A row that doesn't parse reads as no failed checks: the next poll
 		// lists them again.

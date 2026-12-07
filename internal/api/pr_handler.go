@@ -58,18 +58,9 @@ func (s *Server) handleChannelPR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Serve from cache unless the caller demands freshness (?fresh=1 — used
-	// by the FE right after an agent run completes). Lookup errors are never
-	// cached, so transient network failures don't stick.
-	if r.URL.Query().Get("fresh") != "1" {
-		if resp, ok := s.prLookup.get(dirPath, branch); ok {
-			writeHTTPJSON(w, http.StatusOK, resp, s.logger)
-			return
-		}
-	}
-
-	parentDirPath := s.workspace.resolveParentDirPath(r.Context(), channelID)
-	pr, err := s.lookupBranchPR(r.Context(), dirPath, parentDirPath, branch)
+	// Served from cache unless the caller demands freshness (?fresh=1 — used
+	// by the FE right after an agent run completes).
+	resp, err := s.channelPR(r.Context(), channelID, dirPath, branch, r.URL.Query().Get("fresh") == "1")
 	if err != nil {
 		// A missing gh/glab is the most common environmental failure —
 		// return present:false instead of 5xx so the UI degrades silently.
@@ -79,35 +70,56 @@ func (s *Server) handleChannelPR(w http.ResponseWriter, r *http.Request) {
 		writeHTTPJSON(w, http.StatusOK, prResponse{Present: false}, s.logger)
 		return
 	}
-
-	resp := prResponse{Present: pr != nil, PR: pr}
-	s.prLookup.put(dirPath, branch, resp)
-	s.savePR(r.Context(), channelID, branch, pr)
-	if pr != nil && s.prWatch != nil {
-		s.prWatch.Watch(channelID)
-	}
 	writeHTTPJSON(w, http.StatusOK, resp, s.logger)
 }
 
-// savedPRs is every channel's saved PR lookup, by channel id; nil when it
-// can't be read, as the channel list does without.
-func (s *Server) savedPRs(ctx context.Context) map[string]*db.ChannelPR {
-	prs, err := s.store.ListChannelPRs(ctx)
-	if err != nil {
-		s.logger.Warn("reading the saved prs failed", "err", err)
+// channelPR is the PR of branch, checked out in the channel's dir: the cached
+// lookup unless fresh, else a new one, cached and saved as the channel's, the
+// PR watcher's lookups included, and a PR found is watched. Lookup errors
+// are never cached, so transient network failures don't stick.
+func (s *Server) channelPR(ctx context.Context, channelID, dir, branch string, fresh bool) (prResponse, error) {
+	if !fresh {
+		if resp, ok := s.prLookup.get(dir, branch); ok {
+			return resp, nil
+		}
 	}
-	return prs
+	pr, err := s.lookupBranchPR(ctx, dir, s.workspace.resolveParentDirPath(ctx, channelID), branch)
+	if err != nil {
+		return prResponse{}, err
+	}
+	resp := prResponse{Present: pr != nil, PR: pr}
+	s.prLookup.put(dir, branch, resp)
+	s.savePR(ctx, channelID, branch, pr)
+	if pr != nil && s.prWatch != nil {
+		s.prWatch.Watch(channelID)
+	}
+	return resp, nil
 }
 
-// savedPR is the PR of a channel's saved lookup when that was of branch;
-// nil when it had none, was of another branch, or can't be read.
-func (s *Server) savedPR(saved *db.ChannelPR, branch string) *githubapi.PRInfo {
-	if saved == nil || saved.PR == "" || branch == "" || saved.Branch != branch {
+// savedPRs is every channel's PR state, its last PR lookup included, by
+// channel id; nil when it can't be read, as the channel list does without.
+func (s *Server) savedPRs(ctx context.Context) map[string]*db.PRState {
+	sts, err := s.store.ListPRStates(ctx)
+	if err != nil {
+		s.logger.Warn("reading the saved prs failed", "err", err)
+		return nil
+	}
+	out := make(map[string]*db.PRState, len(sts))
+	for _, st := range sts {
+		out[st.ChannelID] = st
+	}
+	return out
+}
+
+// savedPR is the PR of a channel's last lookup when that was of branch; nil
+// when it had none, was of another branch, or can't be read.
+func (s *Server) savedPR(st *db.PRState, branch string) *githubapi.PRInfo {
+	if st == nil || st.PR == "" || branch == "" || st.Branch != branch {
 		return nil
 	}
 	var pr githubapi.PRInfo
-	if err := json.Unmarshal([]byte(saved.PR), &pr); err != nil {
-		s.logger.Warn("reading the saved pr failed", "channel_id", saved.ChannelID, "err", err)
+	if err := json.Unmarshal([]byte(st.PR), &pr); err != nil {
+		s.logger.Warn("reading the saved pr failed", "channel_id", st.ChannelID, "err", err)
 		return nil
 	}
 	return &pr
@@ -116,12 +128,12 @@ func (s *Server) savedPR(saved *db.ChannelPR, branch string) *githubapi.PRInfo {
 // savePR saves a lookup of branch's PR, nil without one, for the channel
 // list to carry (see savedPR).
 func (s *Server) savePR(ctx context.Context, channelID, branch string, pr *githubapi.PRInfo) {
-	saved := &db.ChannelPR{ChannelID: channelID, Branch: branch, CheckedAt: s.prLookup.now()}
+	data := ""
 	if pr != nil {
-		data, _ := json.Marshal(pr)
-		saved.PR = string(data)
+		b, _ := json.Marshal(pr)
+		data = string(b)
 	}
-	if err := s.store.SaveChannelPR(ctx, saved); err != nil {
+	if err := s.store.SavePRLookup(ctx, channelID, branch, data); err != nil {
 		s.logger.Warn("saving the pr failed", "channel_id", channelID, "err", err)
 	}
 }

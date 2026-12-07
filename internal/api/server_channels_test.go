@@ -803,7 +803,7 @@ func (s *ServerSuite) TestSearchChannelsSuccess() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 	s.srv.sys = homeSystem{home: "/home/user"}
 
 	rec := s.testRequest("GET", "/api/channels", "")
@@ -849,7 +849,7 @@ func (s *ServerSuite) TestSearchChannelsLastActivity() {
 				{ChannelID: "ch-2", Name: "random", DirPath: "/home/user/random", Platform: types.PlatformLocal},
 			}, nil)
 			s.store.On("ChannelActivity", mock.Anything).Return(tc.activity, tc.err)
-			s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+			s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 			rec := s.testRequest("GET", "/api/channels", "")
 
@@ -879,7 +879,7 @@ func (s *ServerSuite) TestSearchChannelsReviewSessions() {
 	old := time.Date(2026, 9, 25, 11, 3, 6, 0, time.UTC)
 	future := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{"ch-1": old, "ch-2": future, "ch-3": old}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 	sessions := review.NewStore()
 	sessions.Put("ch-1", &review.Session{Status: review.StatusReviewing})
 	sessions.Put("ch-2", &review.Session{Status: review.StatusReady})
@@ -914,7 +914,7 @@ func (s *ServerSuite) TestSearchChannelsTrustPending() {
 		{ChannelID: "ch-5", Name: "bad", DirPath: "/bad", Platform: types.PlatformLocal},
 	}, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 	trust := new(mockProjectTrust)
 	trust.On("Status", "/proj").Return(config.TrustStatus{Trusted: false}, nil).Once()
 	trust.On("Status", "/ok").Return(config.TrustStatus{Trusted: true}, nil).Once()
@@ -944,7 +944,7 @@ func (s *ServerSuite) TestSearchChannelsUsesBranchPollerSnapshot() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	poller := NewBranchPoller(nil, nil, "", time.Second, testLogger())
 	poller.dirState["/repo/wt"] = gitState{Branch: "feat/x", Commit: "abc1234", DiffAdditions: 5, DiffDeletions: 2}
@@ -973,7 +973,7 @@ func (s *ServerSuite) TestSearchChannelsPollerMissFallsBack() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 	s.srv.SetBranchPoller(NewBranchPoller(nil, nil, "", time.Second, testLogger()))
 
 	rec := s.testRequest("GET", "/api/channels", "")
@@ -993,7 +993,7 @@ func (s *ServerSuite) TestSearchChannelsWithQuery() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels?query=gen", "")
 
@@ -1012,7 +1012,7 @@ func (s *ServerSuite) TestSearchChannelsWithQueryNoMatch() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels?query=nonexistent", "")
 
@@ -1027,7 +1027,7 @@ func (s *ServerSuite) TestSearchChannelsWithQueryNoMatch() {
 func (s *ServerSuite) TestSearchChannelsEmpty() {
 	s.store.On("ListChannels", mock.Anything).Return([]*db.Channel{}, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels", "")
 
@@ -1047,7 +1047,7 @@ func (s *ServerSuite) TestSearchChannelsFiltersByPlatform() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels?platform=local", "")
 
@@ -1072,7 +1072,7 @@ func (s *ServerSuite) TestSearchChannelsRunningFromContainers() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels", "")
 
@@ -1097,7 +1097,7 @@ func (s *ServerSuite) TestSearchChannelsAgentRunning() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 	chatLister.On("ActiveChatRuns").Return(map[string]int64{"ch-1": 0, "ch-3": 242})
 
 	rec := s.testRequest("GET", "/api/channels", "")
@@ -1124,7 +1124,7 @@ func (s *ServerSuite) TestSearchChannelsHidesLearnThreads() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels", "")
 	require.Equal(s.T(), http.StatusOK, rec.Code)
@@ -1151,7 +1151,7 @@ func (s *ServerSuite) TestSearchChannelsDirPathFallback() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels", "")
 
@@ -1191,7 +1191,7 @@ func (s *ServerSuite) TestSearchChannelsBranch() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels", "")
 	require.Equal(s.T(), http.StatusOK, rec.Code)
@@ -1211,7 +1211,7 @@ func (s *ServerSuite) TestSearchChannelsReviewEnabledWorktreeUsesParentDir() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 	s.srv.configs.load = func() (*config.Config, error) {
 		return &config.Config{Review: config.ReviewConfig{Enabled: false}}, nil
 	}
@@ -1252,7 +1252,7 @@ func (s *ServerSuite) TestSearchChannelsLoadsReviewConfigOncePerDir() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 	s.srv.configs.load = func() (*config.Config, error) { return &config.Config{}, nil }
 	loads := map[string]int{}
 	s.srv.configs.loadProject = func(dir string, c *config.Config) (*config.Config, error) {
@@ -1287,7 +1287,7 @@ func (s *ServerSuite) TestSearchChannelsRootDirPath() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels", "")
 	require.Equal(s.T(), http.StatusOK, rec.Code)
@@ -1318,7 +1318,7 @@ func (s *ServerSuite) TestSearchChannelsAgentOverrides() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels", "")
 	require.Equal(s.T(), http.StatusOK, rec.Code)
@@ -1341,7 +1341,7 @@ func (s *ServerSuite) TestSearchChannelsTaskID() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels", "")
 	require.Equal(s.T(), http.StatusOK, rec.Code)
@@ -1374,7 +1374,7 @@ func (s *ServerSuite) TestSearchChannelsGitDetails() {
 		{ChannelID: "wt", DirPath: dir, Worktree: true, BaseBranch: "main", Platform: types.PlatformLocal},
 	}, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels", "")
 	require.Equal(s.T(), http.StatusOK, rec.Code)
@@ -1427,7 +1427,7 @@ func (s *ServerSuite) TestSearchChannelsDiffStats() {
 	}
 	s.store.On("ListChannels", mock.Anything).Return(channels, nil)
 	s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-	s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+	s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 
 	rec := s.testRequest("GET", "/api/channels", "")
 	require.Equal(s.T(), http.StatusOK, rec.Code)

@@ -745,6 +745,15 @@ var migrations = []migration{
 		pr         TEXT NOT NULL DEFAULT '',
 		checked_at DATETIME NOT NULL
 	)`),
+	// pr_state keeps the last PR/MR lookup too, which channel_prs kept, so a
+	// thread's PR is in one row whoever looked it up: the app or the watcher.
+	sqlMigration(`ALTER TABLE pr_state ADD COLUMN branch TEXT NOT NULL DEFAULT ''`),
+	sqlMigration(`ALTER TABLE pr_state ADD COLUMN pr TEXT NOT NULL DEFAULT ''`),
+	sqlMigration(`ALTER TABLE pr_state ADD COLUMN checked_at DATETIME`),
+	sqlMigration(`INSERT INTO pr_state (channel_id, branch, pr, checked_at, updated_at)
+		SELECT channel_id, branch, pr, checked_at, checked_at FROM channel_prs WHERE true
+		ON CONFLICT(channel_id) DO UPDATE SET branch = excluded.branch, pr = excluded.pr, checked_at = excluded.checked_at`),
+	sqlMigration(`DROP TABLE channel_prs`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

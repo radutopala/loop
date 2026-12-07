@@ -67,17 +67,12 @@ func (s *Server) PRTarget(ctx context.Context, channelID string) (*prwatch.Targe
 		return nil, nil
 	}
 	parent := s.workspace.resolveParentDirPath(ctx, channelID)
-	resp, ok := s.prLookup.get(dir, branch)
-	if !ok {
-		pr, err := s.lookupBranchPR(ctx, dir, parent, branch)
-		if errors.Is(err, githubapi.ErrGhNotInstalled) || errors.Is(err, gitlabapi.ErrGlabNotInstalled) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		resp = prResponse{Present: pr != nil, PR: pr}
-		s.prLookup.put(dir, branch, resp)
+	resp, err := s.channelPR(ctx, channelID, dir, branch, false)
+	if errors.Is(err, githubapi.ErrGhNotInstalled) || errors.Is(err, gitlabapi.ErrGlabNotInstalled) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	if resp.PR == nil {
 		return nil, nil

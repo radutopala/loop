@@ -174,12 +174,9 @@ func (s *ServerSuite) TestChannelPRFound() {
 	s.srv.prLookup.client = gh
 	s.store.On("GetChannel", mock.Anything, "ch-pr").
 		Return(&db.Channel{ChannelID: "ch-pr", DirPath: dir}, nil)
-	now := time.Unix(1000, 0)
-	s.srv.prLookup.clock = func() time.Time { return now }
-	s.store.On("SaveChannelPR", mock.Anything, &db.ChannelPR{
-		ChannelID: "ch-pr", Branch: "feature-x", CheckedAt: now,
-		PR: `{"number":42,"url":"https://github.com/o/r/pull/42","base_ref":"main","head_ref":"feature-x","state":"OPEN","title":"feat"}`,
-	}).Return(nil).Once()
+	s.store.On("SavePRLookup", mock.Anything, "ch-pr", "feature-x",
+		`{"number":42,"url":"https://github.com/o/r/pull/42","base_ref":"main","head_ref":"feature-x","state":"OPEN","title":"feat"}`,
+	).Return(nil).Once()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/channels/{id}/pr", s.srv.handleChannelPR)
 	req := httptest.NewRequest("GET", "/api/channels/ch-pr/pr", nil)
@@ -207,15 +204,15 @@ func (s *ServerSuite) TestListChannelsSavedPR() {
 		{ChannelID: "ch-bad", DirPath: dir},
 		{ChannelID: "ch-unsaved", DirPath: dir},
 	}
-	saved := map[string]*db.ChannelPR{
-		"ch-pr":   {ChannelID: "ch-pr", Branch: "feat-s", PR: `{"number":5,"url":"u","base_ref":"main","head_ref":"feat-s","state":"OPEN"}`},
-		"ch-old":  {ChannelID: "ch-old", Branch: "old", PR: `{"number":1}`},
-		"ch-none": {ChannelID: "ch-none", Branch: "feat-s"},
-		"ch-bad":  {ChannelID: "ch-bad", Branch: "feat-s", PR: `{`},
+	saved := []*db.PRState{
+		{ChannelID: "ch-pr", Branch: "feat-s", PR: `{"number":5,"url":"u","base_ref":"main","head_ref":"feat-s","state":"OPEN"}`},
+		{ChannelID: "ch-old", Branch: "old", PR: `{"number":1}`},
+		{ChannelID: "ch-none", Branch: "feat-s"},
+		{ChannelID: "ch-bad", Branch: "feat-s", PR: `{`},
 	}
 	tests := []struct {
 		name  string
-		saved map[string]*db.ChannelPR
+		saved []*db.PRState
 		err   error
 		want  map[string]*githubapi.PRInfo
 	}{
@@ -229,7 +226,7 @@ func (s *ServerSuite) TestListChannelsSavedPR() {
 			st := new(MockChannelLister)
 			st.On("ListChannels", mock.Anything).Return(channels, nil)
 			st.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-			st.On("ListChannelPRs", mock.Anything).Return(tt.saved, tt.err)
+			st.On("ListPRStates", mock.Anything).Return(tt.saved, tt.err)
 			s.srv.store = st
 			rec := s.testRequest("GET", "/api/channels", "")
 			require.Equal(s.T(), http.StatusOK, rec.Code)
@@ -254,11 +251,8 @@ func (s *ServerSuite) TestChannelPRLookupNoPR() {
 	s.srv.prLookup.client = gh
 	s.store.On("GetChannel", mock.Anything, "ch-y").
 		Return(&db.Channel{ChannelID: "ch-y", DirPath: dir}, nil)
-	now := time.Unix(1000, 0)
-	s.srv.prLookup.clock = func() time.Time { return now }
 	// A save that fails is only logged.
-	s.store.On("SaveChannelPR", mock.Anything, &db.ChannelPR{ChannelID: "ch-y", Branch: "feature-y", CheckedAt: now}).
-		Return(errors.New("disk full")).Once()
+	s.store.On("SavePRLookup", mock.Anything, "ch-y", "feature-y", "").Return(errors.New("disk full")).Once()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/channels/{id}/pr", s.srv.handleChannelPR)
 	req := httptest.NewRequest("GET", "/api/channels/ch-y/pr", nil)
@@ -313,7 +307,7 @@ func (s *ServerSuite) TestChannelPRResolvesGHUserFromGlobalConfig() {
 	s.srv.prLookup.client = gh
 	s.store.On("GetChannel", mock.Anything, "ch-cfg").
 		Return(&db.Channel{ChannelID: "ch-cfg", DirPath: dir}, nil)
-	s.store.On("SaveChannelPR", mock.Anything, mock.Anything).Return(nil)
+	s.store.On("SavePRLookup", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/channels/{id}/pr", s.srv.handleChannelPR)
 	req := httptest.NewRequest("GET", "/api/channels/ch-cfg/pr", nil)
@@ -338,7 +332,7 @@ func (s *ServerSuite) TestChannelPRResolvesGHUserFromProjectOverride() {
 	s.srv.prLookup.client = gh
 	s.store.On("GetChannel", mock.Anything, "ch-proj").
 		Return(&db.Channel{ChannelID: "ch-proj", DirPath: dir}, nil)
-	s.store.On("SaveChannelPR", mock.Anything, mock.Anything).Return(nil)
+	s.store.On("SavePRLookup", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/channels/{id}/pr", s.srv.handleChannelPR)
 	req := httptest.NewRequest("GET", "/api/channels/ch-proj/pr", nil)
@@ -545,7 +539,7 @@ func (s *ServerSuite) TestChannelPRCache() {
 	s.srv.prLookup.clock = func() time.Time { return now }
 	s.store.On("GetChannel", mock.Anything, "ch-c").
 		Return(&db.Channel{ChannelID: "ch-c", DirPath: dir}, nil)
-	s.store.On("SaveChannelPR", mock.Anything, mock.Anything).Return(nil)
+	s.store.On("SavePRLookup", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/channels/{id}/pr", s.srv.handleChannelPR)
@@ -668,7 +662,7 @@ func (s *ServerSuite) TestChannelPRGitLabMR() {
 	s.srv.prLookup.gitlab = gl
 	s.store.On("GetChannel", mock.Anything, "ch-mr").
 		Return(&db.Channel{ChannelID: "ch-mr", DirPath: dir}, nil)
-	s.store.On("SaveChannelPR", mock.Anything, mock.Anything).Return(nil)
+	s.store.On("SavePRLookup", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/channels/{id}/pr", s.srv.handleChannelPR)
 	req := httptest.NewRequest("GET", "/api/channels/ch-mr/pr", nil)

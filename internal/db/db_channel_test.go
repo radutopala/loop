@@ -460,10 +460,10 @@ var deleteChannelSteps = []deleteStep{
 	{`DELETE FROM messages WHERE channel_id = \?`, "deleting messages for channel"},
 	{`DELETE FROM quality_snapshots WHERE channel_id = \?`, "deleting quality snapshots for channel"},
 	{`DELETE FROM shell_history WHERE channel_id = \?`, "deleting shell history for channel"},
-	{`DELETE FROM channel_prs WHERE channel_id = \?`, "deleting the PR of channel"},
+	{`DELETE FROM pr_state WHERE channel_id = \?`, "deleting the PR of channel"},
 	{`DELETE FROM messages WHERE channel_id IN \(SELECT channel_id FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(\?\)\)`, "deleting hidden thread messages"},
 	{`DELETE FROM quality_snapshots WHERE channel_id IN \(SELECT channel_id FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(\?\)\)`, "deleting hidden thread quality snapshots"},
-	{`DELETE FROM channel_prs WHERE channel_id IN \(SELECT channel_id FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(\?\)\)`, "deleting hidden thread PRs"},
+	{`DELETE FROM pr_state WHERE channel_id IN \(SELECT channel_id FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(\?\)\)`, "deleting hidden thread PRs"},
 	{`DELETE FROM learn_proposals WHERE channel_id IN \(\?\)`, "deleting learn proposals"},
 	{`DELETE FROM explanations WHERE channel_id IN \(\?\)`, "deleting explanations"},
 	{`DELETE FROM learn_passes WHERE channel_id IN \(\?\)`, "deleting learn passes"},
@@ -481,7 +481,7 @@ const (
 var deleteChildrenSteps = []deleteStep{
 	{`DELETE FROM messages WHERE channel_id IN \(SELECT channel_id FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(` + childIDs + `\)\)`, "deleting hidden thread messages"},
 	{`DELETE FROM quality_snapshots WHERE channel_id IN \(SELECT channel_id FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(` + childIDs + `\)\)`, "deleting hidden thread quality snapshots"},
-	{`DELETE FROM channel_prs WHERE channel_id IN \(SELECT channel_id FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(` + childIDs + `\)\)`, "deleting hidden thread PRs"},
+	{`DELETE FROM pr_state WHERE channel_id IN \(SELECT channel_id FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(` + childIDs + `\)\)`, "deleting hidden thread PRs"},
 	{`DELETE FROM learn_proposals WHERE channel_id IN \(` + childIDs + `\)`, "deleting learn proposals"},
 	{`DELETE FROM explanations WHERE channel_id IN \(` + childIDs + `\)`, "deleting explanations"},
 	{`DELETE FROM learn_passes WHERE channel_id IN \(` + childIDs + `\)`, "deleting learn passes"},
@@ -489,7 +489,7 @@ var deleteChildrenSteps = []deleteStep{
 	{`DELETE FROM channels WHERE ` + unlistedKindRe + ` AND parent_id IN \(` + childIDs + `\)`, "deleting hidden threads"},
 	{`DELETE FROM messages WHERE channel_id IN \(` + childIDs + `\)`, "deleting messages for child channels"},
 	{`DELETE FROM quality_snapshots WHERE channel_id IN \(` + childIDs + `\)`, "deleting quality snapshots for child channels"},
-	{`DELETE FROM channel_prs WHERE channel_id IN \(` + childIDs + `\)`, "deleting the PRs of child channels"},
+	{`DELETE FROM pr_state WHERE channel_id IN \(` + childIDs + `\)`, "deleting the PRs of child channels"},
 	{`DELETE FROM channels WHERE parent_id = \?`, ""},
 }
 
