@@ -290,6 +290,38 @@ func buildSchema(goos string) *ConfigSchema {
 				XOrder:      7,
 			},
 
+			// ── Shell History section (nested object) ──
+			"shell_history": {
+				Type:        "object",
+				XSection:    "Shell History",
+				XOrder:      8,
+				XGlobalOnly: true,
+				Properties: map[string]*SchemaProperty{
+					"docker": {
+						Type:        "boolean",
+						Title:       "Docker Shells",
+						Description: "A channel's Docker shells share one history, with its threads and worktree threads, so ↑ and Ctrl-R find a command run in another pane. Off, each shell keeps its own, gone with its container",
+						Default:     true,
+						XOrder:      1,
+					},
+					"host": {
+						Type:        "boolean",
+						Title:       "Host Shells",
+						Description: "A channel's Host shells share one history, apart from its Docker shells'. Off, they use your own history file, such as ~/.zsh_history",
+						Default:     true,
+						XOrder:      2,
+					},
+					"size": {
+						Type:         "integer",
+						Title:        "Size (commands)",
+						Description:  "Commands a channel's Docker and Host shell history each keep (0 = both off)",
+						Default:      10000,
+						XOrder:       3,
+						XPlaceholder: "10000",
+					},
+				},
+			},
+
 			// ── Proxies section (nested object) ──
 			"proxies": {
 				Type:     "object",

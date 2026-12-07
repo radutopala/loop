@@ -1258,14 +1258,17 @@ Finds the channel's messages whose content contains `q`, case-insensitively. `%`
 | Param   | Type   | Default | Max  | Required | Description |
 |---------|--------|---------|------|----------|-------------|
 | `q`     | string | --      | --   | yes      | Text to find (trimmed) |
+| `from`  | string | --      | --   | no       | `user` for the messages the user sent, `agent` for the agent's; empty for both |
 | `limit` | int    | 500     | 1000 | no       | Max results |
+
+`from=user` leaves out the prompts Loop writes into a chat itself: scheduled tasks, PR watches, learn and explain runs, plugin runs and voice edits.
 
 **Response (200):** the matching message ids, newest first.
 ```json
 { "ids": [812, 640, 57] }
 ```
 
-**Errors:** `400` if `q` is empty or `limit` is invalid. `501` if message search is not configured.
+**Errors:** `400` if `q` is empty, `limit` is invalid, or `from` isn't `user` or `agent`. `501` if message search is not configured.
 
 ---
 
@@ -3616,6 +3619,48 @@ Claims the terminal sessions an app window holds, on tabs it isn't showing too. 
 **Response:** `204 No Content`.
 
 **Errors:** `400` if the body is invalid.
+
+---
+
+### `POST /api/shell-history/sync`
+
+Stores a terminal shell's command and returns the commands the channel's other shells ran since the shell's last sync. A shell calls it through `loop history:sync` at each prompt and before ↑ and Ctrl-R. See [Shell History](terminal.md#shell-history).
+
+A thread's or worktree thread's history is its main channel's. An agent token is accepted only from a Docker shell container, and syncs its own channel's `docker` history: the body's `channel_id` and `target` are ignored.
+
+**Request body:**
+
+```json
+{
+  "channel_id": "ch-abc123",
+  "target": "host",
+  "session": "mbp-4242-1734",
+  "after": 118,
+  "add": "make test"
+}
+```
+
+| Field        | Type   | Description |
+|--------------|--------|-------------|
+| `channel_id` | string | The shell's channel. Required for the owner |
+| `target`     | string | `docker` or `host`. Required for the owner |
+| `session`    | string | The shell's own id: its commands aren't returned to it. Required |
+| `after`      | int    | The newest history id the shell has; `0` for the whole history |
+| `add`        | string | The command the shell just ran, if any. Blank commands aren't kept |
+
+**Response:**
+
+```json
+{
+  "last": 121,
+  "size": 10000,
+  "commands": ["go test ./...", "git status"]
+}
+```
+
+`last` is the newest id the shell now has, to pass as `after` next time. `size` is [`shell_history.size`](configuration.md#shell-history), the most commands the shell should keep. `commands` lists, oldest first, at most `size` of the newest commands other sessions ran.
+
+**Errors:** `400` if the body is invalid, `session` is missing, or the owner's `channel_id` or `target` is. `403` for an agent token from any container but a Docker shell. `404` if shell history is off, for the shell's kind too, or the channel is unknown. `501` if the store is not configured.
 
 ---
 

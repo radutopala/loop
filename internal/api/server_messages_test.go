@@ -959,22 +959,25 @@ func (s *ServerSuite) TestSearchMessagesNotConfigured() {
 
 func (s *ServerSuite) TestSearchChannelMessages() {
 	tests := []struct {
-		name  string
-		url   string
-		q     string
-		limit int
-		ids   []int64
-		body  string
+		name   string
+		url    string
+		q      string
+		author db.MessageAuthor
+		limit  int
+		ids    []int64
+		body   string
 	}{
 		{name: "matches", url: "/api/channels/ch-1/messages/search?q=hello", q: "hello", limit: 500, ids: []int64{12, 7}, body: `{"ids":[12,7]}`},
 		{name: "no matches, query trimmed", url: "/api/channels/ch-1/messages/search?q=%20nope%20", q: "nope", limit: 500, ids: nil, body: `{"ids":[]}`},
 		{name: "limit", url: "/api/channels/ch-1/messages/search?q=hello&limit=5", q: "hello", limit: 5, ids: []int64{12}, body: `{"ids":[12]}`},
 		{name: "limit cap", url: "/api/channels/ch-1/messages/search?q=hello&limit=5000", q: "hello", limit: 1000, ids: []int64{}, body: `{"ids":[]}`},
+		{name: "the user's", url: "/api/channels/ch-1/messages/search?q=hello&from=user", q: "hello", author: db.AuthorUser, limit: 500, ids: []int64{7}, body: `{"ids":[7]}`},
+		{name: "the agent's", url: "/api/channels/ch-1/messages/search?q=hello&from=agent", q: "hello", author: db.AuthorAgent, limit: 500, ids: []int64{12}, body: `{"ids":[12]}`},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			s.SetupTest()
-			s.store.On("SearchChannelMessages", mock.Anything, "ch-1", tc.q, tc.limit).Return(tc.ids, nil)
+			s.store.On("SearchChannelMessages", mock.Anything, "ch-1", tc.q, tc.author, tc.limit).Return(tc.ids, nil)
 
 			rec := s.testRequest("GET", tc.url, "")
 			require.Equal(s.T(), http.StatusOK, rec.Code)
@@ -988,6 +991,7 @@ func (s *ServerSuite) TestSearchChannelMessagesBadRequest() {
 		"/api/channels/ch-1/messages/search",
 		"/api/channels/ch-1/messages/search?q=%20",
 		"/api/channels/ch-1/messages/search?q=x&limit=abc",
+		"/api/channels/ch-1/messages/search?q=x&from=bot",
 	} {
 		rec := s.testRequest("GET", url, "")
 		require.Equal(s.T(), http.StatusBadRequest, rec.Code, url)
@@ -995,7 +999,7 @@ func (s *ServerSuite) TestSearchChannelMessagesBadRequest() {
 }
 
 func (s *ServerSuite) TestSearchChannelMessagesError() {
-	s.store.On("SearchChannelMessages", mock.Anything, "ch-1", "fail", 500).Return(nil, errors.New("db error"))
+	s.store.On("SearchChannelMessages", mock.Anything, "ch-1", "fail", db.AuthorAny, 500).Return(nil, errors.New("db error"))
 
 	rec := s.testRequest("GET", "/api/channels/ch-1/messages/search?q=fail", "")
 	require.Equal(s.T(), http.StatusInternalServerError, rec.Code)

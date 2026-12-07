@@ -231,6 +231,9 @@ func (s *SQLiteStore) DeleteChannel(ctx context.Context, channelID string) error
 		); err != nil {
 			return fmt.Errorf("deleting quality snapshots for channel: %w", err)
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM shell_history WHERE channel_id = ?`, channelID); err != nil {
+			return fmt.Errorf("deleting shell history for channel: %w", err)
+		}
 		if err := deleteHiddenChildren(ctx, tx, `?`, channelID); err != nil {
 			return err
 		}

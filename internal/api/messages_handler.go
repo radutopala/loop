@@ -572,7 +572,13 @@ func (s *Server) handleSearchChannelMessages(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	ids, err := s.store.SearchChannelMessages(r.Context(), r.PathValue("id"), q, limit)
+	author := db.MessageAuthor(r.URL.Query().Get("from"))
+	if !db.ValidAuthor(author) {
+		http.Error(w, "from must be user or agent", http.StatusBadRequest)
+		return
+	}
+
+	ids, err := s.store.SearchChannelMessages(r.Context(), r.PathValue("id"), q, author, limit)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

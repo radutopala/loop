@@ -14,11 +14,17 @@ import { formatMessageTimestamp } from "./timestamps";
 // tool call renders its input on every render.
 vi.mock("./timestamps", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./timestamps")>();
-  return { ...actual, formatMessageTimestamp: vi.fn(actual.formatMessageTimestamp) };
+  return {
+    ...actual,
+    formatMessageTimestamp: vi.fn(actual.formatMessageTimestamp),
+  };
 });
 vi.mock("./chatShared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./chatShared")>();
-  return { ...actual, renderInputWithLinks: vi.fn(actual.renderInputWithLinks) };
+  return {
+    ...actual,
+    renderInputWithLinks: vi.fn(actual.renderInputWithLinks),
+  };
 });
 
 vi.mock("../../api/channels", () => ({
@@ -51,8 +57,20 @@ function msg(id: number, msgId: string, extra: Partial<Message> = {}): Message {
   };
 }
 
-const item = (m: Message): TimelineItem => ({ kind: "message", position: m.id, id: m.id, data: m, trigger_msg_id: m.trigger_msg_id });
-const thinking = (id: number, text: string, trigger?: string): TimelineItem => ({ kind: "thinking", position: id, id, text, trigger_msg_id: trigger });
+const item = (m: Message): TimelineItem => ({
+  kind: "message",
+  position: m.id,
+  id: m.id,
+  data: m,
+  trigger_msg_id: m.trigger_msg_id,
+});
+const thinking = (id: number, text: string, trigger?: string): TimelineItem => ({
+  kind: "thinking",
+  position: id,
+  id,
+  text,
+  trigger_msg_id: trigger,
+});
 const toolUse = (id: number, name: string, toolUseId: string, trigger?: string): TimelineItem => ({
   kind: "tool_use",
   position: id,
@@ -70,7 +88,11 @@ const toolResult = (id: number, text: string, toolUseId: string, trigger?: strin
   text,
   trigger_msg_id: trigger,
 });
-const compacting = (id: number): TimelineItem => ({ kind: "compacting", position: id, id });
+const compacting = (id: number): TimelineItem => ({
+  kind: "compacting",
+  position: id,
+  id,
+});
 
 function chatState(overrides: Partial<ChatState> = {}): ChatState {
   const items = overrides.items ?? [];
@@ -140,7 +162,12 @@ function installBrowser({ highlights = true }: { highlights?: boolean } = {}) {
     class {
       rec: FakeIntersection;
       constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-        this.rec = { callback, options, observed: [], disconnect: vi.fn<() => void>() };
+        this.rec = {
+          callback,
+          options,
+          observed: [],
+          disconnect: vi.fn<() => void>(),
+        };
         intersections.push(this.rec);
       }
       observe(el: Element) {
@@ -183,7 +210,17 @@ function installBrowser({ highlights = true }: { highlights?: boolean } = {}) {
 }
 
 function rect(top: number, height: number): DOMRect {
-  return { top, bottom: top + height, height, left: 0, right: 100, width: 100, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  return {
+    top,
+    bottom: top + height,
+    height,
+    left: 0,
+    right: 100,
+    width: 100,
+    x: 0,
+    y: top,
+    toJSON: () => ({}),
+  } as DOMRect;
 }
 
 // Lays the chat out: the scroll container spans 0..100, and each message
@@ -212,10 +249,12 @@ function fakeLayout(layout: { tops?: Record<string, number>; heights?: Record<st
 
 function renderMessages(state: ChatState, props: Partial<ChatMessagesProps> = {}) {
   const ref = createRef<ChatMessagesHandle>();
-  const view = render(<ChatMessages ref={ref} channelId="ch-1" chatState={state} {...props} />);
+  // The composer's side, which ChatView hands over.
+  const slot = document.body.appendChild(document.createElement("div"));
+  const view = render(<ChatMessages ref={ref} channelId="ch-1" chatState={state} userNavSlot={slot} {...props} />);
   // The scroll container is the provider's first element.
   const scroller = view.container.firstElementChild as HTMLDivElement;
-  return { ...view, ref, scroller };
+  return { ...view, ref, scroller, slot };
 }
 
 // textOrder asserts the texts appear in the rendered chat in this order.
@@ -245,7 +284,13 @@ describe("ChatMessages timeline", () => {
       thinking(1, "loose thought"),
       item(u1),
       thinking(3, "u1 thought", "u1"),
-      item(msg(4, "b1", { is_bot: true, content: "bot reply", trigger_msg_id: "u1" })),
+      item(
+        msg(4, "b1", {
+          is_bot: true,
+          content: "bot reply",
+          trigger_msg_id: "u1",
+        }),
+      ),
       toolUse(5, "Bash", "tu-1", "u1"),
       toolResult(6, "bash output", "tu-1", "u1"),
       item(u2),
@@ -267,7 +312,13 @@ describe("ChatMessages timeline", () => {
     const items: TimelineItem[] = [
       item(q),
       item(msg(2, "u1", { content: "prompt" })),
-      item(msg(3, "b1", { is_bot: true, content: "first reply", trigger_msg_id: "u1" })),
+      item(
+        msg(3, "b1", {
+          is_bot: true,
+          content: "first reply",
+          trigger_msg_id: "u1",
+        }),
+      ),
       thinking(4, "routed thought", "u1"),
     ];
     const { container } = renderMessages(chatState({ items, queuedMessages: [q] }));
@@ -284,14 +335,23 @@ describe("ChatMessages timeline", () => {
 
   it("renders the live tail after the loaded items", () => {
     installBrowser();
-    const { container } = renderMessages(chatState({ items: [item(msg(1, "u1", { content: "loaded" }))], liveTail: [thinking(50, "live thought")] }));
+    const { container } = renderMessages(
+      chatState({
+        items: [item(msg(1, "u1", { content: "loaded" }))],
+        liveTail: [thinking(50, "live thought")],
+      }),
+    );
     expectOrder(container, ["loaded", "live thought"]);
   });
 
   it("hides the latest compacted marker while compacting is under way", () => {
     installBrowser();
     const items = [compacting(1), item(msg(2, "u1")), compacting(3), thinking(4, "after")];
-    const running = chatState({ items, isRunning: true, agentActivity: { activity: "compacting" } });
+    const running = chatState({
+      items,
+      isRunning: true,
+      agentActivity: { activity: "compacting" },
+    });
     const { rerender } = renderMessages(running);
     expect(screen.getAllByText("Compacted context")).toHaveLength(1);
     expect(screen.getByText("Compacting context...")).toBeTruthy();
@@ -304,16 +364,30 @@ describe("ChatMessages timeline", () => {
 
   it("keeps every marker during a compacting run with none in the timeline", () => {
     installBrowser();
-    renderMessages(chatState({ items: [thinking(1, "only thought")], isRunning: true, agentActivity: { activity: "compacting" } }));
+    renderMessages(
+      chatState({
+        items: [thinking(1, "only thought")],
+        isRunning: true,
+        agentActivity: { activity: "compacting" },
+      }),
+    );
     expect(screen.getByText("only thought")).toBeTruthy();
     expect(screen.queryByText("Compacted context")).toBeNull();
   });
 
   it("labels queued, adding and processing messages from the backend queue", () => {
     installBrowser();
-    const p = msg(1, "p", { content: "running one", is_processed: false, is_running: true });
+    const p = msg(1, "p", {
+      content: "running one",
+      is_processed: false,
+      is_running: true,
+    });
     const q1 = msg(2, "q1", { content: "waiting one", is_processed: false });
-    const q2 = msg(3, "q2", { content: "added one", is_processed: false, adding: true });
+    const q2 = msg(3, "q2", {
+      content: "added one",
+      is_processed: false,
+      adding: true,
+    });
     const items = [item(q2), item(p), item(q1)];
     const { container } = renderMessages(chatState({ items, isRunning: true, queuedMessages: [p, q1, q2] }));
     expect(screen.getByText("processing")).toBeTruthy();
@@ -340,10 +414,14 @@ describe("ChatMessages timeline", () => {
       items: [item(msg(1, "u1"))],
       streamingContent: "partial answer",
       completionInfo: { model: "test-model", num_turns: 2 },
-      agentTasks: { tasks: [{ id: "t1", subject: "write tests", status: "completed" }] },
+      agentTasks: {
+        tasks: [{ id: "t1", subject: "write tests", status: "completed" }],
+      },
       queuedMessages: [q],
     });
-    const { rerender } = renderMessages(state, { aboveQueue: <div>status bar</div> });
+    const { rerender } = renderMessages(state, {
+      aboveQueue: <div>status bar</div>,
+    });
     expect(screen.getByText("partial answer")).toBeTruthy();
     expect(screen.getByText("streaming...")).toBeTruthy();
     expect(screen.getByText("test-model · 2 turns")).toBeTruthy();
@@ -364,7 +442,10 @@ describe("ChatMessages cards", () => {
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
     const state = chatState({
       items: [item(msg(1, "u1"))],
-      gateApprovals: { chat: { req_id: "req-1", kind: "network", target: "example.com:443" }, "terminal:a": { req_id: "req-2", kind: "network", target: "other:443" } },
+      gateApprovals: {
+        chat: { req_id: "req-1", kind: "network", target: "example.com:443" },
+        "terminal:a": { req_id: "req-2", kind: "network", target: "other:443" },
+      },
     });
     renderMessages(state);
     expect(screen.getByText("example.com:443")).toBeTruthy();
@@ -380,11 +461,20 @@ describe("ChatMessages cards", () => {
   it("clears the ask card when it's skipped", async () => {
     installBrowser();
     vi.mocked(resolveAsk).mockResolvedValue(undefined as never);
-    const state = chatState({ askUserQuestions: { questions: [{ question: "Which one?", options: [{ label: "A" }] }] }, exitPlanRequest: { plan: "the plan" } });
+    const state = chatState({
+      askUserQuestions: {
+        questions: [{ question: "Which one?", options: [{ label: "A" }] }],
+      },
+      exitPlanRequest: { plan: "the plan" },
+    });
     renderMessages(state);
     // A pending question hides the plan card until it's answered.
     expect(screen.queryByText("Approve & Execute")).toBeNull();
-    await userEvent.click(within(screen.getByTestId("ask-user-card")).getByRole("button", { name: /skip/i }));
+    await userEvent.click(
+      within(screen.getByTestId("ask-user-card")).getByRole("button", {
+        name: /skip/i,
+      }),
+    );
     await waitFor(() => expect(state.clearAskUser).toHaveBeenCalledTimes(1));
     expect(resolveAsk).toHaveBeenCalledWith("ch-1", "skip");
   });
@@ -406,7 +496,9 @@ describe("ChatMessages scrolling", () => {
     const env = installBrowser();
     fakeLayout();
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
-    const state = chatState({ items: [item(msg(1, "u1")), item(msg(2, "u2"))] });
+    const state = chatState({
+      items: [item(msg(1, "u1")), item(msg(2, "u2"))],
+    });
     const { scroller, ref, rerender } = renderMessages(state);
     expect(scroller.scrollTop).toBe(200);
 
@@ -421,7 +513,10 @@ describe("ChatMessages scrolling", () => {
   it("stops following when scrolled up, offers a jump to the latest, and loads more near the top", () => {
     installBrowser();
     fakeLayout();
-    const state = chatState({ items: [item(msg(1, "u1")), item(msg(2, "u2")), item(msg(3, "u3"))], hasMore: true });
+    const state = chatState({
+      items: [item(msg(1, "u1")), item(msg(2, "u2")), item(msg(3, "u3"))],
+      hasMore: true,
+    });
     const { scroller, rerender } = renderMessages(state);
 
     scroller.scrollTop = 150;
@@ -446,7 +541,11 @@ describe("ChatMessages scrolling", () => {
   it("doesn't load more near the top while a page is loading", () => {
     installBrowser();
     fakeLayout();
-    const state = chatState({ items: [item(msg(1, "u1")), item(msg(2, "u2"))], hasMore: true, loading: true });
+    const state = chatState({
+      items: [item(msg(1, "u1")), item(msg(2, "u2"))],
+      hasMore: true,
+      loading: true,
+    });
     const { scroller } = renderMessages(state);
     scroller.scrollTop = 0;
     fireEvent.scroll(scroller);
@@ -468,7 +567,15 @@ describe("ChatMessages scrolling", () => {
     expect(scroller.scrollTop).toBe(150);
 
     // A different channel's items aren't a page: the view stays put.
-    rerender(<ChatMessages channelId="ch-1" chatState={{ ...state, items: [item(msg(7, "x7")), item(msg(8, "x8"))] }} />);
+    rerender(
+      <ChatMessages
+        channelId="ch-1"
+        chatState={{
+          ...state,
+          items: [item(msg(7, "x7")), item(msg(8, "x8"))],
+        }}
+      />,
+    );
     expect(scroller.scrollTop).toBe(150);
   });
 });
@@ -490,7 +597,9 @@ describe("ChatMessages scroll to message", () => {
     installBrowser();
     fakeLayout({ heights: { u1: 500 } });
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
-    renderMessages(chatState({ items: [item(msg(1, "u1"))] }), { scrollToMessageId: 1 });
+    renderMessages(chatState({ items: [item(msg(1, "u1"))] }), {
+      scrollToMessageId: 1,
+    });
     expect(scrollSpy).toHaveBeenCalledWith({ block: "start" });
   });
 
@@ -498,10 +607,19 @@ describe("ChatMessages scroll to message", () => {
     const env = installBrowser();
     fakeLayout({ clientHeight: 50 });
     const makeRange = document.createRange.bind(document);
-    vi.spyOn(document, "createRange").mockImplementation(() => Object.assign(makeRange(), { getBoundingClientRect: () => rect(300, 20) }));
+    vi.spyOn(document, "createRange").mockImplementation(() =>
+      Object.assign(makeRange(), {
+        getBoundingClientRect: () => rect(300, 20),
+      }),
+    );
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
-    const state = chatState({ items: [item(msg(1, "u1", { content: "find the needle here" }))] });
-    const { scroller, rerender } = renderMessages(state, { scrollToMessageId: 1, findTerm: "needle" });
+    const state = chatState({
+      items: [item(msg(1, "u1", { content: "find the needle here" }))],
+    });
+    const { scroller, rerender } = renderMessages(state, {
+      scrollToMessageId: 1,
+      findTerm: "needle",
+    });
     // Pinned to 100 on mount, then (300 - 0 - (100 - 20) / 2) / 2 further.
     expect(scroller.scrollTop).toBe(100 + 130);
     expect(scrollSpy).not.toHaveBeenCalled();
@@ -570,7 +688,9 @@ describe("ChatMessages scroll to message", () => {
   it("works without a completion callback", () => {
     installBrowser();
     const state = chatState({ items: [item(msg(5, "u5"))] });
-    const { rerender, container } = renderMessages(state, { scrollToMessageId: 5 });
+    const { rerender, container } = renderMessages(state, {
+      scrollToMessageId: 5,
+    });
     expect(container.querySelector('[data-msg-id="5"]')?.getAttribute("data-highlighted")).toBe("true");
     rerender(<ChatMessages channelId="ch-1" chatState={state} scrollToMessageId={2} />);
     expect(state.loadMore).not.toHaveBeenCalled();
@@ -603,6 +723,160 @@ describe("ChatMessages scroll to message", () => {
   });
 });
 
+describe("ChatMessages sent-message navigation", () => {
+  const sent = () => [item(msg(1, "u1")), item(msg(2, "b1", { is_bot: true })), item(msg(3, "u2")), item(msg(4, "u3"))];
+  const navButton = (dir: "prev" | "next") => screen.getByTestId(`chat-user-nav-${dir}`) as HTMLButtonElement;
+
+  it.each([
+    ["no messages", [], {}],
+    ["one sent message", [item(msg(1, "u1")), item(msg(2, "b1", { is_bot: true }))], {}],
+    ["no composer to put them by", sent(), { userNavSlot: null }],
+  ])("shows no buttons with %s", (_name, items, props) => {
+    installBrowser();
+    fakeLayout();
+    renderMessages(chatState({ items }), props);
+    expect(screen.queryByTestId("chat-user-nav")).toBeNull();
+  });
+
+  it("puts the buttons by the composer", () => {
+    installBrowser();
+    fakeLayout();
+    const { slot, scroller } = renderMessages(chatState({ items: sent() }));
+    expect(slot.contains(screen.getByTestId("chat-user-nav"))).toBe(true);
+    expect(scroller.contains(screen.getByTestId("chat-user-nav"))).toBe(false);
+  });
+
+  it("lights a button on hover only while it has somewhere to go", () => {
+    installBrowser();
+    fakeLayout();
+    renderMessages(chatState({ items: sent() }));
+    const css = screen.getByTestId("chat-user-nav").querySelector("style")!.textContent;
+    expect(css).toContain(".loop-user-nav-button:not(:disabled):hover");
+    expect(navButton("prev").className).toBe("loop-user-nav-button");
+  });
+
+  it.each([
+    // The view's top is at 0; a message within the slack of it is the one being read.
+    ["between two sent messages", { u1: -300, u2: 8, u3: 200 }, 0, true, true],
+    ["at the first sent message", { u1: 8, u2: 100, u3: 200 }, 0, false, true],
+    ["past the last sent message", { u1: -300, u2: -200, u3: -100 }, 0, true, false],
+    ["at the bottom, with one below the top", { u1: -300, u2: 8, u3: 50 }, 300, true, false],
+  ])("enables the buttons %s", (_name, tops, scrollTop, prev, next) => {
+    const { flushFrames } = installBrowser();
+    fakeLayout({ tops });
+    const { scroller } = renderMessages(chatState({ items: sent() }));
+    // Set after the mount's pin to the bottom, then read on the next scroll.
+    scroller.scrollTop = scrollTop;
+    fireEvent.scroll(scroller);
+    flushFrames();
+    expect(screen.getByTestId("chat-user-nav")).toBeTruthy();
+    expect(navButton("prev").disabled).toBe(!prev);
+    expect(navButton("next").disabled).toBe(!next);
+    expect(navButton("prev").getAttribute("aria-label")).toBe("Previous message I sent");
+    expect(navButton("next").title).toBe("Next message I sent");
+  });
+
+  it("goes to the nearest sent message above or below the view's top", async () => {
+    const { flushFrames } = installBrowser();
+    fakeLayout({ tops: { u1: -300, u2: 8, u3: 200 } });
+    const { scroller } = renderMessages(chatState({ items: sent() }));
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    flushFrames();
+    // A jump, not a smooth scroll, which would pass through states that
+    // flash the pinned prompt quote.
+    const marked = () => [...scroller.querySelectorAll('[data-highlighted="true"]')].map((n) => n.getAttribute("data-msg-uuid"));
+    await userEvent.click(navButton("prev"));
+    expect(scroller.scrollTop).toBe(-300 - 8);
+    // Marked like a message a search goes to.
+    expect(marked()).toEqual(["u1"]);
+    await userEvent.click(navButton("next"));
+    expect(scroller.scrollTop).toBe(-308 + 200 - 8);
+    expect(marked()).toEqual(["u3"]);
+  });
+
+  it("pages older messages in for up until one of mine is there", async () => {
+    const { flushFrames } = installBrowser();
+    fakeLayout({ tops: { u1: -300, u2: 8 } });
+    const state = chatState({ items: [item(msg(3, "u2"))], hasMore: true });
+    const { scroller, rerender, slot } = renderMessages(state);
+    fireEvent.scroll(scroller);
+    flushFrames();
+    // One sent message loaded, but older ones to go up to.
+    expect(navButton("prev").disabled).toBe(false);
+    expect(navButton("next").disabled).toBe(true);
+    await userEvent.click(navButton("prev"));
+    expect(state.loadMore).toHaveBeenCalledTimes(1);
+    expect(navButton("prev").disabled).toBe(true);
+    // Nothing while the page loads.
+    rerender(<ChatMessages channelId="ch-1" userNavSlot={slot} chatState={{ ...state, loading: true }} />);
+    expect(state.loadMore).toHaveBeenCalledTimes(1);
+    // A page with none of mine: the next one.
+    const older = [item(msg(2, "b1", { is_bot: true })), item(msg(3, "u2"))];
+    rerender(<ChatMessages channelId="ch-1" userNavSlot={slot} chatState={{ ...state, items: older }} />);
+    expect(state.loadMore).toHaveBeenCalledTimes(2);
+    rerender(
+      <ChatMessages
+        channelId="ch-1"
+        userNavSlot={slot}
+        chatState={{
+          ...state,
+          items: [item(msg(1, "u1")), ...older],
+          hasMore: false,
+        }}
+      />,
+    );
+    expect(state.loadMore).toHaveBeenCalledTimes(2);
+    expect(scroller.querySelector('[data-highlighted="true"]')?.getAttribute("data-msg-uuid")).toBe("u1");
+  });
+
+  it("stops paging for up at the chat's start", async () => {
+    const { flushFrames } = installBrowser();
+    fakeLayout({ tops: { u2: 8, u3: 200 } });
+    const items = [item(msg(3, "u2")), item(msg(4, "u3"))];
+    const state = chatState({ items, hasMore: true });
+    const { scroller, rerender, slot } = renderMessages(state);
+    fireEvent.scroll(scroller);
+    flushFrames();
+    await userEvent.click(navButton("prev"));
+    expect(state.loadMore).toHaveBeenCalledTimes(1);
+    rerender(
+      <ChatMessages
+        channelId="ch-1"
+        userNavSlot={slot}
+        chatState={{
+          ...state,
+          items: [item(msg(2, "b1", { is_bot: true })), ...items],
+          hasMore: false,
+        }}
+      />,
+    );
+    expect(state.loadMore).toHaveBeenCalledTimes(1);
+    expect(scroller.querySelector('[data-highlighted="true"]')).toBeNull();
+    expect(navButton("prev").disabled).toBe(true);
+  });
+
+  it("does nothing when the message it showed is gone by the click", async () => {
+    const { flushFrames } = installBrowser();
+    const { tops } = fakeLayout({ tops: { u1: -300, u2: 8, u3: 200 } });
+    const state = chatState({ items: sent() });
+    const { scroller } = renderMessages(state);
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    flushFrames();
+    // Moved since the buttons were last worked out.
+    tops.u1 = 0;
+    tops.u3 = 0;
+    await userEvent.click(navButton("prev"));
+    expect(scroller.scrollTop).toBe(0);
+    // Down doesn't page anything in.
+    await userEvent.click(navButton("next"));
+    expect(scroller.scrollTop).toBe(0);
+    expect(state.loadMore).not.toHaveBeenCalled();
+    expect(scroller.querySelector('[data-highlighted="true"]')).toBeNull();
+  });
+});
+
 describe("ChatMessages quote banner", () => {
   it("quotes the latest user message above the view when none is in view", async () => {
     installBrowser();
@@ -622,7 +896,10 @@ describe("ChatMessages quote banner", () => {
     expect(container.firstElementChild!.children[1]!.contains(quote)).toBe(true);
 
     await userEvent.click(quote);
-    expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+    expect(scrollSpy).toHaveBeenCalledWith({
+      behavior: "smooth",
+      block: "center",
+    });
     expect(scrollSpy.mock.contexts.at(-1)).toBe(container.querySelector('[data-msg-uuid="u2"]'));
   });
 
@@ -637,7 +914,11 @@ describe("ChatMessages quote banner", () => {
     installBrowser();
     fakeLayout({ tops: { u1: -100 } });
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
-    const state = chatState({ items: [item(msg(1, "u1", { content: "the run's prompt" })), item(msg(2, "b1", { is_bot: true }))], isRunning: true, processingMsgId: "u1" });
+    const state = chatState({
+      items: [item(msg(1, "u1", { content: "the run's prompt" })), item(msg(2, "b1", { is_bot: true }))],
+      isRunning: true,
+      processingMsgId: "u1",
+    });
     const { container } = renderMessages(state);
     const quote = screen.getByTestId("trigger-quote");
     expect(quote.textContent).toContain("the run's prompt");
@@ -650,8 +931,16 @@ describe("ChatMessages quote banner", () => {
     installBrowser();
     fakeLayout();
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
-    const queued = msg(40, "q40", { content: "queued trigger", is_running: true, is_processed: false });
-    const state = chatState({ items: [item(msg(1, "b1", { is_bot: true }))], isRunning: true, queuedMessages: [queued] });
+    const queued = msg(40, "q40", {
+      content: "queued trigger",
+      is_running: true,
+      is_processed: false,
+    });
+    const state = chatState({
+      items: [item(msg(1, "b1", { is_bot: true }))],
+      isRunning: true,
+      queuedMessages: [queued],
+    });
     const { rerender } = renderMessages(state);
     expect(screen.getByTestId("trigger-quote").textContent).toContain("queued trigger");
     // The message isn't loaded: a click finds nothing to scroll to.
@@ -664,7 +953,13 @@ describe("ChatMessages quote banner", () => {
 
   it("shows no banner for a run whose trigger has no text", () => {
     installBrowser();
-    renderMessages(chatState({ items: [item(msg(1, "b1", { is_bot: true }))], isRunning: true, processingMsgId: "unknown" }));
+    renderMessages(
+      chatState({
+        items: [item(msg(1, "b1", { is_bot: true }))],
+        isRunning: true,
+        processingMsgId: "unknown",
+      }),
+    );
     expect(screen.queryByTestId("trigger-quote")).toBeNull();
   });
 
@@ -720,10 +1015,27 @@ describe("ChatMessages re-rendering", () => {
     expect(tools).toBeGreaterThan(0);
 
     rerender(<ChatMessages channelId="ch-1" chatState={{ ...state, streamingContent: "tok" }} />);
-    rerender(<ChatMessages channelId="ch-1" chatState={{ ...state, streamingContent: "tok tok", agentActivity: { activity: "model" } }} />);
+    rerender(
+      <ChatMessages
+        channelId="ch-1"
+        chatState={{
+          ...state,
+          streamingContent: "tok tok",
+          agentActivity: { activity: "model" },
+        }}
+      />,
+    );
     const liveTail = [toolUse(5, "Glob", "g2")];
     rerender(<ChatMessages channelId="ch-1" chatState={{ ...state, liveTail }} />);
-    rerender(<ChatMessages channelId="ch-1" chatState={{ ...state, liveTail: [...liveTail, toolResult(6, "found", "g2")] }} />);
+    rerender(
+      <ChatMessages
+        channelId="ch-1"
+        chatState={{
+          ...state,
+          liveTail: [...liveTail, toolResult(6, "found", "g2")],
+        }}
+      />,
+    );
 
     expect(screen.getByText("Glob")).toBeTruthy();
     expect(bubbleRenders(u1.created_at)).toBe(bubbles);

@@ -116,6 +116,9 @@ var agentRoutes = []string{
 
 	"POST /api/browser/action",
 
+	// Held to a shell container's own project by the handler.
+	"POST /api/shell-history/sync",
+
 	// Held to the plugin's own runs by the handler.
 	"POST /api/plugins/{plugin}/tools/{tool}",
 

@@ -37,6 +37,7 @@ type jsonConfig struct {
 	ContainerMemoryMB          *int64                     `json:"container_memory_mb"`
 	ContainerCPUs              *float64                   `json:"container_cpus"`
 	ContainerKeepAliveSec      *int                       `json:"container_keep_alive_sec"`
+	ShellHistory               *jsonShellHistoryConfig    `json:"shell_history"`
 	LiveSessionIdleSec         *int                       `json:"live_session_idle_sec"`
 	LiveSessions               *bool                      `json:"live_sessions"`
 	LiveSessionPlatforms       []string                   `json:"live_session_platforms"`
@@ -127,6 +128,24 @@ type jsonQualityClonesConfig struct {
 type jsonQualityRuleConfig struct {
 	Enabled   *bool   `json:"enabled"`
 	Threshold float64 `json:"threshold"`
+}
+
+// defaultShellHistorySize is how many commands a channel's shell history
+// keeps, per kind of shell, when none is set.
+const defaultShellHistorySize = 10000
+
+// shellHistoryConfig returns jc with its defaults: Docker and Host shells
+// both share their history, defaultShellHistorySize commands each. A
+// negative size is 0, off.
+func shellHistoryConfig(jc *jsonShellHistoryConfig) ShellHistoryConfig {
+	if jc == nil {
+		jc = &jsonShellHistoryConfig{}
+	}
+	return ShellHistoryConfig{
+		Docker: ptrDefault(jc.Docker, true),
+		Host:   ptrDefault(jc.Host, true),
+		Size:   max(ptrDefault(jc.Size, defaultShellHistorySize), 0),
+	}
 }
 
 // defaultContainerMemoryMB is the agent container's memory cap when none is
@@ -314,6 +333,7 @@ func (l *Loader) parse() (*Config, error) {
 		ContainerMemoryMB:          ptrDefault(jc.ContainerMemoryMB, defaultContainerMemoryMB),
 		ContainerCPUs:              ptrDefault(jc.ContainerCPUs, 1.0),
 		ContainerKeepAlive:         time.Duration(ptrDefault(jc.ContainerKeepAliveSec, 300)) * time.Second,
+		ShellHistory:               shellHistoryConfig(jc.ShellHistory),
 		LiveSessionIdle:            time.Duration(ptrDefault(jc.LiveSessionIdleSec, 600)) * time.Second,
 		LiveSessions:               ptrDefault(jc.LiveSessions, true),
 		PollInterval:               time.Duration(ptrDefault(jc.PollIntervalSec, 30)) * time.Second,

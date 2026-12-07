@@ -455,21 +455,42 @@ func (s *StoreSuite) TestSearchChannelMessages() {
 	tests := []struct {
 		name    string
 		query   string
+		author  MessageAuthor
 		pattern string
+		clause  string
 	}{
 		{name: "plain", query: "hello", pattern: "%hello%"},
 		{name: "wildcards are literal", query: `50%_off\`, pattern: `%50\%\_off\\%`},
+		{name: "the user's", query: "hello", author: AuthorUser, pattern: "%hello%", clause: ` AND is_bot = 0 AND author_id NOT IN \(\?, \?, \?, \?, \?, \?\)`},
+		{name: "the agent's", query: "hello", author: AuthorAgent, pattern: "%hello%", clause: ` AND is_bot = 1`},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
-			s.mock.ExpectQuery(`SELECT id FROM messages WHERE channel_id = \? AND kind = 'message' AND content LIKE \? ESCAPE .+ ORDER BY id DESC LIMIT \?`).
-				WithArgs("ch1", tc.pattern, 500).
+			s.mock.ExpectQuery(`SELECT id FROM messages WHERE channel_id = \? AND kind = 'message' AND content LIKE \? ESCAPE '\\'` + tc.clause + ` ORDER BY id DESC LIMIT \?`).
+				WithArgs(searchArgs(tc.pattern, tc.author)...).
 				WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(12)).AddRow(int64(7)))
 
-			ids, err := s.store.SearchChannelMessages(context.Background(), "ch1", tc.query, 500)
+			ids, err := s.store.SearchChannelMessages(context.Background(), "ch1", tc.query, tc.author, 500)
 			require.NoError(s.T(), err)
 			require.Equal(s.T(), []int64{12, 7}, ids)
 		})
+	}
+}
+
+// searchArgs are the args a channel search for pattern by author sends.
+func searchArgs(pattern string, author MessageAuthor) []driver.Value {
+	args := []driver.Value{"ch1", pattern}
+	if author == AuthorUser {
+		for _, a := range LoopPromptAuthors {
+			args = append(args, a)
+		}
+	}
+	return append(args, 500)
+}
+
+func (s *StoreSuite) TestValidAuthor() {
+	for a, want := range map[MessageAuthor]bool{AuthorAny: true, AuthorUser: true, AuthorAgent: true, "bot": false} {
+		require.Equal(s.T(), want, ValidAuthor(a), a)
 	}
 }
 
@@ -491,7 +512,7 @@ func (s *StoreSuite) TestSearchChannelMessagesErrors() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			tc.setup()
-			ids, err := s.store.SearchChannelMessages(context.Background(), "ch1", "x", 10)
+			ids, err := s.store.SearchChannelMessages(context.Background(), "ch1", "x", AuthorAny, 10)
 			require.Error(s.T(), err)
 			require.Nil(s.T(), ids)
 		})

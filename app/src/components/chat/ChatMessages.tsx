@@ -1,4 +1,5 @@
 import { forwardRef, type ReactNode, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ChatState } from "../../hooks/useChatState";
 import { useTheme } from "../../ThemeContext";
 import type { Message, TimelineItem } from "../../types";
@@ -15,6 +16,8 @@ import { TaskRunNotice } from "./TaskRunNotice";
 export interface ChatMessagesProps {
   channelId: string;
   chatState: ChatState;
+  /** Where the up/down pair between the user's sent messages goes: the composer's side. None without it. */
+  userNavSlot?: HTMLElement | null;
   scrollToMessageId?: number | null;
   /** The find bar's term: the view goes to it inside the message, and it's marked. */
   findTerm?: string;
@@ -48,6 +51,29 @@ const HIGHLIGHT_IN_VIEW_MS = 5000;
 // marks a Range without touching the DOM React renders.
 const FIND_HIGHLIGHT = "loop-find";
 
+// Going to a sent message puts its top this far below the view's top. A
+// message counts as before or after the view's top only past USER_NAV_SLACK,
+// so the one just gone to is neither, and the next click moves on from it.
+const USER_NAV_OFFSET = 8;
+const USER_NAV_SLACK = 16;
+
+interface UserNav {
+  count: number;
+  prev: boolean;
+  next: boolean;
+}
+
+const NO_USER_NAV: UserNav = { count: 0, prev: false, next: false };
+
+// userNavTarget returns the sent message to go to from the view's top: the
+// nearest one above it, or below it.
+function userNavTarget(container: HTMLElement, dir: "prev" | "next"): HTMLElement | null {
+  const top = container.getBoundingClientRect().top;
+  const nodes = [...container.querySelectorAll<HTMLElement>('[data-msg-uuid][data-is-user="true"]')];
+  if (dir === "prev") return nodes.findLast((n) => n.getBoundingClientRect().top < top - USER_NAV_SLACK) ?? null;
+  return nodes.find((n) => n.getBoundingClientRect().top > top + USER_NAV_SLACK) ?? null;
+}
+
 // matchRange returns the first occurrence of term in el's rendered text.
 function matchRange(el: Element, term: string): Range | null {
   const nodes: Text[] = [];
@@ -79,12 +105,14 @@ function revealMessage(container: HTMLElement, el: Element, term: string | undef
     container.scrollTop += (r.top - c.top - (c.height - r.height) / 2) / scale;
     return range;
   }
-  el.scrollIntoView({ block: el.getBoundingClientRect().height > container.getBoundingClientRect().height ? "start" : "center" });
+  el.scrollIntoView({
+    block: el.getBoundingClientRect().height > container.getBoundingClientRect().height ? "start" : "center",
+  });
   return null;
 }
 
 export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(function ChatMessages(
-  { channelId, chatState, scrollToMessageId, findTerm, onScrollComplete, onQuote, onEditQueued, editingMsgId, onFork, aboveQueue, deckTop, holdingTask },
+  { channelId, chatState, scrollToMessageId, findTerm, onScrollComplete, onQuote, onEditQueued, editingMsgId, onFork, aboveQueue, deckTop, holdingTask, userNavSlot },
   ref,
 ) {
   const { colors } = useTheme();
@@ -120,7 +148,11 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
     const results = new Map<string, { text: string; is_error: boolean; truncated: boolean }>();
     for (const it of allItems) {
       if (it.kind === "tool_result" && it.tool_use_id) {
-        results.set(it.tool_use_id, { text: it.text, is_error: it.is_error ?? false, truncated: it.truncated ?? false });
+        results.set(it.tool_use_id, {
+          text: it.text,
+          is_error: it.is_error ?? false,
+          truncated: it.truncated ?? false,
+        });
       }
     }
     const skipped = new Set<string>();
@@ -281,6 +313,46 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
     };
   }, [highlightedMsgId]);
 
+  // jumpToUserMessage brings target to the view's top and marks it.
+  const jumpToUserMessage = useCallback((container: HTMLElement, target: HTMLElement) => {
+    // A jump, not a smooth scroll: on the way through the replies between two
+    // sent messages none of them is in view, which flashed the pinned prompt
+    // quote at the top, and nearing the top paged older messages in, which
+    // cut the scroll short.
+    autoScrollRef.current = false;
+    container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top - USER_NAV_OFFSET;
+    // Marked like a message a search goes to, so it's clear which one it is.
+    setHighlightedMsgId(Number(target.dataset.msgId));
+  }, []);
+
+  // Up with no sent message above among the loaded ones pages older ones in
+  // until there is one, or the chat's start is reached.
+  const [prevPending, setPrevPending] = useState(false);
+  const goToUserMessage = useCallback(
+    (dir: "prev" | "next") => {
+      // The buttons only show once the messages have been measured, so
+      // the container is mounted.
+      const container = containerRef.current!;
+      const target = userNavTarget(container, dir);
+      if (target) jumpToUserMessage(container, target);
+      else if (dir === "prev") setPrevPending(true);
+    },
+    [jumpToUserMessage],
+  );
+  useEffect(() => {
+    // Runs after the layout effect that keeps the view in place over a page
+    // added above, so what's above the view's top is measured from there.
+    if (!prevPending || loading) return;
+    const container = containerRef.current!;
+    const target = userNavTarget(container, "prev");
+    if (target) jumpToUserMessage(container, target);
+    else if (hasMore) {
+      loadMore();
+      return;
+    }
+    setPrevPending(false);
+  }, [prevPending, items, loading, hasMore, loadMore, jumpToUserMessage]);
+
   // Track whether user has scrolled up.
   const handleScroll = useCallback(() => {
     // Only the container's own scroll events call this.
@@ -320,7 +392,12 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
     // "queued" label so it stays synced with the popup even when the locally
     // loaded message's is_processed field is stale.
     const queuedIds = new Set(queued.map((m) => m.msg_id));
-    return { queuedMessages: queued, queuePositionByMsgId: positions, addingMsgIdSet: adding, queuedMsgIdSet: queuedIds };
+    return {
+      queuedMessages: queued,
+      queuePositionByMsgId: positions,
+      addingMsgIdSet: adding,
+      queuedMsgIdSet: queuedIds,
+    };
   }, [backendQueue, effectiveProcessingMsgId]);
   // The bot messages that end a finished turn carry its Explain action.
   const turnEnds = useMemo(
@@ -356,6 +433,8 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
   // crossing without changing the intersection ratio, so we recompute
   // states on every scroll/resize via rAF instead.
   const [userMsgStates, setUserMsgStates] = useState<Map<string, "above" | "visible" | "below">>(new Map());
+  // The up/down buttons that go between the messages the user sent.
+  const [userNav, setUserNav] = useState<UserNav>(NO_USER_NAV);
   useEffect(() => {
     const container = containerRef.current!;
     let rafId = 0;
@@ -363,6 +442,14 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
       rafId = 0;
       const rect = container.getBoundingClientRect();
       const nodes = container.querySelectorAll<HTMLElement>('[data-msg-uuid][data-is-user="true"]');
+      // At the bottom, a message below the top can't be brought up to it.
+      const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 2;
+      const nav: UserNav = {
+        count: nodes.length,
+        prev: userNavTarget(container, "prev") !== null,
+        next: !atBottom && userNavTarget(container, "next") !== null,
+      };
+      setUserNav((prev) => (prev.count === nav.count && prev.prev === nav.prev && prev.next === nav.next ? prev : nav));
       setUserMsgStates((prev) => {
         const next = new Map<string, "above" | "visible" | "below">();
         nodes.forEach((n) => {
@@ -410,7 +497,12 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
   //   recent user message above the viewport, pinned to the top so it
   //   reads as the prompt the visible content is replying to.
   const userMessages = useMemo(() => messages.filter((m) => !m.is_bot), [messages]);
-  const quoteAnchor: { msgId: string; content: string; time?: string; position: "top" | "bottom" } | null = (() => {
+  const quoteAnchor: {
+    msgId: string;
+    content: string;
+    time?: string;
+    position: "top" | "bottom";
+  } | null = (() => {
     if (isRunning && effectiveProcessingMsgId && userMsgStates.get(effectiveProcessingMsgId) !== "visible") {
       // userMessages only spans the locally loaded window; for runs whose
       // trigger row predates the loaded pages, the backend queue (which
@@ -430,7 +522,12 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
       for (let i = userMessages.length - 1; i >= 0; i--) {
         const m = userMessages[i]!;
         if (userMsgStates.get(m.msg_id) === "above" && m.content) {
-          return { msgId: m.msg_id, content: m.content, time: m.created_at, position: "top" };
+          return {
+            msgId: m.msg_id,
+            content: m.content,
+            time: m.created_at,
+            position: "top",
+          };
         }
       }
     }
@@ -442,19 +539,105 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
       <div ref={containerRef} style={styles.messages} onScroll={handleScroll}>
         <style>{`@keyframes loop-msg-blink { 50% { outline-color: transparent; } } ::highlight(${FIND_HIGHLIGHT}) { background-color: ${colors.warning}; color: #000; } .loop-above-queue:not(:empty) { padding-bottom: 8px; }`}</style>
         {quoteAnchor?.position === "top" && (
-          <div style={{ position: "sticky", top: 0, zIndex: 2, paddingBottom: 4, backgroundColor: "transparent" }}>
+          <div
+            style={{
+              position: "sticky",
+              top: 0,
+              zIndex: 2,
+              paddingBottom: 4,
+              backgroundColor: "transparent",
+            }}
+          >
             <div style={{ maxWidth: 768, margin: "0 auto" }}>
               <TriggerQuote
                 content={quoteAnchor.content}
                 time={quoteAnchor.time}
                 onClick={() => {
                   const target = containerRef.current?.querySelector(`[data-msg-uuid="${quoteAnchor.msgId}"]`);
-                  target?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  target?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "center",
+                  });
                 }}
               />
             </div>
           </div>
         )}
+        {userNavSlot &&
+          (userNav.count >= 2 || (userNav.count === 1 && hasMore)) &&
+          createPortal(
+            // A soft drawer pulled out of the composer's right edge: it meets
+            // the composer's border, and only its outer corners are rounded.
+            <div
+              data-testid="chat-user-nav"
+              style={{
+                position: "absolute",
+                left: "100%",
+                top: "50%",
+                transform: "translateY(-50%)",
+                marginLeft: -1,
+                display: "flex",
+                flexDirection: "column",
+                borderRadius: "0 10px 10px 0",
+                border: `1px solid ${colors.border}`,
+                borderLeft: "none",
+                // Set apart from the composer it comes out of.
+                background: colors.selectedBg,
+                overflow: "hidden",
+              }}
+            >
+              {/* Lit on hover only while it has somewhere to go; a hover
+                  handler wouldn't see a button that's dimmed under the pointer. */}
+              <style>{`.loop-user-nav-button:not(:disabled):hover { background: ${colors.hoverAlpha} !important; color: ${colors.textLight} !important; }`}</style>
+              {(["prev", "next"] as const).map((dir) => {
+                // Up can also reach the messages not loaded yet.
+                const enabled = userNav[dir] || (dir === "prev" && hasMore && !prevPending);
+                const label = dir === "prev" ? "Previous message I sent" : "Next message I sent";
+                return (
+                  <button
+                    key={dir}
+                    type="button"
+                    data-testid={`chat-user-nav-${dir}`}
+                    aria-label={label}
+                    title={label}
+                    disabled={!enabled}
+                    onClick={() => goToUserMessage(dir)}
+                    className="loop-user-nav-button"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 20,
+                      height: 32,
+                      padding: 0,
+                      border: "none",
+                      background: "transparent",
+                      color: colors.textMuted,
+                      opacity: enabled ? 1 : 0.35,
+                      cursor: enabled ? "pointer" : "default",
+                      transition: "background 120ms, color 120ms",
+                    }}
+                  >
+                    <svg
+                      aria-hidden
+                      width="10"
+                      height="10"
+                      viewBox="0 0 12 12"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      style={{ display: "block" }}
+                    >
+                      <path d={dir === "prev" ? "M2.5 7.5L6 4L9.5 7.5" : "M2.5 4.5L6 8L9.5 4.5"} />
+                    </svg>
+                  </button>
+                );
+              })}
+            </div>,
+            userNavSlot,
+          )}
         <div style={styles.messageColumn}>
           {hasMore && (
             <button onClick={loadMore} style={styles.loadMore}>
@@ -536,7 +719,14 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
           <div ref={bottomRef} />
         </div>
         {(quoteAnchor?.position === "bottom" || scrolledUp) && (
-          <div style={{ position: "sticky", bottom: 0, zIndex: 2, paddingTop: quoteAnchor?.position === "bottom" ? 4 : 0 }}>
+          <div
+            style={{
+              position: "sticky",
+              bottom: 0,
+              zIndex: 2,
+              paddingTop: quoteAnchor?.position === "bottom" ? 4 : 0,
+            }}
+          >
             {/* Floats above the banner, or above the bottom edge without one. */}
             {scrolledUp && (
               <button
@@ -587,7 +777,10 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
                   time={quoteAnchor.time}
                   onClick={() => {
                     const target = containerRef.current?.querySelector(`[data-msg-uuid="${quoteAnchor.msgId}"]`);
-                    target?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    target?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "center",
+                    });
                   }}
                 />
               </div>

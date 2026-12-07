@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { searchChannelMessages } from "../../api/search";
+import { type SearchFrom, searchChannelMessages } from "../../api/search";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import { matchCountLabel, stepMatch } from "./chatFind";
 
 // Long enough that typing a word runs one search, not one per letter.
 const SEARCH_DEBOUNCE_MS = 250;
+
+// The pill's choices, in order.
+const FROM_OPTIONS: { value: SearchFrom; label: string; title: string }[] = [
+  { value: "all", label: "All", title: "Search every message" },
+  { value: "user", label: "Me", title: "Search only the messages I sent" },
+  { value: "agent", label: "Agent", title: "Search only the agent's messages" },
+];
 
 interface ChatFindBarProps {
   channelId: string;
@@ -23,6 +30,7 @@ export function ChatFindBar({ channelId, focusKey, onJump, onClose }: ChatFindBa
   const { colors } = useTheme();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
+  const [from, setFrom] = useState<SearchFrom>("all");
   // null until the current term has been searched.
   const [matches, setMatches] = useState<number[] | null>(null);
   const [active, setActive] = useState(0);
@@ -39,7 +47,7 @@ export function ChatFindBar({ channelId, focusKey, onJump, onClose }: ChatFindBa
     }
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      searchChannelMessages(channelId, term, ctrl.signal)
+      searchChannelMessages(channelId, term, from, ctrl.signal)
         .then((ids) => {
           setMatches(ids);
           setActive(0);
@@ -53,7 +61,7 @@ export function ChatFindBar({ channelId, focusKey, onJump, onClose }: ChatFindBa
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [channelId, term, onJump]);
+  }, [channelId, term, from, onJump]);
 
   // The position is kept in a ref too, so clicks landing before a re-render
   // each step from the one before rather than all from the same match.
@@ -121,6 +129,42 @@ export function ChatFindBar({ channelId, focusKey, onJump, onClose }: ChatFindBa
           outline: "none",
         }}
       />
+      <div
+        role="radiogroup"
+        aria-label="Search messages from"
+        data-testid="chat-find-from"
+        style={{ display: "flex", flexShrink: 0, border: `1px solid ${colors.border}`, borderRadius: 12, overflow: "hidden" }}
+      >
+        {FROM_OPTIONS.map((o) => {
+          const on = o.value === from;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              title={o.title}
+              data-testid={`chat-find-from-${o.value}`}
+              onClick={() => {
+                setFrom(o.value);
+                // Back to the term, so Enter steps through the new matches.
+                inputRef.current?.focus();
+              }}
+              style={{
+                border: "none",
+                padding: "2px 9px",
+                fontSize: 11,
+                lineHeight: "18px",
+                cursor: "pointer",
+                background: on ? colors.selectedBg : "transparent",
+                color: on ? colors.textLight : colors.textMuted,
+              }}
+            >
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
       {term !== "" && matches !== null && (
         <span data-testid="chat-find-count" style={{ fontFamily: fonts.mono, fontSize: 11, color: count > 0 ? colors.textDim : colors.error, flexShrink: 0 }}>
           {matchCountLabel(active, count)}

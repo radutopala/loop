@@ -314,6 +314,9 @@ On startup, `loop serve` keeps the versioned container files (`Dockerfile`, `ent
 | `container_memory_mb` | `2048` | Memory limit per container (MB); `0` for no cap |
 | `container_cpus` | `1.0` | CPU limit per container |
 | `container_keep_alive_sec` | `300` | Keep-alive duration for idle containers |
+| `shell_history.docker` | `true` | Docker shells share their channel's history; `false` = each its own |
+| `shell_history.host` | `true` | Host shells share their channel's history; `false` = your own history file |
+| `shell_history.size` | `10000` | Commands a channel's Docker and Host history each keep; `0` = both off |
 | `live_sessions` | `true` | Run chat turns in one long-lived Claude process per channel ([live sessions](docs/chat.md#live-sessions)); `false` = a container per turn |
 | `live_session_platforms` | `[]` | Platforms whose channels get live sessions; empty = all |
 | `live_session_idle_sec` | `600` | Stop an idle live session after this long; `0` = never |

@@ -23,7 +23,9 @@ type ChannelLister interface {
 	LatestPromptRowID(ctx context.Context, channelID string) (int64, error)
 	ListQueuedUserMessages(ctx context.Context, channelID string) ([]*db.Message, error)
 	SearchMessages(ctx context.Context, query string, limit int) ([]*db.Message, error)
-	SearchChannelMessages(ctx context.Context, channelID, query string, limit int) ([]int64, error)
+	SearchChannelMessages(ctx context.Context, channelID, query string, author db.MessageAuthor, limit int) ([]int64, error)
+	AddShellHistory(ctx context.Context, channelID, target, session, command string, keep int) (int64, error)
+	ListShellHistory(ctx context.Context, channelID, target, session string, after int64, limit int) ([]*db.ShellHistoryEntry, error)
 	GetMessagesAround(ctx context.Context, channelID string, messageID int64, limit int) ([]*db.Message, error)
 	GetTimeline(ctx context.Context, channelID string, cursorPosition, cursorID int64, limit int) ([]*db.Message, error)
 	UpdateSessionID(ctx context.Context, channelID string, sessionID string) error

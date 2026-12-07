@@ -117,6 +117,7 @@ var worldRoutes = map[string]worldRoute{
 	"POST /api/bash-shortcuts":     {target: "/api/bash-shortcuts", body: `{"action":"add","scope":"project","channel_id":"<channel>","name":"s","command":"true"}`},
 	"GET /api/components":          {target: "/api/components?channel_id=<channel>"},
 	"POST /api/components":         {target: "/api/components?channel_id=<channel>", body: `{"template":"math","html":"x"}`},
+	"POST /api/shell-history/sync": {target: "/api/shell-history/sync", body: `{"session":"s"}`},
 	"POST /api/memory/search":      {target: "/api/memory/search", body: `{"query":"q","channel_id":"<channel>","dir_path":"<dir>"}`},
 	"POST /api/memory/index":       {target: "/api/memory/index", body: `{"channel_id":"<channel>","dir_path":"<dir>"}`},
 	"GET /api/playground":          {target: "/api/playground?scope=project&channel_id=<channel>&name=<playground>"},

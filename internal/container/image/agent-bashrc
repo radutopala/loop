@@ -7,3 +7,9 @@
 
 # Load the user's own bashrc first (bind-mounted by the host if present).
 [ -r "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+
+# Share the channel's shell history, kept by loop (set on terminal shell
+# containers), from the first prompt: after the user's bashrc set its own.
+if [ -n "$LOOP_SHELL_HISTORY" ]; then
+	PROMPT_COMMAND='[ -n "${__loop_hb-}" ] || { __loop_hb=1; eval "$("${LOOP_BIN:-loop}" history:init bash 2>/dev/null)"; }'"${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+fi

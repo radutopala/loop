@@ -84,7 +84,7 @@ func (s *TerminalHandlerSuite) TestCreateHostSessionWithRootIndex() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, extra, []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, extra, []string(nil), mock.Anything).
 		Return("host-root", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
 

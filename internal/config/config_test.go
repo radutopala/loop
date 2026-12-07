@@ -66,6 +66,7 @@ func (s *ConfigSuite) TestLoadDefaults() {
 	require.Equal(s.T(), 1.0, cfg.ContainerCPUs)
 	require.Equal(s.T(), 300*time.Second, cfg.ContainerKeepAlive)
 	require.Equal(s.T(), 10*time.Minute, cfg.LiveSessionIdle)
+	require.Equal(s.T(), ShellHistoryConfig{Docker: true, Host: true, Size: 10000}, cfg.ShellHistory)
 	require.True(s.T(), cfg.LiveSessions)
 	require.Empty(s.T(), cfg.LiveSessionPlatforms)
 	require.True(s.T(), cfg.ClaudePromptSuggestions)
@@ -108,6 +109,7 @@ func (s *ConfigSuite) TestLoadCustomValues() {
 			"poll_interval_sec": 60,
 			"api_addr": ":9999",
 			"claude_bin_path": "/custom/claude",
+			"shell_history": {"host": false, "size": 500},
 			"editor": {"auto_save_on_blur": true},
 			"desktop": {"theme": "light"}
 		}`), nil
@@ -128,6 +130,7 @@ func (s *ConfigSuite) TestLoadCustomValues() {
 	require.Equal(s.T(), int64(1024), cfg.ContainerMemoryMB)
 	require.Equal(s.T(), 2.5, cfg.ContainerCPUs)
 	require.Equal(s.T(), 120*time.Second, cfg.ContainerKeepAlive)
+	require.Equal(s.T(), ShellHistoryConfig{Docker: true, Size: 500}, cfg.ShellHistory)
 	require.Equal(s.T(), 60*time.Second, cfg.PollInterval)
 	require.Equal(s.T(), ":9999", cfg.APIAddr)
 	require.Equal(s.T(), "/custom/claude", cfg.ClaudeBinPath)
@@ -466,6 +469,7 @@ func (s *ConfigSuite) TestZeroNumericValues() {
 			"container_keep_alive_sec": 0,
 			"poll_interval_sec": 0,
 			"live_session_idle_sec": 0,
+			"shell_history": {"size": 0},
 			"browser": {"memory_mb": 0, "cpus": 0}
 		}`), nil
 	}
@@ -477,6 +481,7 @@ func (s *ConfigSuite) TestZeroNumericValues() {
 	require.Equal(s.T(), 0.0, cfg.ContainerCPUs)
 	require.Equal(s.T(), time.Duration(0), cfg.ContainerKeepAlive)
 	require.Equal(s.T(), time.Duration(0), cfg.LiveSessionIdle)
+	require.Equal(s.T(), 0, cfg.ShellHistory.Size)
 	require.Equal(s.T(), time.Duration(0), cfg.PollInterval)
 	// Zero is the documented escape hatch from the caps, so it has to survive
 	// defaulting rather than be read as "unset".
@@ -785,4 +790,37 @@ func (s *ConfigSuite) TestPluginsConfigUnmarshalErrors() {
 	require.True(s.T(), PluginIDReserved("enabled"))
 	require.True(s.T(), PluginIDReserved("gate_binary"))
 	require.False(s.T(), PluginIDReserved("echo"))
+}
+
+func (s *ConfigSuite) TestShellHistory() {
+	tests := []struct {
+		name     string
+		json     string
+		want     ShellHistoryConfig
+		dockerOn bool
+		hostOn   bool
+	}{
+		{"on for both by default", `{}`, ShellHistoryConfig{Docker: true, Host: true, Size: 10000}, true, true},
+		{"host shells keep their own", `{"shell_history": {"host": false}}`, ShellHistoryConfig{Docker: true, Size: 10000}, true, false},
+		{"docker shells keep their own", `{"shell_history": {"docker": false}}`, ShellHistoryConfig{Host: true, Size: 10000}, false, true},
+		{"no size turns both off", `{"shell_history": {"size": 0}}`, ShellHistoryConfig{Docker: true, Host: true}, false, false},
+		{"a negative size is off", `{"shell_history": {"size": -5}}`, ShellHistoryConfig{Docker: true, Host: true}, false, false},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.loader.readFile = func(_ string) ([]byte, error) {
+				base := `"platforms": ["discord"], "discord_token": "tok", "discord_app_id": "app"`
+				if tt.json == `{}` {
+					return []byte("{" + base + "}"), nil
+				}
+				return []byte("{" + base + ", " + tt.json[1:]), nil
+			}
+
+			cfg, err := s.loader.load()
+			require.NoError(s.T(), err)
+			require.Equal(s.T(), tt.want, cfg.ShellHistory)
+			require.Equal(s.T(), tt.dockerOn, cfg.ShellHistory.DockerOn())
+			require.Equal(s.T(), tt.hostOn, cfg.ShellHistory.HostOn())
+		})
+	}
 }

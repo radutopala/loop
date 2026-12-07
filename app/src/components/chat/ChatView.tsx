@@ -83,6 +83,14 @@ function buildStyles(colors: ColorPalette): Record<string, React.CSSProperties> 
       justifyContent: "center",
       padding: "12px 24px 8px",
     },
+    // The composer's own width, so the up/down drawer hangs off its right
+    // edge, in the bar's padding.
+    composerSide: {
+      position: "relative",
+      display: "flex",
+      width: "100%",
+      maxWidth: 768,
+    },
     isolationLabel: {
       display: "flex",
       alignItems: "center",
@@ -151,6 +159,8 @@ export function ChatView({
     chatState.clearGateApproval("chat");
   }, [chatState]);
   const messagesRef = useRef<ChatMessagesHandle>(null);
+  // The composer's side, where the messages put their up/down drawer.
+  const [userNavSlot, setUserNavSlot] = useState<HTMLDivElement | null>(null);
   const [quotedMessage, setQuotedMessage] = useState<Message | null>(null);
   const clearQuote = useCallback(() => setQuotedMessage(null), []);
   const queuedEdit = useQueuedEdit(channelId, chatState.queuedMessages);
@@ -273,6 +283,7 @@ export function ChatView({
               aboveQueue={liveBar}
               deckTop={deckTop}
               holdingTask={holdingTask}
+              userNavSlot={userNavSlot}
             />
             {noItems && loading && (
               <div role="status" data-testid="chat-loading" style={styles.loadingLayer}>
@@ -313,33 +324,35 @@ export function ChatView({
         </div>
       ) : (
         <div style={styles.inputBar}>
-          <ChatInput
-            channelId={channelId}
-            noAutoFocus={noAutoFocus}
-            messages={messages}
-            roots={roots}
-            isRunning={isEmpty ? undefined : isRunning}
-            // Removing the only message mid-edit lands in the empty state; the
-            // edit is gone but the notice still explains where it went.
-            editingQueued={isEmpty ? undefined : queuedEdit.editing}
-            onSaveEdit={isEmpty ? undefined : queuedEdit.save}
-            onCancelEdit={isEmpty ? undefined : queuedEdit.cancel}
-            editNotice={queuedEdit.notice}
-            onDismissEditNotice={queuedEdit.dismissNotice}
-            mode={chatState.mode}
-            setMode={chatState.setMode}
-            onDismissGate={dismissGate}
-            onSent={scrollToBottom}
-            onTyping={warmLive}
-            quotedMessage={quotedMessage}
-            onClearQuote={clearQuote}
-            pendingGateReqId={chatState.gateApprovals["chat"]?.req_id ?? null}
-            hasPendingExitPlan={!!chatState.exitPlanRequest}
-            hasPendingAskUser={!!chatState.askUserQuestions}
-            trustPending={trustPending}
-            onReviewTrust={onReviewTrust}
-            suggestion={suggestion}
-          />
+          <div ref={setUserNavSlot} data-testid="chat-composer-side" style={styles.composerSide}>
+            <ChatInput
+              channelId={channelId}
+              noAutoFocus={noAutoFocus}
+              messages={messages}
+              roots={roots}
+              isRunning={isEmpty ? undefined : isRunning}
+              // Removing the only message mid-edit lands in the empty state; the
+              // edit is gone but the notice still explains where it went.
+              editingQueued={isEmpty ? undefined : queuedEdit.editing}
+              onSaveEdit={isEmpty ? undefined : queuedEdit.save}
+              onCancelEdit={isEmpty ? undefined : queuedEdit.cancel}
+              editNotice={queuedEdit.notice}
+              onDismissEditNotice={queuedEdit.dismissNotice}
+              mode={chatState.mode}
+              setMode={chatState.setMode}
+              onDismissGate={dismissGate}
+              onSent={scrollToBottom}
+              onTyping={warmLive}
+              quotedMessage={quotedMessage}
+              onClearQuote={clearQuote}
+              pendingGateReqId={chatState.gateApprovals["chat"]?.req_id ?? null}
+              hasPendingExitPlan={!!chatState.exitPlanRequest}
+              hasPendingAskUser={!!chatState.askUserQuestions}
+              trustPending={trustPending}
+              onReviewTrust={onReviewTrust}
+              suggestion={suggestion}
+            />
+          </div>
         </div>
       )}
       <div style={styles.isolationLabel}>
@@ -354,7 +367,14 @@ export function ChatView({
 
 function WelcomeScreen() {
   return (
-    <div style={{ display: "flex", flexDirection: "column" as const, alignItems: "center", gap: 16 }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column" as const,
+        alignItems: "center",
+        gap: 16,
+      }}
+    >
       <LoopLogo />
     </div>
   );

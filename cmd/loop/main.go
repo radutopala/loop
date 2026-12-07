@@ -389,6 +389,8 @@ func (a *app) newRootCmd() *cobra.Command {
 	root.AddCommand(a.newPluginCmd())
 	root.AddCommand(a.newAPIRotateTokenCmd())
 	root.AddCommand(a.newAppURLCmd())
+	root.AddCommand(a.newHistoryInitCmd())
+	root.AddCommand(a.newHistorySyncCmd())
 	nameHelpFlags(root)
 	root.SetHelpFunc(help)
 	root.SetUsageFunc(usage)

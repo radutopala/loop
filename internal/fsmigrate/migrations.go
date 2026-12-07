@@ -376,6 +376,13 @@ var migrations = []Migration{
 		Description: "refresh container/ files: basedpyright and tsgo for the editor's code intelligence",
 		Apply:       refreshContainerFiles,
 	},
+	{
+		// A Docker shell shares its channel's history, kept in loop's DB:
+		// the refreshed agent-bashrc runs loop's history init from the
+		// first prompt.
+		Description: "refresh container/ files: a channel's Docker shell history",
+		Apply:       refreshContainerFiles,
+	},
 }
 
 // adoptProjectConfigs trusts the project config of every project checkout

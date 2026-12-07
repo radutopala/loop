@@ -321,6 +321,32 @@ type jsonExplainConfig struct {
 	Prompt  string `json:"prompt"`
 }
 
+// ShellHistoryConfig sets the history a channel's terminal shells share in
+// Loop's database, Docker and Host shells each their own. A kind of shell
+// that's off keeps the history its own startup files set.
+type ShellHistoryConfig struct {
+	// Docker makes a channel's Docker shells share their history.
+	Docker bool
+	// Host makes a channel's Host shells share theirs.
+	Host bool
+	// Size is how many commands each kind keeps; 0 turns both off.
+	Size int
+}
+
+// DockerOn reports whether a channel's Docker shells share their history.
+func (c ShellHistoryConfig) DockerOn() bool { return c.Docker && c.Size > 0 }
+
+// HostOn reports whether a channel's Host shells share their history.
+func (c ShellHistoryConfig) HostOn() bool { return c.Host && c.Size > 0 }
+
+// jsonShellHistoryConfig is ShellHistoryConfig as the config file has it,
+// unset fields taking their defaults.
+type jsonShellHistoryConfig struct {
+	Docker *bool `json:"docker"`
+	Host   *bool `json:"host"`
+	Size   *int  `json:"size"`
+}
+
 // PlaygroundShareConfig gates the public playground-share feature: when
 // Enabled is false (the default), the share endpoints and the
 // playground_share MCP tool reject requests, and the FE hides the Share
@@ -697,6 +723,7 @@ type Config struct {
 	ContainerMemoryMB       int64
 	ContainerCPUs           float64
 	ContainerKeepAlive      time.Duration
+	ShellHistory            ShellHistoryConfig
 	// LiveSessionIdle is how long a channel's live session may sit idle,
 	// with no turn and no background task running, before it is stopped.
 	// Zero keeps it until it is stopped by hand.

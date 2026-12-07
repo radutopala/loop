@@ -43,9 +43,28 @@ describe("ChatFindBar", () => {
     act(() => vi.advanceTimersByTime(100));
     await search(input, "  foo ");
     expect(searchMock).toHaveBeenCalledOnce();
-    expect(searchMock).toHaveBeenCalledWith("ch-1", "foo", expect.any(AbortSignal));
+    expect(searchMock).toHaveBeenCalledWith("ch-1", "foo", "all", expect.any(AbortSignal));
     expect(onJump).toHaveBeenCalledWith(30, "foo");
     expect(screen.getByTestId("chat-find-count").textContent).toBe("1 / 3");
+  });
+
+  it("searches again for whose messages the pill picks", async () => {
+    searchMock.mockResolvedValueOnce([30, 20, 10]).mockResolvedValueOnce([20]).mockResolvedValueOnce([30, 10]);
+    const { input, onJump } = renderBar();
+    expect(screen.getByTestId("chat-find-from-all").getAttribute("aria-checked")).toBe("true");
+    await search(input, "foo");
+    fireEvent.click(screen.getByTestId("chat-find-from-user"));
+    await act(async () => vi.advanceTimersByTime(250));
+    expect(searchMock).toHaveBeenLastCalledWith("ch-1", "foo", "user", expect.any(AbortSignal));
+    expect(screen.getByTestId("chat-find-from-user").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("chat-find-from-all").getAttribute("aria-checked")).toBe("false");
+    expect(onJump).toHaveBeenLastCalledWith(20, "foo");
+    expect(screen.getByTestId("chat-find-count").textContent).toBe("1 / 1");
+    expect(document.activeElement).toBe(input);
+    fireEvent.click(screen.getByTestId("chat-find-from-agent"));
+    await act(async () => vi.advanceTimersByTime(250));
+    expect(searchMock).toHaveBeenLastCalledWith("ch-1", "foo", "agent", expect.any(AbortSignal));
+    expect(onJump).toHaveBeenLastCalledWith(30, "foo");
   });
 
   it("steps through the matches with the buttons and Enter, wrapping around", async () => {

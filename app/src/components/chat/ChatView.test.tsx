@@ -507,7 +507,7 @@ describe("ChatView find", () => {
     const { container } = render(<ChatView channelId="ch-1" chatState={withMessages()} onScrollComplete={onScrollComplete} />);
     await userEvent.click(screen.getByTestId("chat-find-toggle"));
     await userEvent.type(screen.getByTestId("chat-find-input"), "zzz");
-    await waitFor(() => expect(searchChannelMessages).toHaveBeenCalledWith("ch-1", "zzz", expect.any(AbortSignal)));
+    await waitFor(() => expect(searchChannelMessages).toHaveBeenCalledWith("ch-1", "zzz", "all", expect.any(AbortSignal)));
     await waitFor(() => expect(container.querySelector('[data-msg-id="1"]')?.getAttribute("data-highlighted")).toBe("true"));
     expect(scrollSpy).toHaveBeenCalled();
     // The find target is cleared once shown; the caller's link scroll isn't involved.

@@ -30,7 +30,7 @@ func (s *TerminalHandlerSuite) TestCreateHostSession() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, mock.AnythingOfType("string"), []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, mock.AnythingOfType("string"), []string(nil), mock.Anything).
 		Return("host-sess-1", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
 
@@ -45,7 +45,7 @@ func (s *TerminalHandlerSuite) TestCreateHostSession() {
 	require.Equal(s.T(), "host-sess-1", msg.SessionID)
 
 	// Agent manager should not have been called.
-	s.terminal.AssertNotCalled(s.T(), "CreateSession", mock.Anything, mock.Anything, mock.Anything)
+	s.terminal.AssertNotCalled(s.T(), "CreateSessionWithEnv", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	close(doneCh)
 }
 
@@ -60,7 +60,7 @@ func (s *TerminalHandlerSuite) TestCreateHostSessionWithDirPath() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, "/home/user/projects", []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, "/home/user/projects", []string(nil), mock.Anything).
 		Return("host-sess-2", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
 
@@ -91,7 +91,7 @@ func (s *TerminalHandlerSuite) TestCreateHostSessionThreadInheritsParentDirPath(
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, "/home/user/project", []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, "/home/user/project", []string(nil), mock.Anything).
 		Return("host-thread-sess", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
 
@@ -177,7 +177,7 @@ func (s *TerminalHandlerSuite) TestCreateHostSessionWorkDir() {
 			outCh := make(chan []byte, 1)
 			doneCh := make(chan struct{})
 			defer close(doneCh)
-			hostMgr.On("CreateSession", mock.Anything, tt.wantDir, []string(nil)).
+			hostMgr.On("CreateSessionWithEnv", mock.Anything, tt.wantDir, []string(nil), mock.Anything).
 				Return("host-1", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 			hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
 
@@ -215,14 +215,14 @@ func (s *TerminalHandlerSuite) TestCreateHostSessionWorkDirError() {
 	require.Equal(s.T(), "error", msg.Type)
 	require.Equal(s.T(), "creating work dir: disk full", msg.Message)
 	require.Equal(s.T(), wsErrCodeSessionFailed, msg.ErrorCode)
-	hostMgr.AssertNotCalled(s.T(), "CreateSession", mock.Anything, mock.Anything, mock.Anything)
+	hostMgr.AssertNotCalled(s.T(), "CreateSessionWithEnv", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
 func (s *TerminalHandlerSuite) TestCreateHostSessionError() {
 	hostMgr := new(MockTerminalManager)
 	s.srv.SetHostTerminalManager(hostMgr)
 
-	hostMgr.On("CreateSession", mock.Anything, mock.AnythingOfType("string"), []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, mock.AnythingOfType("string"), []string(nil), mock.Anything).
 		Return("", nil, nil, nil, errors.New("shell failed"))
 
 	conn, ts := s.dialWS()
@@ -259,7 +259,7 @@ func (s *TerminalHandlerSuite) TestCreateHostSessionNoAutoCmd() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, mock.AnythingOfType("string"), []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, mock.AnythingOfType("string"), []string(nil), mock.Anything).
 		Return("host-sess-3", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
 
@@ -284,7 +284,7 @@ func (s *TerminalHandlerSuite) TestCreateHostSessionWithResize() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, mock.AnythingOfType("string"), []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, mock.AnythingOfType("string"), []string(nil), mock.Anything).
 		Return("host-sess-4", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("Resize", mock.Anything, "host-sess-4", uint(40), uint(120)).Return(nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
@@ -309,7 +309,7 @@ func (s *TerminalHandlerSuite) TestHostSessionInputUsesHostManager() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, mock.AnythingOfType("string"), []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, mock.AnythingOfType("string"), []string(nil), mock.Anything).
 		Return("host-sess-5", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("SendInput", "host-sess-5", []byte("ls\n")).Return(nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
@@ -336,7 +336,7 @@ func (s *TerminalHandlerSuite) TestHostSessionResizeUsesHostManager() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, mock.AnythingOfType("string"), []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, mock.AnythingOfType("string"), []string(nil), mock.Anything).
 		Return("host-sess-6", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("Resize", mock.Anything, "host-sess-6", uint(30), uint(100)).Return(nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
@@ -361,7 +361,7 @@ func (s *TerminalHandlerSuite) TestHostSessionStopSkipsContainerRemove() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, mock.AnythingOfType("string"), []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, mock.AnythingOfType("string"), []string(nil), mock.Anything).
 		Return("host-sess-7", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("StopSession", "host-sess-7").Return("", nil)
 
@@ -448,7 +448,7 @@ func (s *TerminalHandlerSuite) TestCreateHostSessionRejectsCmd() {
 	msg := readStatusMsg(s.T(), conn)
 	require.Equal(s.T(), "error", msg.Type)
 	require.Contains(s.T(), msg.Message, "host sessions don't take a cmd")
-	hostMgr.AssertNotCalled(s.T(), "CreateSession", mock.Anything, mock.Anything, mock.Anything)
+	hostMgr.AssertNotCalled(s.T(), "CreateSessionWithEnv", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
 func (s *TerminalHandlerSuite) TestAttachHonorsTarget() {
@@ -506,7 +506,7 @@ func (s *TerminalHandlerSuite) TestCreateHostSessionInitialResizeError() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, mock.AnythingOfType("string"), []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, mock.AnythingOfType("string"), []string(nil), mock.Anything).
 		Return("host-sess-re", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("Resize", mock.Anything, "host-sess-re", uint(30), uint(100)).Return(errors.New("resize failed"))
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
@@ -529,7 +529,7 @@ func (s *TerminalHandlerSuite) TestStopSessionByExplicitIDHost() {
 
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})
-	hostMgr.On("CreateSession", mock.Anything, mock.AnythingOfType("string"), []string(nil)).
+	hostMgr.On("CreateSessionWithEnv", mock.Anything, mock.AnythingOfType("string"), []string(nil), mock.Anything).
 		Return("host-sess-10", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 	hostMgr.On("StopSession", "host-sess-10").Return("", nil)
 	hostMgr.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()

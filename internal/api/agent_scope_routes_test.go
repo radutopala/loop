@@ -71,6 +71,7 @@ var agentRouteScopes = map[string]routeScope{
 	"POST /api/bash-shortcuts":     {body: []string{"channel_id"}, base: `"scope":"project"`},
 	"GET /api/components":          {query: []string{"channel_id"}},
 	"POST /api/components":         {query: []string{"channel_id"}},
+	"POST /api/shell-history/sync": {none: "the handler syncs only a shell container's own channel's Docker history; the body's channel_id is the owner's"},
 	"POST /api/memory/search":      {body: []string{"channel_id", "dir_path"}},
 	"POST /api/memory/index":       {body: []string{"channel_id", "dir_path"}},
 	"GET /api/playground":          {query: []string{"channel_id"}},

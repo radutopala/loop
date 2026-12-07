@@ -367,6 +367,10 @@ func ChromeHostname(channelID string) string {
 	return ChromeContainerPrefix + SanitizeName(channelID)
 }
 
+// EnvShellHistory, set on a shell container, makes its interactive bash
+// share its channel's shell history through loop.
+const EnvShellHistory = "LOOP_SHELL_HISTORY"
+
 // DownloadsDir is the host directory a channel's Chrome sidecar saves
 // downloads into. The agent container mounts it at the same path, so a file
 // the browser downloads is one the agent can open.
