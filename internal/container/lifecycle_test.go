@@ -719,7 +719,9 @@ func (s *LifecycleSuite) TestBroadcastStatus_NilBroadcaster() {
 
 func (s *LifecycleSuite) TestSetStatus() {
 	m := s.newManager(func() string { return "" })
+	s.broadcaster.On("BroadcastImageBuildStatus", events.ImageBuildStatusData{State: "building", Phase: "pulling"}).Return().Once()
 	m.SetStatus(ImageBuildStatus{State: "building", Phase: "pulling"})
+	s.broadcaster.AssertExpectations(s.T())
 
 	m.mu.Lock()
 	require.Equal(s.T(), "building", m.status.State)
@@ -832,6 +834,38 @@ func (s *LifecycleSuite) TestRebuildSidecar_KeepsStartedAt() {
 	require.Equal(s.T(), started, m.Status().StartedAt)
 }
 
+// The status lists the images being built, and changes to that list are
+// broadcast: a project image built after the base image says "completed"
+// still shows as building.
+func (s *LifecycleSuite) TestBuildsInStatus() {
+	m := s.newManager(func() string { return "" })
+	m.mu.Lock()
+	m.status = ImageBuildStatus{State: "completed"}
+	m.mu.Unlock()
+	var sent [][]string
+	s.broadcaster.On("BroadcastImageBuildStatus", mock.Anything).Run(func(args mock.Arguments) {
+		d := args.Get(0).(events.ImageBuildStatusData)
+		require.Equal(s.T(), "completed", d.State)
+		sent = append(sent, d.Images)
+	}).Return()
+
+	endA := m.BeginBuild("proj-a")
+	endAAgain := m.BeginBuild("proj-a:latest") // already building: no event
+	endB := m.BeginBuild("proj-b", "proj-a")   // proj-b begins
+	require.Equal(s.T(), []string{"proj-a:latest", "proj-b:latest"}, m.Status().Images)
+	endA()
+	endAAgain() // proj-a is still held by endB
+	endB()
+	endB() // only the first call counts
+
+	require.Equal(s.T(), [][]string{
+		{"proj-a:latest"},
+		{"proj-a:latest", "proj-b:latest"},
+		nil,
+	}, sent)
+	require.Nil(s.T(), m.Status().Images)
+}
+
 // --- build gate ---
 
 // waitBlocked reports whether WaitBuilds for images is still held after a
@@ -844,6 +878,7 @@ func (s *LifecycleSuite) waitBlocked(m *ImageLifecycleManager, images ...string)
 
 func (s *LifecycleSuite) TestWaitBuildsIgnoresOtherImages() {
 	m := s.newManager(func() string { return "" })
+	s.broadcaster.On("BroadcastImageBuildStatus", mock.Anything).Return()
 	end := m.BeginBuild("proj-a:latest")
 	defer end()
 	called := false
@@ -853,6 +888,7 @@ func (s *LifecycleSuite) TestWaitBuildsIgnoresOtherImages() {
 
 func (s *LifecycleSuite) TestWaitBuildsWaitsForItsImages() {
 	m := s.newManager(func() string { return "" })
+	s.broadcaster.On("BroadcastImageBuildStatus", mock.Anything).Return()
 	// Two builds of the base, one of them by its untagged name.
 	endBase := m.BeginBuild("loop-agent:latest")
 	endBaseUntagged := m.BeginBuild("loop-agent")
@@ -880,6 +916,7 @@ func (s *LifecycleSuite) TestWaitBuildsWaitsForItsImages() {
 
 func (s *LifecycleSuite) TestWaitBuildsCanceled() {
 	m := s.newManager(func() string { return "" })
+	s.broadcaster.On("BroadcastImageBuildStatus", mock.Anything).Return()
 	end := m.BeginBuild("loop-agent:latest")
 	defer end()
 	ctx, cancel := context.WithCancel(context.Background())

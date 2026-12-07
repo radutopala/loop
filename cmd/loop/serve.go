@@ -67,36 +67,32 @@ func (a *app) newServeCmd() *cobra.Command {
 	}
 }
 
-func (a *app) ensureImageAsync(ctx context.Context, client container.DockerClient, cfg *config.Config, hub *api.EventsHub, mgr *container.ImageLifecycleManager, logger *slog.Logger) {
+func (a *app) ensureImageAsync(ctx context.Context, client container.DockerClient, cfg *config.Config, mgr *container.ImageLifecycleManager, logger *slog.Logger) {
 	// Begun here rather than in the goroutine, so a run the daemon starts
 	// right after this returns already waits for the build.
 	endAgent := mgr.BeginBuild(cfg.ContainerImage)
 	endChrome := mgr.BeginBuild(cfg.Browser.ChromeImage)
-	go a.ensureImageWithBroadcast(ctx, client, cfg, hub, mgr, logger, endAgent, endChrome)
+	go a.ensureImageWithBroadcast(ctx, client, cfg, mgr, logger, endAgent, endChrome)
 }
 
 // ensureImageWithBroadcast ensures the agent and Chrome images, then rebuilds
 // the project images on the agent image. endAgent and endChrome end the
 // builds ensureImageAsync began: the Chrome image's once it is ensured, the
 // agent image's once the project image cascade has taken over from it.
-func (a *app) ensureImageWithBroadcast(ctx context.Context, client container.DockerClient, cfg *config.Config, hub *api.EventsHub, mgr *container.ImageLifecycleManager, logger *slog.Logger, endAgent, endChrome func()) {
+func (a *app) ensureImageWithBroadcast(ctx context.Context, client container.DockerClient, cfg *config.Config, mgr *container.ImageLifecycleManager, logger *slog.Logger, endAgent, endChrome func()) {
 	defer endAgent()
 	mgr.SetStatus(container.ImageBuildStatus{State: "building", Phase: "checking"})
-	hub.BroadcastImageBuildStatus(events.ImageBuildStatusData{State: "building", Phase: "checking"})
 	logger.Info("ensuring agent image", "image", cfg.ContainerImage)
 	setPhase := func(phase string) {
 		mgr.SetStatus(container.ImageBuildStatus{State: "building", Phase: phase})
-		hub.BroadcastImageBuildStatus(events.ImageBuildStatusData{State: "building", Phase: phase})
 	}
 	err := a.ensureImageRetrying(ctx, client, cfg, setPhase, logger)
 	endChrome()
 	if err != nil {
 		logger.Error("ensuring agent image failed", "error", err)
 		mgr.SetStatus(container.ImageBuildStatus{State: "failed", Error: err.Error()})
-		hub.BroadcastImageBuildStatus(events.ImageBuildStatusData{State: "failed", Error: err.Error()})
 	} else {
 		mgr.SetStatus(container.ImageBuildStatus{State: "completed"})
-		hub.BroadcastImageBuildStatus(events.ImageBuildStatusData{State: "completed"})
 		mgr.RebuildChildren(ctx, endAgent)
 		logger.Info("agent image ready", "image", cfg.ContainerImage)
 	}
@@ -977,7 +973,7 @@ func (a *app) serve() error {
 	}
 
 	// Ensure agent image asynchronously so the API is available during builds.
-	a.ensureImageAsync(ctx, dockerClient, cfg, eventsHub, lifecycleMgr, logger)
+	a.ensureImageAsync(ctx, dockerClient, cfg, lifecycleMgr, logger)
 
 	executor.SetEventBroadcaster(eventsHub)
 	sched.SetEventBroadcaster(eventsHub)

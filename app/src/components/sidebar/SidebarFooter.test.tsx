@@ -99,6 +99,20 @@ describe("SidebarFooter", () => {
       expect(screen.queryByText("Claude update available")).toBeNull();
     });
 
+    it("names the images it builds", () => {
+      render(<SidebarFooter imageBuildStatus={{ state: "building", images: ["loop-agent:latest", "loop-chrome:latest"] }} />);
+      expect(screen.getByText("Building image...").getAttribute("title")).toBe("loop-agent:latest\nloop-chrome:latest");
+    });
+
+    it.each([
+      [["proj-a:latest"], "Building 1 project image..."],
+      [["proj-a:latest", "proj-b:latest"], "Building 2 project images..."],
+    ])("keeps building project images %j after the agent image completed", (images, text) => {
+      render(<SidebarFooter imageBuildStatus={{ state: "completed", images }} imageUpdateAvailable={update} />);
+      expect(screen.getByText(text).getAttribute("title")).toBe(images.join("\n"));
+      expect(screen.queryByText("Claude update available")).toBeNull();
+    });
+
     it("shows a failed build instead of the update", () => {
       render(<SidebarFooter imageBuildStatus={{ state: "failed" }} imageUpdateAvailable={update} />);
       expect(screen.getByText("Image build failed")).toBeTruthy();
