@@ -234,7 +234,9 @@ func (s *ServerSuite) TestPRTarget() {
 	require.NoError(s.T(), err)
 	require.Nil(s.T(), t)
 
+	// The watcher's lookups are saved as the thread's, as the app's are.
 	gh.On("LookupPR", mock.Anything, dir, "octo", "feat-ci").Return(nil, nil).Once()
+	s.store.On("SavePRLookup", mock.Anything, "th-1", "feat-ci", "").Return(nil).Once()
 	t, err = s.srv.PRTarget(ctx, "th-1")
 	require.NoError(s.T(), err)
 	require.Nil(s.T(), t)
@@ -246,6 +248,7 @@ func (s *ServerSuite) TestPRTarget() {
 	s.srv.InvalidatePRCacheForDir(dir)
 
 	gh.On("LookupPR", mock.Anything, dir, "octo", "feat-ci").Return(&githubapi.PRInfo{Number: 12, URL: "https://example.com/pr/12", Title: "Fix the thing"}, nil).Once()
+	s.store.On("SavePRLookup", mock.Anything, "th-1", "feat-ci", `{"number":12,"url":"https://example.com/pr/12","base_ref":"","head_ref":"","state":"","title":"Fix the thing"}`).Return(nil).Once()
 	t, err = s.srv.PRTarget(ctx, "th-1")
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), &prwatch.Target{
@@ -261,6 +264,7 @@ func (s *ServerSuite) TestPRTarget() {
 	s.srv.InvalidatePRCacheForDir(dir)
 	s.srv.configs.load = func() (*config.Config, error) { return nil, errors.New("no config") }
 	gh.On("LookupPR", mock.Anything, dir, "", "feat-ci").Return(&githubapi.PRInfo{Number: 12}, nil).Once()
+	s.store.On("SavePRLookup", mock.Anything, "th-1", "feat-ci", mock.Anything).Return(nil).Once()
 	t, err = s.srv.PRTarget(ctx, "th-1")
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), config.DefaultPRConfig(), t.PR)
@@ -281,6 +285,7 @@ func (s *ServerSuite) TestPRTargetGitLab() {
 		Return(&githubapi.PRInfo{Number: 7, Kind: "mr"}, nil).Once()
 	s.srv.prLookup.gitlab = gl
 	s.store.On("GetChannel", mock.Anything, "th-mr").Return(&db.Channel{ChannelID: "th-mr", DirPath: dir}, nil)
+	s.store.On("SavePRLookup", mock.Anything, "th-mr", "feat-mr", mock.Anything).Return(nil).Once()
 
 	t, err := s.srv.PRTarget(context.Background(), "th-mr")
 	require.NoError(s.T(), err)
@@ -313,7 +318,7 @@ func (s *ServerSuite) TestChannelPRWatchesPR() {
 	ci.On("Watch", "th-w").Once()
 	s.srv.SetPRWatcher(ci)
 	s.store.On("GetChannel", mock.Anything, "th-w").Return(&db.Channel{ChannelID: "th-w", DirPath: dir}, nil)
-	s.store.On("SaveChannelPR", mock.Anything, mock.Anything).Return(nil)
+	s.store.On("SavePRLookup", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/channels/{id}/pr", s.srv.handleChannelPR)
 	w := httptest.NewRecorder()
@@ -348,7 +353,7 @@ func (s *ServerSuite) TestSearchChannelsPRFlags() {
 				{ChannelID: "ch-2", Name: "thread", DirPath: "/a", ParentID: "ch-1", Platform: types.PlatformLocal},
 			}, nil)
 			s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-			s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+			s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 			if ci := tt.ci(); ci != nil {
 				s.srv.SetPRWatcher(ci)
 			}

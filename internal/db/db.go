@@ -156,8 +156,8 @@ type Store interface {
 	DeleteReviewSession(ctx context.Context, channelID string) error
 	ListReviewSessions(ctx context.Context) ([]*ReviewSession, error)
 	AddShellHistory(ctx context.Context, channelID, target, session, command string, keep int) (int64, error)
-	SaveChannelPR(ctx context.Context, pr *ChannelPR) error
-	ListChannelPRs(ctx context.Context) (map[string]*ChannelPR, error)
+	SavePRLookup(ctx context.Context, channelID, branch, pr string) error
+	ListPRStates(ctx context.Context) ([]*PRState, error)
 	ListShellHistory(ctx context.Context, channelID, target, session string, after int64, limit int) ([]*ShellHistoryEntry, error)
 	BackupInto(ctx context.Context, path string) error
 	Close() error

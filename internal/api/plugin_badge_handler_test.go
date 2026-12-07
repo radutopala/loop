@@ -148,7 +148,7 @@ func (s *ServerSuite) TestSearchChannelsPluginBadges() {
 				{ChannelID: "ch-3", Name: "other", DirPath: "/c", Platform: types.PlatformLocal},
 			}, nil)
 			s.store.On("ChannelActivity", mock.Anything).Return(map[string]time.Time{}, nil)
-			s.store.On("ListChannelPRs", mock.Anything).Return(map[string]*db.ChannelPR(nil), nil).Maybe()
+			s.store.On("ListPRStates", mock.Anything).Return([]*db.PRState(nil), nil).Maybe()
 			if tt.plugins {
 				s.pluginRoutes()
 			}

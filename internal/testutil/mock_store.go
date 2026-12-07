@@ -826,8 +826,8 @@ func (m *MockStore) AddShellHistory(ctx context.Context, channelID, target, sess
 	return args.Get(0).(int64), args.Error(1)
 }
 
-func (m *MockStore) SaveChannelPR(ctx context.Context, pr *db.ChannelPR) error {
-	return m.Called(ctx, pr).Error(0)
+func (m *MockStore) SavePRLookup(ctx context.Context, channelID, branch, pr string) error {
+	return m.Called(ctx, channelID, branch, pr).Error(0)
 }
 
 func (m *MockStore) ListShellHistory(ctx context.Context, channelID, target, session string, after int64, limit int) ([]*db.ShellHistoryEntry, error) {
@@ -835,8 +835,8 @@ func (m *MockStore) ListShellHistory(ctx context.Context, channelID, target, ses
 	return args.Get(0).([]*db.ShellHistoryEntry), args.Error(1)
 }
 
-func (m *MockStore) ListChannelPRs(ctx context.Context) (map[string]*db.ChannelPR, error) {
+func (m *MockStore) ListPRStates(ctx context.Context) ([]*db.PRState, error) {
 	args := m.Called(ctx)
-	prs, _ := args.Get(0).(map[string]*db.ChannelPR)
-	return prs, args.Error(1)
+	sts, _ := args.Get(0).([]*db.PRState)
+	return sts, args.Error(1)
 }

@@ -234,7 +234,7 @@ func (s *SQLiteStore) DeleteChannel(ctx context.Context, channelID string) error
 		if _, err := tx.ExecContext(ctx, `DELETE FROM shell_history WHERE channel_id = ?`, channelID); err != nil {
 			return fmt.Errorf("deleting shell history for channel: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM channel_prs WHERE channel_id = ?`, channelID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM pr_state WHERE channel_id = ?`, channelID); err != nil {
 			return fmt.Errorf("deleting the PR of channel: %w", err)
 		}
 		if err := deleteHiddenChildren(ctx, tx, `?`, channelID); err != nil {
@@ -264,7 +264,7 @@ func (s *SQLiteStore) DeleteChannelsByParentID(ctx context.Context, parentID str
 			return fmt.Errorf("deleting quality snapshots for child channels: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM channel_prs WHERE channel_id IN (SELECT channel_id FROM channels WHERE parent_id = ?)`, parentID,
+			`DELETE FROM pr_state WHERE channel_id IN (SELECT channel_id FROM channels WHERE parent_id = ?)`, parentID,
 		); err != nil {
 			return fmt.Errorf("deleting the PRs of child channels: %w", err)
 		}
@@ -297,7 +297,7 @@ func deleteHiddenChildren(ctx context.Context, tx *sql.Tx, parents string, arg s
 	if _, err := tx.ExecContext(ctx, `DELETE FROM quality_snapshots WHERE channel_id IN (`+hiddenIDs+`)`, arg); err != nil {
 		return fmt.Errorf("deleting hidden thread quality snapshots: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM channel_prs WHERE channel_id IN (`+hiddenIDs+`)`, arg); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM pr_state WHERE channel_id IN (`+hiddenIDs+`)`, arg); err != nil {
 		return fmt.Errorf("deleting hidden thread PRs: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM learn_proposals WHERE channel_id IN (`+parents+`)`, arg); err != nil {
