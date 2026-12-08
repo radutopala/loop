@@ -12,6 +12,7 @@ import { sql } from "@codemirror/lang-sql";
 import { yaml } from "@codemirror/lang-yaml";
 import { bracketMatching, foldGutter, foldKeymap, StreamLanguage } from "@codemirror/language";
 import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
+import { gherkin } from "@codemirror/legacy-modes/mode/gherkin";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
@@ -83,6 +84,8 @@ export function getLangExtension(filename: string) {
       return StreamLanguage.define(shell);
     case "dockerfile":
       return StreamLanguage.define(dockerFile);
+    case "gherkin":
+      return StreamLanguage.define(gherkin);
     default:
       return null;
   }

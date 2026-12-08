@@ -88,6 +88,7 @@ describe("FileIcon", () => {
     ["go.mod", "#00add8", "Go"],
     ["go.sum", "#00add8", "Go"],
     ["Dockerfile", "#384d54", "D"],
+    ["chat.feature", "#23d96c", "G"],
     ["Makefile", "#6d8086", "M"],
     ["LICENSE", "#d4930d", "L"],
     [".gitignore", "#f14e32", "G"],
