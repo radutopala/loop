@@ -18,8 +18,8 @@ func commands(entries []*ShellHistoryEntry) []string {
 }
 
 // TestShellHistory adds, trims and lists a channel's shell commands against
-// a real SQLite: each channel and target keeps its own, and a session
-// doesn't get its own commands back.
+// a real SQLite: each channel and target keeps its own, a list of both
+// targets has both, and a session doesn't get its own commands back.
 func (s *IntegrationSuite) TestShellHistory() {
 	store, err := NewSQLiteStore(filepath.Join(s.T().TempDir(), "loop.db"))
 	require.NoError(s.T(), err)
@@ -32,7 +32,7 @@ func (s *IntegrationSuite) TestShellHistory() {
 		return id
 	}
 	list := func(channelID, target, session string, after int64, limit int) []string {
-		got, err := store.ListShellHistory(ctx, channelID, target, session, after, limit)
+		got, err := store.ListShellHistory(ctx, channelID, []string{target}, session, after, limit)
 		require.NoError(s.T(), err)
 		return commands(got)
 	}
@@ -50,6 +50,9 @@ func (s *IntegrationSuite) TestShellHistory() {
 	require.Equal(s.T(), []string{"make test", "git status"}, list("ch-1", ShellHistoryDocker, "", 0, 2), "the newest limit")
 	require.Equal(s.T(), []string{"make test"}, list("ch-1", ShellHistoryDocker, "a", first, 10), "another session's after first")
 	require.Equal(s.T(), []string{"brew update"}, list("ch-1", ShellHistoryHost, "", 0, 10))
+	both, err := store.ListShellHistory(ctx, "ch-1", []string{ShellHistoryDocker, ShellHistoryHost}, "b", first, 10)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), []string{"brew update", "git status"}, commands(both), "both targets, in the order they ran")
 
 	add("ch-1", ShellHistoryDocker, "b", "go vet", 3)
 	require.Equal(s.T(), []string{"make test", "git status", "go vet"}, list("ch-1", ShellHistoryDocker, "", 0, 10), "trimmed to keep")
@@ -82,18 +85,18 @@ func (s *StoreSuite) TestShellHistoryErrors() {
 		}},
 		{"list query", false, func() error {
 			s.mock.ExpectQuery(`FROM shell_history`).WillReturnError(boom)
-			_, err := s.store.ListShellHistory(ctx, "ch-1", "docker", "a", 0, 10)
+			_, err := s.store.ListShellHistory(ctx, "ch-1", []string{"docker"}, "a", 0, 10)
 			return err
 		}},
 		{"list scan", true, func() error {
 			s.mock.ExpectQuery(`FROM shell_history`).WillReturnRows(sqlmock.NewRows([]string{"id", "command"}).AddRow("x", "ls"))
-			_, err := s.store.ListShellHistory(ctx, "ch-1", "docker", "a", 0, 10)
+			_, err := s.store.ListShellHistory(ctx, "ch-1", []string{"docker"}, "a", 0, 10)
 			return err
 		}},
 		{"list rows", false, func() error {
 			s.mock.ExpectQuery(`FROM shell_history`).WithArgs("ch-1", "docker", int64(4), "a", 10).
 				WillReturnRows(sqlmock.NewRows([]string{"id", "command"}).AddRow(5, "ls").RowError(0, boom))
-			_, err := s.store.ListShellHistory(ctx, "ch-1", "docker", "a", 4, 10)
+			_, err := s.store.ListShellHistory(ctx, "ch-1", []string{"docker"}, "a", 4, 10)
 			return err
 		}},
 	}

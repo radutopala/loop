@@ -316,6 +316,7 @@ On startup, `loop serve` keeps the versioned container files (`Dockerfile`, `ent
 | `container_keep_alive_sec` | `300` | Keep-alive duration for idle containers |
 | `shell_history.docker` | `true` | Docker shells share their channel's history; `false` = each its own |
 | `shell_history.host` | `true` | Host shells share their channel's history; `false` = your own history file |
+| `shell_history.shared` | `true` | Docker and Host shells share one history; `false` = each kind its own |
 | `shell_history.size` | `10000` | Commands a channel's Docker and Host history each keep; `0` = both off |
 | `live_sessions` | `true` | Run chat turns in one long-lived Claude process per channel ([live sessions](docs/chat.md#live-sessions)); `false` = a container per turn |
 | `live_session_platforms` | `[]` | Platforms whose channels get live sessions; empty = all |

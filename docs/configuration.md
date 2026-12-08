@@ -78,13 +78,14 @@ Both `claude_model` and `claude_effort` can additionally be **overridden per cha
 
 #### Shell History
 
-A channel's terminal shells, with its threads' and worktree threads', share one history in Loop's database, its Docker and its Host shells apart. See [Shell History](terminal.md#shell-history). Global only, grouped under `"shell_history"`:
+A channel's terminal shells, with its threads' and worktree threads', share one history in Loop's database, its Docker and its Host shells together. See [Shell History](terminal.md#shell-history). Global only, grouped under `"shell_history"`:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `shell_history.docker` | `bool` | `true` | Docker shells share their channel's history. `false` leaves each its own, gone with its container. |
 | `shell_history.host` | `bool` | `true` | Host shells share their channel's history. `false` leaves them your own history file, such as `~/.zsh_history`. |
-| `shell_history.size` | `int` | `10000` | Commands a channel's Docker and Host history each keep. `0` turns both off. |
+| `shell_history.shared` | `bool` | `true` | Docker and Host shells share one history: ↑ in one finds a command run in the other. `false` keeps each kind's apart. Only shells whose kind is on share. |
+| `shell_history.size` | `int` | `10000` | Commands a channel's Docker and Host shells each keep. `0` turns both off. |
 
 #### Browser Automation
 

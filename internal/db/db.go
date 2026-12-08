@@ -158,7 +158,7 @@ type Store interface {
 	AddShellHistory(ctx context.Context, channelID, target, session, command string, keep int) (int64, error)
 	SavePRLookup(ctx context.Context, channelID, branch, pr string) error
 	ListPRStates(ctx context.Context) ([]*PRState, error)
-	ListShellHistory(ctx context.Context, channelID, target, session string, after int64, limit int) ([]*ShellHistoryEntry, error)
+	ListShellHistory(ctx context.Context, channelID string, targets []string, session string, after int64, limit int) ([]*ShellHistoryEntry, error)
 	BackupInto(ctx context.Context, path string) error
 	Close() error
 }

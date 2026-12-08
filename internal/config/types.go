@@ -322,13 +322,16 @@ type jsonExplainConfig struct {
 }
 
 // ShellHistoryConfig sets the history a channel's terminal shells share in
-// Loop's database, Docker and Host shells each their own. A kind of shell
-// that's off keeps the history its own startup files set.
+// Loop's database. A kind of shell that's off keeps the history its own
+// startup files set.
 type ShellHistoryConfig struct {
 	// Docker makes a channel's Docker shells share their history.
 	Docker bool
 	// Host makes a channel's Host shells share theirs.
 	Host bool
+	// Shared makes a channel's Docker and Host shells share one history,
+	// when both are on; off, each kind keeps its own.
+	Shared bool
 	// Size is how many commands each kind keeps; 0 turns both off.
 	Size int
 }
@@ -344,6 +347,7 @@ func (c ShellHistoryConfig) HostOn() bool { return c.Host && c.Size > 0 }
 type jsonShellHistoryConfig struct {
 	Docker *bool `json:"docker"`
 	Host   *bool `json:"host"`
+	Shared *bool `json:"shared"`
 	Size   *int  `json:"size"`
 }
 

@@ -135,7 +135,7 @@ type jsonQualityRuleConfig struct {
 const defaultShellHistorySize = 10000
 
 // shellHistoryConfig returns jc with its defaults: Docker and Host shells
-// both share their history, defaultShellHistorySize commands each. A
+// share one history, defaultShellHistorySize commands of each kind. A
 // negative size is 0, off.
 func shellHistoryConfig(jc *jsonShellHistoryConfig) ShellHistoryConfig {
 	if jc == nil {
@@ -144,6 +144,7 @@ func shellHistoryConfig(jc *jsonShellHistoryConfig) ShellHistoryConfig {
 	return ShellHistoryConfig{
 		Docker: ptrDefault(jc.Docker, true),
 		Host:   ptrDefault(jc.Host, true),
+		Shared: ptrDefault(jc.Shared, true),
 		Size:   max(ptrDefault(jc.Size, defaultShellHistorySize), 0),
 	}
 }
