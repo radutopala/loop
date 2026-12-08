@@ -674,7 +674,9 @@ describe("MemoryPanel", { timeout: 20000 }, () => {
     await editorShows("content of /mem/proj/sub/c.md");
     filesMock.mockResolvedValue([{ file_path: "/mem/other/x.md", dir_path: "/mem/other" }]);
     rerender(<MemoryPanel channelId="ch2" dirPath="/repo" branch="main" embedded onClose={vi.fn()} />);
-    expect(await screen.findByTitle("other")).toBeTruthy();
+    // A loaded CI runner has taken longer than findBy's default 1s to show
+    // the new channel's list.
+    expect(await screen.findByTitle("other", {}, { timeout: 4000 })).toBeTruthy();
     expect(filesMock).toHaveBeenLastCalledWith("ch2");
   });
 
