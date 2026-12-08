@@ -3629,7 +3629,7 @@ Claims the terminal sessions an app window holds, on tabs it isn't showing too. 
 
 Stores a terminal shell's command and returns the commands the channel's other shells ran since the shell's last sync. A shell calls it through `loop history:sync` at each prompt and before ↑ and Ctrl-R. See [Shell History](terminal.md#shell-history).
 
-A thread's or worktree thread's history is its main channel's. An agent token is accepted only from a Docker shell container, and syncs its own channel's `docker` history: the body's `channel_id` and `target` are ignored.
+A thread's or worktree thread's history is its main channel's. An agent token is accepted only from a Docker shell container, and syncs its own channel's `docker` history: the body's `channel_id` and `target` are ignored. With [`shell_history.shared`](configuration.md#shell-history) on (the default) and both kinds of shell on, a shell gets the other kind's commands too, so a Docker shell container reads what was typed in the channel's Host shells.
 
 **Request body:**
 
@@ -3646,7 +3646,7 @@ A thread's or worktree thread's history is its main channel's. An agent token is
 | Field        | Type   | Description |
 |--------------|--------|-------------|
 | `channel_id` | string | The shell's channel. Required for the owner |
-| `target`     | string | `docker` or `host`. Required for the owner |
+| `target`     | string | `docker` or `host`, the kind of shell. Required for the owner |
 | `session`    | string | The shell's own id: its commands aren't returned to it. Required |
 | `after`      | int    | The newest history id the shell has; `0` for the whole history |
 | `add`        | string | The command the shell just ran, if any. Blank commands aren't kept |

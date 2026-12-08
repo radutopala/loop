@@ -8,7 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -22,8 +25,10 @@ type ChildImagesSuite struct {
 	suite.Suite
 	client *MockDockerClient
 	files  map[string][]byte
-	// events records build marks, handoffs and file writes, in order.
-	events []string
+	// events records build marks, handoffs and file writes, in order;
+	// eventsMu guards it, as the cascade's builds run concurrently.
+	eventsMu sync.Mutex
+	events   []string
 	// writeErr fails the manager's file writes.
 	writeErr error
 	// distrust makes the owner trust no build context, distrustDir none of
@@ -63,17 +68,24 @@ func (s *ChildImagesSuite) TrustedBuild(dir string) (buildctx.Files, error) {
 
 // KeepBuild records the keep in events.
 func (s *ChildImagesSuite) KeepBuild(dir, rel string, _ []byte, mode fs.FileMode) error {
-	s.events = append(s.events, "keep "+dir+" "+rel+" "+mode.String())
+	s.record("keep " + dir + " " + rel + " " + mode.String())
 	return s.keepErr
 }
 
+// record appends e to events.
+func (s *ChildImagesSuite) record(e string) {
+	s.eventsMu.Lock()
+	defer s.eventsMu.Unlock()
+	s.events = append(s.events, e)
+}
+
 // handoff is the RebuildStale handoff, recorded in events.
-func (s *ChildImagesSuite) handoff() { s.events = append(s.events, "handoff") }
+func (s *ChildImagesSuite) handoff() { s.record("handoff") }
 
 // beginBuild is the manager's build marker, recorded in events.
 func (s *ChildImagesSuite) beginBuild(images ...string) func() {
-	s.events = append(s.events, "begin "+strings.Join(images, ","))
-	return func() { s.events = append(s.events, "end "+strings.Join(images, ",")) }
+	s.record("begin " + strings.Join(images, ","))
+	return func() { s.record("end " + strings.Join(images, ",")) }
 }
 
 // newMgr builds a manager over the mock client with an in-memory filesystem
@@ -93,7 +105,7 @@ func (s *ChildImagesSuite) newMgr(projects []ChildProject, listErr error) *Child
 			return s.writeErr
 		}
 		s.files[path] = data
-		s.events = append(s.events, "write "+path)
+		s.record("write " + path)
 		return nil
 	}
 	// Builds from the context itself, which then needs no cleanup.
@@ -223,11 +235,66 @@ func (s *ChildImagesSuite) TestBuildErrorContinuesToNextChild() {
 	m.RebuildStale(context.Background(), s.handoff)
 	s.client.AssertExpectations(s.T())
 	// Every stale child is marked before the base build hands over, and each
-	// is released as soon as its own build is done, failed or not.
-	require.Equal(s.T(), []string{
-		"begin a-agent:latest", "begin b-agent:latest", "handoff",
-		"end a-agent:latest", "end b-agent:latest",
-	}, s.events)
+	// is released as soon as its own build is done, failed or not; the
+	// builds run concurrently, so they end in either order.
+	require.Equal(s.T(), []string{"begin a-agent:latest", "begin b-agent:latest", "handoff"}, s.events[:3])
+	require.ElementsMatch(s.T(), []string{"end a-agent:latest", "end b-agent:latest"}, s.events[3:])
+}
+
+// Stale children build concurrently, at most parallel at once.
+func (s *ChildImagesSuite) TestBuildsChildrenInParallel() {
+	images := []string{"a", "b", "c"}
+	var projects []ChildProject
+	for _, n := range images {
+		s.files[dfPath("/"+n)] = []byte("FROM loop-agent:latest\n")
+		projects = append(projects, ChildProject{DirPath: "/" + n, Image: n + "-agent:latest", Autobuild: true})
+	}
+	s.client.On("ImageList", mock.Anything, "loop-agent:latest").Return([]string{"sha256:p"}, nil)
+	s.client.On("ImageInspectLabels", mock.Anything, mock.Anything).Return(map[string]string{}, nil)
+
+	// Each build waits until two builds run at once, so a cascade that
+	// builds one at a time would never get past the first.
+	var running, peak atomic.Int32
+	both := make(chan struct{})
+	var once sync.Once
+	s.client.On("ImageBuildFileLabels", mock.Anything, mock.Anything, "Dockerfile", mock.Anything, mock.Anything).
+		Run(func(mock.Arguments) {
+			n := running.Add(1)
+			defer running.Add(-1)
+			for {
+				p := peak.Load()
+				if n <= p || peak.CompareAndSwap(p, n) {
+					break
+				}
+			}
+			if n == 2 {
+				once.Do(func() { close(both) })
+			}
+			select {
+			case <-both:
+			case <-time.After(5 * time.Second):
+			}
+		}).Return(nil)
+
+	m := s.newMgr(projects, nil)
+	m.parallel = 2
+	done := make(chan struct{})
+	go func() {
+		m.RebuildStale(context.Background(), s.handoff)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		s.FailNow("the cascade didn't finish")
+	}
+	s.client.AssertNumberOfCalls(s.T(), "ImageBuildFileLabels", 3)
+	require.Equal(s.T(), int32(2), peak.Load())
+	select {
+	case <-both:
+	default:
+		s.Fail("no two builds ran at once")
+	}
 }
 
 // The base build must not hand over before the child is marked, or a run
@@ -238,7 +305,7 @@ func (s *ChildImagesSuite) TestMarksChildBeforeHandoffUntilBuilt() {
 	s.client.On("ImageList", mock.Anything, "loop-agent:latest").Return([]string{"sha256:p"}, nil)
 	s.client.On("ImageInspectLabels", mock.Anything, "proj-agent:latest").Return(map[string]string{}, nil)
 	s.client.On("ImageBuildFileLabels", mock.Anything, "/proj/.loop/container", "Dockerfile", "proj-agent:latest", mock.Anything).
-		Run(func(mock.Arguments) { s.events = append(s.events, "build proj-agent:latest") }).
+		Run(func(mock.Arguments) { s.record("build proj-agent:latest") }).
 		Return(nil)
 
 	m := s.newMgr([]ChildProject{{DirPath: "/proj", Image: "proj-agent:latest", Autobuild: true}}, nil)
@@ -493,7 +560,7 @@ func (s *ChildImagesSuite) TestBuildMissing() {
 				m.readFile = func(string) ([]byte, error) { return nil, tc.readErr }
 			}
 			err := m.BuildMissing(context.Background(), tc.image, tc.autobuild, tc.dirs, func() {
-				s.events = append(s.events, "build")
+				s.record("build")
 			})
 			if tc.wantErr != "" {
 				require.EqualError(s.T(), err, tc.wantErr)

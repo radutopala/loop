@@ -77,6 +77,9 @@ type ChildImageManager struct {
 
 	cascadeMu sync.Mutex // serializes cascades
 
+	// parallel is how many project images a cascade builds at once.
+	parallel int
+
 	// imagesMu guards images, which holds a lock per project image: a
 	// build of it (the cascade's or BuildMissing's) holds it, so one image
 	// is built once at a time, while builds of other images, and runs on
@@ -113,8 +116,14 @@ func NewChildImageManager(client DockerClient, baseImage string, listProjects fu
 		readFile:     os.ReadFile,
 		writeFile:    writeFileMkdir,
 		snapshot:     snapshotContext,
+		parallel:     defaultParallelChildBuilds,
 	}
 }
+
+// defaultParallelChildBuilds is how many project images a cascade builds at
+// once: they share the new base's layers and build independently, but each
+// docker build takes CPU and memory, so not all of them at once.
+const defaultParallelChildBuilds = 4
 
 // BuildTrust is what the owner trusts of a project's build context,
 // .loop/container. Satisfied by *config.TrustStore.
@@ -269,10 +278,17 @@ func (m *ChildImageManager) RebuildStale(ctx context.Context, handoff func()) {
 	}
 	handoff()
 
+	sem := make(chan struct{}, max(m.parallel, 1))
+	var wg sync.WaitGroup
 	for _, c := range stale {
-		m.rebuildChild(ctx, c.image, c.dir, c.contextDir, parentID)
-		c.end()
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			m.rebuildChild(ctx, c.image, c.dir, c.contextDir, parentID)
+			c.end()
+		})
 	}
+	wg.Wait()
 }
 
 // rebuildChild rebuilds image on base parentID under its build lock,

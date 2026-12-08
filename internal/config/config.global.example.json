@@ -37,10 +37,11 @@
   //"container_cpus": 1.0,
   //"container_keep_alive_sec": 300,
   // Terminal shell history: a channel's shells, with its threads' and worktree
-  // threads', share one history in Loop's database, Docker and Host shells apart.
+  // threads', share one history in Loop's database.
   //"shell_history": {
   //  "docker": true, // false = each Docker shell keeps its own, gone with its container
   //  "host": true, // false = Host shells use your own history file, e.g. ~/.zsh_history
+  //  "shared": true, // false = Docker and Host shells keep apart histories
   //  "size": 10000 // commands each keeps; 0 = both off
   //},
   //"live_sessions": true, // run chat turns in one long-lived claude process per channel; false = a container per turn

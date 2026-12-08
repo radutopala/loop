@@ -830,8 +830,8 @@ func (m *MockStore) SavePRLookup(ctx context.Context, channelID, branch, pr stri
 	return m.Called(ctx, channelID, branch, pr).Error(0)
 }
 
-func (m *MockStore) ListShellHistory(ctx context.Context, channelID, target, session string, after int64, limit int) ([]*db.ShellHistoryEntry, error) {
-	args := m.Called(ctx, channelID, target, session, after, limit)
+func (m *MockStore) ListShellHistory(ctx context.Context, channelID string, targets []string, session string, after int64, limit int) ([]*db.ShellHistoryEntry, error) {
+	args := m.Called(ctx, channelID, targets, session, after, limit)
 	return args.Get(0).([]*db.ShellHistoryEntry), args.Error(1)
 }
 

@@ -66,7 +66,7 @@ func (s *ConfigSuite) TestLoadDefaults() {
 	require.Equal(s.T(), 1.0, cfg.ContainerCPUs)
 	require.Equal(s.T(), 300*time.Second, cfg.ContainerKeepAlive)
 	require.Equal(s.T(), 10*time.Minute, cfg.LiveSessionIdle)
-	require.Equal(s.T(), ShellHistoryConfig{Docker: true, Host: true, Size: 10000}, cfg.ShellHistory)
+	require.Equal(s.T(), ShellHistoryConfig{Docker: true, Host: true, Shared: true, Size: 10000}, cfg.ShellHistory)
 	require.True(s.T(), cfg.LiveSessions)
 	require.Empty(s.T(), cfg.LiveSessionPlatforms)
 	require.True(s.T(), cfg.ClaudePromptSuggestions)
@@ -130,7 +130,7 @@ func (s *ConfigSuite) TestLoadCustomValues() {
 	require.Equal(s.T(), int64(1024), cfg.ContainerMemoryMB)
 	require.Equal(s.T(), 2.5, cfg.ContainerCPUs)
 	require.Equal(s.T(), 120*time.Second, cfg.ContainerKeepAlive)
-	require.Equal(s.T(), ShellHistoryConfig{Docker: true, Size: 500}, cfg.ShellHistory)
+	require.Equal(s.T(), ShellHistoryConfig{Docker: true, Shared: true, Size: 500}, cfg.ShellHistory)
 	require.Equal(s.T(), 60*time.Second, cfg.PollInterval)
 	require.Equal(s.T(), ":9999", cfg.APIAddr)
 	require.Equal(s.T(), "/custom/claude", cfg.ClaudeBinPath)
@@ -800,11 +800,12 @@ func (s *ConfigSuite) TestShellHistory() {
 		dockerOn bool
 		hostOn   bool
 	}{
-		{"on for both by default", `{}`, ShellHistoryConfig{Docker: true, Host: true, Size: 10000}, true, true},
-		{"host shells keep their own", `{"shell_history": {"host": false}}`, ShellHistoryConfig{Docker: true, Size: 10000}, true, false},
-		{"docker shells keep their own", `{"shell_history": {"docker": false}}`, ShellHistoryConfig{Host: true, Size: 10000}, false, true},
-		{"no size turns both off", `{"shell_history": {"size": 0}}`, ShellHistoryConfig{Docker: true, Host: true}, false, false},
-		{"a negative size is off", `{"shell_history": {"size": -5}}`, ShellHistoryConfig{Docker: true, Host: true}, false, false},
+		{"on for both, shared, by default", `{}`, ShellHistoryConfig{Docker: true, Host: true, Shared: true, Size: 10000}, true, true},
+		{"host shells keep their own", `{"shell_history": {"host": false}}`, ShellHistoryConfig{Docker: true, Shared: true, Size: 10000}, true, false},
+		{"docker shells keep their own", `{"shell_history": {"docker": false}}`, ShellHistoryConfig{Host: true, Shared: true, Size: 10000}, false, true},
+		{"docker and host shells apart", `{"shell_history": {"shared": false}}`, ShellHistoryConfig{Docker: true, Host: true, Size: 10000}, true, true},
+		{"no size turns both off", `{"shell_history": {"size": 0}}`, ShellHistoryConfig{Docker: true, Host: true, Shared: true}, false, false},
+		{"a negative size is off", `{"shell_history": {"size": -5}}`, ShellHistoryConfig{Docker: true, Host: true, Shared: true}, false, false},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {

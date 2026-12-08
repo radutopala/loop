@@ -62,7 +62,7 @@ func (s *Server) handleShellHistorySync(w http.ResponseWriter, r *http.Request) 
 		}
 		last = max(last, id)
 	}
-	entries, err := s.store.ListShellHistory(ctx, channelID, target, req.Session, req.After, size)
+	entries, err := s.store.ListShellHistory(ctx, channelID, shellHistoryTargets(hist, target), req.Session, req.After, size)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -114,6 +114,20 @@ func shellHistoryOn(hist config.ShellHistoryConfig, target string) bool {
 		return hist.HostOn()
 	}
 	return hist.DockerOn()
+}
+
+// shellHistoryTargets returns the targets whose commands a target shell
+// lists: its own, and the other kind's too when hist has them share one
+// history and that kind's history is on.
+func shellHistoryTargets(hist config.ShellHistoryConfig, target string) []string {
+	other := db.ShellHistoryHost
+	if target == db.ShellHistoryHost {
+		other = db.ShellHistoryDocker
+	}
+	if hist.Shared && shellHistoryOn(hist, other) {
+		return []string{db.ShellHistoryDocker, db.ShellHistoryHost}
+	}
+	return []string{target}
 }
 
 // shellHistoryChainDepth bounds mainChannelID's walk so a parent-id cycle

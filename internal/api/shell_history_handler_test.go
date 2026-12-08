@@ -42,6 +42,7 @@ func (s *ServerSuite) TestShellHistorySync() {
 		principal *apiauth.Principal
 		size      int
 		off       string
+		shared    bool
 		noReg     bool
 		body      string
 		setup     func(st *MockChannelLister)
@@ -55,7 +56,7 @@ func (s *ServerSuite) TestShellHistorySync() {
 			setup: func(st *MockChannelLister) {
 				st.On("GetChannel", mock.Anything, "ch-1").Return(main, nil)
 				st.On("AddShellHistory", mock.Anything, "ch-1", "host", "s1", "make test", 50).Return(int64(9), nil)
-				st.On("ListShellHistory", mock.Anything, "ch-1", "host", "s1", int64(4), 50).
+				st.On("ListShellHistory", mock.Anything, "ch-1", []string{"host"}, "s1", int64(4), 50).
 					Return([]*db.ShellHistoryEntry{{ID: 5, Command: "ls"}, {ID: 7, Command: "pwd"}}, nil)
 			},
 			wantCode: http.StatusOK, want: &shellhistory.SyncResponse{Last: 9, Size: 50, Commands: []string{"ls", "pwd"}},
@@ -67,7 +68,7 @@ func (s *ServerSuite) TestShellHistorySync() {
 				st.On("GetChannel", mock.Anything, "th-1").Return(thread, nil)
 				st.On("GetChannel", mock.Anything, "wt-1").Return(wt, nil)
 				st.On("GetChannel", mock.Anything, "ch-1").Return(main, nil)
-				st.On("ListShellHistory", mock.Anything, "ch-1", "host", "s1", int64(0), 50).
+				st.On("ListShellHistory", mock.Anything, "ch-1", []string{"host"}, "s1", int64(0), 50).
 					Return([]*db.ShellHistoryEntry{{ID: 3, Command: "ls"}}, nil)
 			},
 			wantCode: http.StatusOK, want: &shellhistory.SyncResponse{Last: 3, Size: 50, Commands: []string{"ls"}},
@@ -77,7 +78,7 @@ func (s *ServerSuite) TestShellHistorySync() {
 			body: `{"channel_id":"ch-1","target":"host","session":"s1","after":12}`,
 			setup: func(st *MockChannelLister) {
 				st.On("GetChannel", mock.Anything, "ch-1").Return(main, nil)
-				st.On("ListShellHistory", mock.Anything, "ch-1", "host", "s1", int64(12), 50).Return([]*db.ShellHistoryEntry(nil), nil)
+				st.On("ListShellHistory", mock.Anything, "ch-1", []string{"host"}, "s1", int64(12), 50).Return([]*db.ShellHistoryEntry(nil), nil)
 			},
 			wantCode: http.StatusOK, want: &shellhistory.SyncResponse{Last: 12, Size: 50, Commands: []string{}},
 		},
@@ -87,7 +88,7 @@ func (s *ServerSuite) TestShellHistorySync() {
 			setup: func(st *MockChannelLister) {
 				st.On("GetChannel", mock.Anything, "c1").Return(&db.Channel{ChannelID: "c1", ParentID: "c2"}, nil)
 				st.On("GetChannel", mock.Anything, "c2").Return(&db.Channel{ChannelID: "c2", ParentID: "c1"}, nil)
-				st.On("ListShellHistory", mock.Anything, "c1", "host", "s1", int64(0), 50).Return([]*db.ShellHistoryEntry(nil), nil)
+				st.On("ListShellHistory", mock.Anything, "c1", []string{"host"}, "s1", int64(0), 50).Return([]*db.ShellHistoryEntry(nil), nil)
 			},
 			wantCode: http.StatusOK, want: &shellhistory.SyncResponse{Size: 50, Commands: []string{}},
 		},
@@ -98,9 +99,42 @@ func (s *ServerSuite) TestShellHistorySync() {
 				st.On("GetChannel", mock.Anything, "wt-1").Return(wt, nil)
 				st.On("GetChannel", mock.Anything, "ch-1").Return(main, nil)
 				st.On("AddShellHistory", mock.Anything, "ch-1", "docker", "s2", "ls", 50).Return(int64(2), nil)
-				st.On("ListShellHistory", mock.Anything, "ch-1", "docker", "s2", int64(0), 50).Return([]*db.ShellHistoryEntry(nil), nil)
+				st.On("ListShellHistory", mock.Anything, "ch-1", []string{"docker"}, "s2", int64(0), 50).Return([]*db.ShellHistoryEntry(nil), nil)
 			},
 			wantCode: http.StatusOK, want: &shellhistory.SyncResponse{Last: 2, Size: 50, Commands: []string{}},
+		},
+		{
+			name: "shared, a host shell lists the docker shells' commands too", principal: owner, size: 50, shared: true,
+			body: `{"channel_id":"ch-1","target":"host","session":"s1","add":"make test"}`,
+			setup: func(st *MockChannelLister) {
+				st.On("GetChannel", mock.Anything, "ch-1").Return(main, nil)
+				st.On("AddShellHistory", mock.Anything, "ch-1", "host", "s1", "make test", 50).Return(int64(9), nil)
+				st.On("ListShellHistory", mock.Anything, "ch-1", []string{"docker", "host"}, "s1", int64(0), 50).
+					Return([]*db.ShellHistoryEntry{{ID: 4, Command: "go test ./..."}}, nil)
+			},
+			wantCode: http.StatusOK, want: &shellhistory.SyncResponse{Last: 9, Size: 50, Commands: []string{"go test ./..."}},
+		},
+		{
+			name: "shared, a docker shell lists the host shells' commands too", principal: shell, size: 50, shared: true,
+			body: `{"session":"s2"}`,
+			setup: func(st *MockChannelLister) {
+				st.On("GetChannel", mock.Anything, "wt-1").Return(wt, nil)
+				st.On("GetChannel", mock.Anything, "ch-1").Return(main, nil)
+				st.On("ListShellHistory", mock.Anything, "ch-1", []string{"docker", "host"}, "s2", int64(0), 50).
+					Return([]*db.ShellHistoryEntry(nil), nil)
+			},
+			wantCode: http.StatusOK, want: &shellhistory.SyncResponse{Size: 50, Commands: []string{}},
+		},
+		{
+			name: "shared, but with host shells off a docker shell lists its own", principal: shell, size: 50, shared: true, off: "host",
+			body: `{"session":"s2"}`,
+			setup: func(st *MockChannelLister) {
+				st.On("GetChannel", mock.Anything, "wt-1").Return(wt, nil)
+				st.On("GetChannel", mock.Anything, "ch-1").Return(main, nil)
+				st.On("ListShellHistory", mock.Anything, "ch-1", []string{"docker"}, "s2", int64(0), 50).
+					Return([]*db.ShellHistoryEntry(nil), nil)
+			},
+			wantCode: http.StatusOK, want: &shellhistory.SyncResponse{Size: 50, Commands: []string{}},
 		},
 		{
 			name: "a channel that can't be read", principal: shell, size: 50,
@@ -181,7 +215,7 @@ func (s *ServerSuite) TestShellHistorySync() {
 			body: `{"channel_id":"ch-1","target":"host","session":"s1"}`,
 			setup: func(st *MockChannelLister) {
 				st.On("GetChannel", mock.Anything, "ch-1").Return(main, nil)
-				st.On("ListShellHistory", mock.Anything, "ch-1", "host", "s1", int64(0), 50).Return([]*db.ShellHistoryEntry(nil), boom)
+				st.On("ListShellHistory", mock.Anything, "ch-1", []string{"host"}, "s1", int64(0), 50).Return([]*db.ShellHistoryEntry(nil), boom)
 			},
 			wantCode: http.StatusInternalServerError, wantBody: "boom",
 		},
@@ -195,7 +229,7 @@ func (s *ServerSuite) TestShellHistorySync() {
 			s.srv.store = st
 			s.srv.playground.deps.store = st
 			size := tt.size
-			hist := config.ShellHistoryConfig{Docker: tt.off != "docker", Host: tt.off != "host", Size: size}
+			hist := config.ShellHistoryConfig{Docker: tt.off != "docker", Host: tt.off != "host", Shared: tt.shared, Size: size}
 			s.srv.configs.load = func() (*config.Config, error) { return &config.Config{ShellHistory: hist}, nil }
 			s.srv.containerRegistry = nil
 			if !tt.noReg {
