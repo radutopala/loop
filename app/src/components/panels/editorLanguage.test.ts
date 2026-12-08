@@ -27,6 +27,7 @@ describe("langIdFor", () => {
     ["Dockerfile.dev", "dockerfile"],
     ["container/chrome.Dockerfile", "dockerfile"],
     ["Containerfile", "dockerfile"],
+    ["test/component/features/chat.feature", "gherkin"],
     [".dockerignore", null],
     ["Makefile", null],
     ["notes.txt", null],

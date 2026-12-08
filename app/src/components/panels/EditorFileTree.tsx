@@ -90,6 +90,8 @@ function fileIcon(name: string): { color: string; label: string } {
       return { color: "#00add8", label: "Go" };
     case "dockerfile":
       return { color: "#384d54", label: "D" };
+    case "feature":
+      return { color: "#23d96c", label: "G" };
     case "makefile":
       return { color: "#6d8086", label: "M" };
     case "txt":
