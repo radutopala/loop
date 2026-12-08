@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 // RealSystem delegates to real OS calls. Consumer packages define their own
@@ -121,9 +123,45 @@ func (RealSystem) CreateTemp(dir, pattern string) (*os.File, error) {
 	return os.CreateTemp(dir, pattern)
 }
 
-// EncodeClaudeProjectPath encodes a directory path the same way Claude Code does:
-// replace "/" and "." with "-".
+// maxClaudeProjectName is the longest project directory name Claude Code
+// keeps whole; longer names are cut and given a hash suffix.
+const maxClaudeProjectName = 200
+
+// EncodeClaudeProjectPath encodes a directory path the same way Claude Code
+// names its ~/.claude/projects directories: every character other than
+// A-Z, a-z and 0-9 becomes "-", counted in UTF-16 code units as JavaScript
+// does. A name over 200 units is cut to 200 and followed by "-" and the
+// path's hash (see claudePathHash).
 func EncodeClaudeProjectPath(dirPath string) string {
-	r := strings.NewReplacer("/", "-", ".", "-")
-	return r.Replace(dirPath)
+	units := utf16.Encode([]rune(dirPath))
+	var b strings.Builder
+	b.Grow(len(units))
+	for _, u := range units {
+		switch {
+		case u >= 'a' && u <= 'z', u >= 'A' && u <= 'Z', u >= '0' && u <= '9':
+			b.WriteByte(byte(u))
+		default:
+			b.WriteByte('-')
+		}
+	}
+	name := b.String()
+	if len(name) <= maxClaudeProjectName {
+		return name
+	}
+	return name[:maxClaudeProjectName] + "-" + claudePathHash(units)
+}
+
+// claudePathHash is Claude Code's suffix hash for long project names: the
+// Java-style string hash (h = h*31 + unit, wrapping at 32 bits) over the
+// path's UTF-16 code units, made non-negative and written in base 36.
+func claudePathHash(units []uint16) string {
+	var h int32
+	for _, u := range units {
+		h = h*31 + int32(u)
+	}
+	n := int64(h)
+	if n < 0 {
+		n = -n
+	}
+	return strconv.FormatInt(n, 36)
 }
