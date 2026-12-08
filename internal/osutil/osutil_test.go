@@ -3,6 +3,7 @@ package osutil
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -248,8 +249,29 @@ func (s *RealSystemSuite) TestCreateTemp() {
 	require.NoError(s.T(), os.Remove(f.Name()))
 }
 
+// The expected names follow Claude Code's rule, checked against the
+// directories the claude CLI creates: non-alphanumerics (per UTF-16 unit)
+// become "-", and names over 200 units are cut and given a hash suffix.
 func TestEncodeClaudeProjectPath(t *testing.T) {
-	require.Equal(t, "-Users-foo-dev-loop", EncodeClaudeProjectPath("/Users/foo/dev/loop"))
-	require.Equal(t, "-home-user--hidden", EncodeClaudeProjectPath("/home/user/.hidden"))
-	require.Equal(t, "", EncodeClaudeProjectPath(""))
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"empty", "", ""},
+		{"slashes", "/Users/foo/dev/loop", "-Users-foo-dev-loop"},
+		{"dot dir", "/home/user/.hidden", "-home-user--hidden"},
+		{"underscores", "/Users/foo/dev/my_project", "-Users-foo-dev-my-project"},
+		{"space, plus and tilde", "/tmp/a b+c~d", "-tmp-a-b-c-d"},
+		// é is one UTF-16 unit and 😀 is two, so they become "-" and "--".
+		{"non-ASCII", "/Users/foo/dev/café 😀", "-Users-foo-dev-caf----"},
+		{"exactly 200 kept whole", "/home/user/" + strings.Repeat("a", 189), "-home-user-" + strings.Repeat("a", 189)},
+		{"over 200, negative hash", "/home/user/" + strings.Repeat("a", 200), "-home-user-" + strings.Repeat("a", 189) + "-ut7e65"},
+		{"over 200, positive hash", "/srv/projects/" + strings.Repeat("b", 200), "-srv-projects-" + strings.Repeat("b", 186) + "-rrevwu"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, EncodeClaudeProjectPath(tc.path))
+		})
+	}
 }
