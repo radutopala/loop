@@ -20,6 +20,7 @@ import { canForkMessage } from "./forkMessage";
 import { LearnTurnButton } from "./LearnTurnButton";
 import { MessageOrigin } from "./MessageOrigin";
 import { MarkdownContent } from "./markdown";
+import { agentIdOf, SubagentPeekButton } from "./SubagentPeek";
 import { formatMessageTimestamp } from "./timestamps";
 import { useCurrentDay } from "./useCurrentDay";
 
@@ -535,6 +536,8 @@ export function ToolActivityIndicator({ toolName, input, result }: { toolName: s
   const hasResult = fullText !== "";
   const canExpand = fullText.length > 120;
   const resultColor = result?.is_error ? colors.warning : colors.textDim;
+  // An Agent call's result names the subagent, which Peek shows.
+  const agentId = toolName === "Agent" ? agentIdOf(fullText) : undefined;
   return (
     <div onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} style={{ ...activityStyle, flexDirection: "column", alignItems: "flex-start", gap: 2 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%" }}>
@@ -552,6 +555,14 @@ export function ToolActivityIndicator({ toolName, input, result }: { toolName: s
           </span>
         )}
         {safeInput && <CopyButton text={safeInput} visible={hovered} />}
+        {agentId && (
+          <SubagentPeekButton
+            channelId={channelId}
+            task={{ id: agentId, ...(safeInput ? { description: safeInput } : {}) }}
+            style={{ padding: "0 6px", border: `1px solid ${colors.border}`, borderRadius: 4, background: "transparent", color: colors.textMuted, fontSize: 10, cursor: "pointer", flexShrink: 0 }}
+            testId="tool-subagent-peek"
+          />
+        )}
       </div>
       {inputExpanded && (
         <div

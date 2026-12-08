@@ -132,22 +132,25 @@ function findPane(panes: PaneInfo[], pane: string | undefined): PaneInfo {
   return found;
 }
 
-/** The side views open_side opens. */
-const SIDE_VIEWS = Object.keys(SIDE_VIEW_LABEL) as SideView[];
+/** The side views open_side opens: the Subagent view opens on a subagent,
+ *  from its Peek button. */
+type StepSideView = Exclude<SideView, "subagent">;
+const SIDE_VIEWS = (Object.keys(SIDE_VIEW_LABEL) as SideView[]).filter((v): v is StepSideView => v !== "subagent");
 
-function sideViewOf(view: string | undefined): SideView {
+function sideViewOf(view: string | undefined): StepSideView {
   if (!view) throw new StepError(`view is required: ${SIDE_VIEWS.join(", ")}`);
-  if (!SIDE_VIEWS.includes(view as SideView)) throw new StepError(`unknown view "${view}"; use ${SIDE_VIEWS.join(", ")}`);
-  return view as SideView;
+  if (!SIDE_VIEWS.includes(view as StepSideView)) throw new StepError(`unknown view "${view}"; use ${SIDE_VIEWS.join(", ")}`);
+  return view as StepSideView;
 }
 
 const onSide = (step: UiStep) => step.pane === SIDE_PANE;
 
 /** The side view open beside the chat, which the side pane is. */
-function sideOf(run: Run): { channelId: string; view: SideView } {
+function sideOf(run: Run): { channelId: string; view: StepSideView } {
   const { channelId, ws } = workspaceOf(run);
   const view = ws.view().side;
   if (!view) throw new StepError(`no side view is open; open_side {view} first`);
+  if (view === "subagent") throw new StepError("the Subagent view is open: steps don't reach it; close_side, or open_side another view");
   return { channelId, view };
 }
 

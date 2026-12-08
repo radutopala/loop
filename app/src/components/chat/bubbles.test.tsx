@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveAsk, resolvePlan } from "../../api/channels";
 import type { AskUserQuestion, Message, TimelineItem } from "../../types";
+import { registerWorkspace } from "../../uiBridge/registry";
+import type { WorkspaceController } from "../../uiBridge/types";
 import { browserOpenQueue } from "../../utils/browserOpen";
 import { writeClipboard } from "../../utils/copyToClipboard";
 import { PR_AUTHOR_ID } from "../../utils/prStatus";
@@ -608,6 +610,36 @@ describe("CompletionSummary", () => {
 });
 
 describe("ToolActivityIndicator", () => {
+  it("peeks at the subagent an Agent call names", async () => {
+    const peekSubagent = vi.fn();
+    const unregister = registerWorkspace("ch-9", { peekSubagent, peekedSubagent: () => undefined } as unknown as WorkspaceController);
+    const result = { text: "Async agent launched successfully.\nagentId: a51c (internal ID)", is_error: false, truncated: false };
+    const { rerender } = render(
+      <ChannelContext.Provider value="ch-9">
+        <ToolActivityIndicator toolName="Agent" input="Review the diff" result={result} />
+      </ChannelContext.Provider>,
+    );
+    await userEvent.click(screen.getByTestId("tool-subagent-peek"));
+    expect(peekSubagent).toHaveBeenCalledWith({ id: "a51c", description: "Review the diff" });
+
+    rerender(
+      <ChannelContext.Provider value="ch-9">
+        <ToolActivityIndicator toolName="Agent" result={result} />
+      </ChannelContext.Provider>,
+    );
+    await userEvent.click(screen.getByTestId("tool-subagent-peek"));
+    expect(peekSubagent).toHaveBeenLastCalledWith({ id: "a51c" });
+
+    // Another tool's result naming an agent has no Peek.
+    rerender(
+      <ChannelContext.Provider value="ch-9">
+        <ToolActivityIndicator toolName="Bash" input="cat notes" result={result} />
+      </ChannelContext.Provider>,
+    );
+    expect(screen.queryByTestId("tool-subagent-peek")).toBeNull();
+    unregister();
+  });
+
   it("expands and collapses a long command", async () => {
     const user = userEvent.setup();
     const input = "echo " + "a".repeat(100);

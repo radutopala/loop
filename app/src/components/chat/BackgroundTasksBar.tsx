@@ -9,6 +9,7 @@ import { DeckCard } from "./DeckCard";
 import { DeckRows, useDeckFold } from "./DeckRows";
 import { HoverTip } from "./HoverTip";
 import { taskTypeLabel } from "./liveSession";
+import { SubagentPeekButton } from "./SubagentPeek";
 import { tailCommand, tailInShell, tailPlan } from "./tailInShell";
 
 interface BackgroundTasksBarProps {
@@ -29,6 +30,8 @@ interface BackgroundTasksBarProps {
  * runs in the container the task writes it in: the files its command
  * redirects its output to, and its own; see tailPlan. A Tail that fails
  * says why in its row.
+ * Peek opens what a subagent does in the chat's Subagent view (see
+ * SubagentPane), where the chat has its workspace open.
  *
  * The tasks share one card of the deck above the composer, a row each.
  * Many fold into one line; see DeckRows.
@@ -64,6 +67,10 @@ export function BackgroundTasksBar({ channelId, tasks, stoppable, depth }: Backg
       setTailErrors((prev) => ({ ...prev, [t.id]: err instanceof Error ? err.message : String(err) }));
     });
   };
+
+  // A subagent's transcript is read in the Claude session that started
+  // it, beside the chat it runs for: in a window that shows that chat.
+  const peekable = (t: BackgroundTask) => t.type === "local_agent" && !!t.id;
 
   const stop = (id: string) => {
     setStopping((prev) => new Set(prev).add(id));
@@ -111,6 +118,14 @@ export function BackgroundTasksBar({ channelId, tasks, stoppable, depth }: Backg
                 <span data-testid="background-task-tail-error" title={tailError} style={{ color: colors.error, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
                   Can't tail: {tailError}
                 </span>
+              )}
+              {peekable(t) && (
+                <SubagentPeekButton
+                  channelId={channelId}
+                  task={{ id: t.id, ...(t.session_id ? { session_id: t.session_id } : {}), ...(t.description ? { description: t.description } : {}) }}
+                  style={rowButton(false)}
+                  testId="background-task-peek"
+                />
               )}
               {plan && (
                 <button

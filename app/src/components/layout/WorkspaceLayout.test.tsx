@@ -38,6 +38,7 @@ import { getCloseForInstance, Terminal } from "../panels/Terminal";
 import { ChannelHeaderInfo } from "./ChannelHeaderInfo";
 import { HeaderBranchPicker } from "./HeaderBranchPicker";
 import { SideChatPane, type SideChatView } from "./SideChatPane";
+import { SubagentPane } from "./SubagentPane";
 import { WorkspaceLayout, type WorkspaceLayoutRef } from "./WorkspaceLayout";
 
 const stubs = vi.hoisted(() => ({
@@ -211,6 +212,7 @@ vi.mock("./SideChatPane", async (importOriginal) => ({
 vi.mock("./ExplainPane", () => ({ ExplainPane: stubs.box(() => "explain-pane") }));
 vi.mock("./ChatShellPane", () => ({ ChatShellPane: stubs.box(() => "shell-pane") }));
 vi.mock("./PromptEditsPane", () => ({ PromptEditsPane: stubs.box(() => "edits-pane") }));
+vi.mock("./SubagentPane", () => ({ SubagentPane: vi.fn(stubs.box((p) => `subagent-pane-${p.task.id}`)) }));
 vi.mock("./LearnPane", () => ({
   LearnPane: () => (
     <div data-testid="learn-pane">
@@ -1137,6 +1139,31 @@ describe("WorkspaceLayout UI bridge controller", () => {
     rerender({});
     act(() => ws().openSide("shell"));
     expect(ws().view().side).toBe("shell");
+  });
+
+  it("opens the Subagent view only on a peeked subagent", () => {
+    // The seam's logo animates while the subagent runs.
+    (SVGElement.prototype as any).getTotalLength = () => 100;
+    renderLayout();
+    expect(() => ws().openSide("subagent")).toThrow(/use its Peek button/);
+    expect(ws().peekedSubagent()).toBeUndefined();
+    act(() => ws().peekSubagent({ id: "a1", session_id: "s1" }));
+    expect(ws().view().side).toBe("subagent");
+    expect(ws().peekedSubagent()).toBe("a1");
+    expect(screen.getByTestId("subagent-pane-a1")).toBeTruthy();
+    const props = vi.mocked(SubagentPane).mock.lastCall![0];
+    expect(props.channelId).toBe(CH);
+    act(() => props.onRunning!(true));
+    // Peeked once, the view opens again on the same subagent.
+    act(() => ws().closeSide());
+    act(() => ws().openSide("subagent"));
+    expect(screen.getByTestId("subagent-pane-a1")).toBeTruthy();
+    act(() => ws().peekSubagent({ id: "a2", session_id: "s1" }));
+    expect(screen.getByTestId("subagent-pane-a2")).toBeTruthy();
+    act(() => vi.mocked(SubagentPane).mock.lastCall![0].onClose());
+    expect(ws().view().side).toBeUndefined();
+    expect(ws().peekedSubagent()).toBeUndefined();
+    delete (SVGElement.prototype as any).getTotalLength;
   });
 
   it("manages tabs via setTab, createTab, renameTab, removeTab", () => {

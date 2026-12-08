@@ -9,6 +9,7 @@ import { locateMatch } from "./chatFind";
 import { buildMessageStyles, ChannelContext } from "./chatShared";
 import { turnEndMsgIds } from "./explainState";
 import { orderTimelineItems } from "./orderTimelineItems";
+import { pairToolResults } from "./pairToolResults";
 import { processingMsgIdOf } from "./processingMsg";
 import { type HoldingTask, QueuedMessagesPopup } from "./QueuedMessagesPopup";
 import { TaskRunNotice } from "./TaskRunNotice";
@@ -140,29 +141,8 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
   // chat agent. Terminal-sourced gates ("terminal:<leafId>") render in the
   // matching terminal pane instead.
   const chatGateApproval = gateApprovals["chat"] ?? null;
-  // Pair tool_use with its tool_result by tool_use_id so the renderer can
-  // collapse them into a single pill with output. Skip pairing when the
-  // tool_use_id is empty (live events without a stable id).
   const allItems: TimelineItem[] = useMemo(() => orderTimelineItems([...items, ...liveTail], new Set(backendQueue.filter((m) => m.adding).map((m) => m.msg_id))), [items, liveTail, backendQueue]);
-  const { resultsByToolUseID, skippedToolResultIDs } = useMemo(() => {
-    const results = new Map<string, { text: string; is_error: boolean; truncated: boolean }>();
-    for (const it of allItems) {
-      if (it.kind === "tool_result" && it.tool_use_id) {
-        results.set(it.tool_use_id, {
-          text: it.text,
-          is_error: it.is_error ?? false,
-          truncated: it.truncated ?? false,
-        });
-      }
-    }
-    const skipped = new Set<string>();
-    for (const it of allItems) {
-      if (it.kind === "tool_use" && it.tool_use_id && results.has(it.tool_use_id)) {
-        skipped.add(it.tool_use_id);
-      }
-    }
-    return { resultsByToolUseID: results, skippedToolResultIDs: skipped };
-  }, [allItems]);
+  const { resultsByToolUseID, skippedToolResultIDs } = useMemo(() => pairToolResults(allItems), [allItems]);
   // While compacting is actively in progress the bottom "Compacting context..."
   // indicator is showing — suppress the trailing in-timeline "Compacted context"
   // marker so we don't render the past-tense stamp before the action finishes.

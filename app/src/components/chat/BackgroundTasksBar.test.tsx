@@ -69,6 +69,29 @@ describe("BackgroundTasksBar", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("peeks at a subagent, where the chat has its workspace open", async () => {
+    const peekSubagent = vi.fn();
+    const agent = task({ id: "a1", type: "local_agent", description: "Review the diff", session_id: "s1" });
+    const tasks = [
+      agent,
+      task({ id: "a2", type: "local_agent", description: "", session_id: "s1" }),
+      task({ id: "a3", type: "local_agent" }),
+      task({ id: "", type: "local_agent", session_id: "s1" }),
+      task({ session_id: "s1" }),
+    ];
+    const { rerender } = render(<BackgroundTasksBar channelId="ch-1" tasks={tasks} stoppable={false} depth={0} />);
+    // No workspace for the chat (a side chat's, say): nothing to open it in.
+    expect(screen.queryByTestId("background-task-peek")).toBeNull();
+
+    cleanups.push(registerWorkspace("ch-1", { peekSubagent, peekedSubagent: () => undefined } as unknown as WorkspaceController));
+    rerender(<BackgroundTasksBar channelId="ch-1" tasks={[...tasks]} stoppable={false} depth={0} />);
+    const peeks = screen.getAllByTestId("background-task-peek");
+    expect(peeks).toHaveLength(3);
+    for (const p of peeks) await userEvent.click(p);
+    // Without its session, the daemon finds it.
+    expect(peekSubagent.mock.calls).toEqual([[{ id: "a1", session_id: "s1", description: "Review the diff" }], [{ id: "a2", session_id: "s1" }], [{ id: "a3", description: "make test" }]]);
+  });
+
   it("stops a live session's task, disabled until the stop settles", async () => {
     let finish!: () => void;
     stopMock.mockReturnValue(new Promise<void>((r) => (finish = r)));
