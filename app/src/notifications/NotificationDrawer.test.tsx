@@ -142,7 +142,8 @@ describe("NotificationDrawer", () => {
     const rows = screen.getAllByTestId("notification");
     expect(rows[0]!.querySelectorAll("span")).toHaveLength(2);
     expect(rows[1]!.querySelectorAll("span")).toHaveLength(3);
-    expect(markMock).toHaveBeenLastCalledWith("ch-1", 6);
+    // The drawer marks them read from an effect after the list renders.
+    await waitFor(() => expect(markMock).toHaveBeenLastCalledWith("ch-1", 6));
   });
 
   it("clears, dismisses and closes", async () => {
