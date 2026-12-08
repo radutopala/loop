@@ -243,7 +243,7 @@ func TestSummarizeToolInput(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			result := summarizeToolInput(tc.toolName, json.RawMessage(tc.input))
+			result := SummarizeToolInput(tc.toolName, json.RawMessage(tc.input))
 			require.Equal(t, tc.expected, result)
 		})
 	}
@@ -302,7 +302,7 @@ func TestScanStreamJSONOnSessionFromInit(t *testing.T) {
 }
 
 // onToolUseRaw gets the input JSON untouched. The ReportFindings case is the
-// reason it exists: summarizeToolInput has no case for it and none of the
+// reason it exists: SummarizeToolInput has no case for it and none of the
 // fallback keys match, so onToolUse alone hands the consumer an empty string.
 func TestScanStreamJSONOnToolUseRaw(t *testing.T) {
 	input := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu-1","name":"ReportFindings","input":{"findings":[{"file":"a.go","line":2}]}}]}}

@@ -1,5 +1,6 @@
 import type { Walkthrough } from "../api/walkthroughs";
 import type { SideView } from "../components/layout/LearnSplit";
+import type { PeekedSubagent } from "../components/layout/SubagentPane";
 import type { PluginPaneOption } from "../plugins/PluginPanelsContext";
 import type { SessionStatus } from "../types";
 import type { AgentOpenMode, PanelType, PluginPaneRef } from "../types/panels";
@@ -129,8 +130,13 @@ export interface WorkspaceController {
   /** Makes the pane fill the tab (a tile, the canvas's view), or, with
    *  null, puts it back. */
   maximize(id: string | null): void;
-  /** Opens a side view beside the chat, or swaps the open one for it. */
+  /** Opens a side view beside the chat, or swaps the open one for it. The
+   *  Subagent view opens with peekSubagent, which says whose it shows. */
   openSide(view: SideView): void;
+  /** Opens the Subagent view on task, a subagent of the chat. */
+  peekSubagent(task: PeekedSubagent): void;
+  /** The id of the subagent the open Subagent view shows, if it's open. */
+  peekedSubagent(): string | undefined;
   closeSide(): void;
   /** The plugin panels a pane can show, as the add-pane menus offer them,
    *  with the pane replacing taken out; null until the plugins are listed. */

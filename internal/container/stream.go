@@ -167,14 +167,14 @@ type ToolUse struct {
 }
 
 // extractToolUses returns tool_use content blocks from an assistant message.
-// Input is a chat-facing summary and is lossy — summarizeToolInput returns ""
+// Input is a chat-facing summary and is lossy — SummarizeToolInput returns ""
 // for any tool whose schema it doesn't know. Raw keeps the untouched JSON for
 // callers that need to decode the arguments (see onToolUseRaw).
 func (m *assistantMessage) extractToolUses() []ToolUse {
 	var tools []ToolUse
 	for _, c := range m.Message.Content {
 		if c.Type == "tool_use" && c.Name != "" {
-			summary := summarizeToolInput(c.Name, c.Input)
+			summary := SummarizeToolInput(c.Name, c.Input)
 			tools = append(tools, ToolUse{ID: c.ID, Name: c.Name, Input: summary, Raw: string(c.Input)})
 		}
 	}
@@ -188,8 +188,8 @@ func (m *assistantMessage) extractToolUses() []ToolUse {
 // multi-line Bash command even when expanded).
 const toolInputSummaryMax = 2000
 
-// summarizeToolInput extracts a short description from tool input JSON.
-func summarizeToolInput(name string, raw json.RawMessage) string {
+// SummarizeToolInput extracts a short description from tool input JSON.
+func SummarizeToolInput(name string, raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
 	}

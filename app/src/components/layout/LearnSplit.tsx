@@ -4,11 +4,11 @@ import { useTheme } from "../../ThemeContext";
 import { LoopInfinityIcon } from "../LoopInfinityIcon";
 
 /** Which side view the chat is split with: the Learn pane, the Explain one,
- *  the Edits one (the chat of its edits by voice), or a shell in the chat's
- *  container. */
-export type SideView = "learn" | "explain" | "edits" | "shell";
+ *  the Edits one (the chat of its edits by voice), a shell in the chat's
+ *  container, or what one of its subagents does (see SubagentPane). */
+export type SideView = "learn" | "explain" | "edits" | "shell" | "subagent";
 
-export const SIDE_VIEW_LABEL: Record<SideView, string> = { learn: "Learn view", explain: "Explain view", edits: "Edits view", shell: "Shell view" };
+export const SIDE_VIEW_LABEL: Record<SideView, string> = { learn: "Learn view", explain: "Explain view", edits: "Edits view", shell: "Shell view", subagent: "Subagent view" };
 
 // How long opening or closing the Learn view takes.
 export const LEARN_SPLIT_MS = 150;

@@ -40,6 +40,12 @@ class FakeWorkspace implements WorkspaceController {
     this.calls.push("closeSide");
     this.sideAfter = null;
   }
+  peekSubagent() {
+    throw new Error("steps don't peek");
+  }
+  peekedSubagent() {
+    return undefined;
+  }
   maximize(id: string | null) {
     if (this.fail) throw new Error(this.fail);
     this.calls.push(`maximize ${id ?? "-"}`);
@@ -1271,6 +1277,7 @@ describe("the side view", () => {
   it.each([
     { name: "no view", view: undefined, error: "view is required: learn, explain, edits, shell" },
     { name: "an unknown view", view: "git", error: 'unknown view "git"; use learn, explain, edits, shell' },
+    { name: "the Subagent view", view: "subagent", error: 'unknown view "subagent"; use learn, explain, edits, shell' },
   ])("refuses to open $name", async ({ view, error }) => {
     expect(await run([{ op: "open_side", view }])).toEqual([{ op: "open_side", ok: false, error }]);
   });
@@ -1286,6 +1293,11 @@ describe("the side view", () => {
 
   it.each(["read_output", "send_input", "wait_for"])("refuses %s with no side view open", async (op) => {
     expect(await run([{ op, pane: "side", text: "ls" }])).toEqual([{ op, ok: false, error: "no side view is open; open_side {view} first" }]);
+  });
+
+  it.each(["read_output", "send_input", "wait_for"])("refuses %s with the Subagent view open", async (op) => {
+    ws.side = "subagent";
+    expect(await run([{ op, pane: "side", text: "ls" }])).toEqual([{ op, ok: false, error: "the Subagent view is open: steps don't reach it; close_side, or open_side another view" }]);
   });
 
   it.each(["learn", "explain", "edits"] as const)("reads the %s view's text", async (view) => {

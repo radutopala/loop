@@ -1,4 +1,4 @@
-import type { BackgroundTask } from "../types";
+import type { BackgroundTask, TimelineItem } from "../types";
 import { apiFetch, getApiUrl } from "./api";
 
 /** The channel's live session: one claude process that takes its chat turns
@@ -41,4 +41,25 @@ export async function warmLive(channelId: string): Promise<boolean> {
 export async function stopLiveTask(channelId: string, taskId: string): Promise<void> {
   const res = await apiFetch(`${liveUrl(channelId)}/tasks/${encodeURIComponent(taskId)}/stop`, { method: "POST" });
   if (!res.ok) throw new Error(`Failed to stop the background task: ${res.statusText}`);
+}
+
+/** What a subagent of the channel did so far: its prompt, thinking, tool
+ *  calls and replies, read from the transcript Claude Code writes for it.
+ *  Finished is set once it ended. */
+export interface SubagentTranscript {
+  /** The Claude session that started the subagent. */
+  session_id: string;
+  description?: string;
+  finished: boolean;
+  items: TimelineItem[];
+}
+
+/** fetchSubagent reads the transcript of the channel's subagent taskId,
+ *  which Claude session sessionId started; without sessionId, the daemon
+ *  looks for it among the project's sessions. */
+export async function fetchSubagent(channelId: string, taskId: string, sessionId?: string): Promise<SubagentTranscript> {
+  const session = sessionId ? `?session=${encodeURIComponent(sessionId)}` : "";
+  const res = await apiFetch(`${liveUrl(channelId)}/tasks/${encodeURIComponent(taskId)}/transcript${session}`);
+  if (!res.ok) throw new Error(`Failed to read the subagent's transcript: ${res.status === 404 ? "it hasn't written one yet" : res.statusText}`);
+  return res.json();
 }

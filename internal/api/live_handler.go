@@ -50,6 +50,7 @@ func (s *Server) registerLiveRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/channels/{id}/live", s.handleWarmLive)
 	mux.HandleFunc("DELETE /api/channels/{id}/live", s.handleStopLive)
 	mux.HandleFunc("POST /api/channels/{id}/live/tasks/{task_id}/stop", s.handleStopLiveTask)
+	mux.HandleFunc("GET /api/channels/{id}/live/tasks/{task}/transcript", s.handleGetSubagent)
 	mux.HandleFunc("POST /api/channels/{id}/side-chats", s.handleCreateSideChat)
 	mux.HandleFunc("GET /api/channels/{id}/side-chats", s.handleListSideChats)
 	mux.HandleFunc("DELETE /api/side-chats/{id}", s.handleDeleteSideChat)

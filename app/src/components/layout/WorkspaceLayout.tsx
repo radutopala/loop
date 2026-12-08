@@ -109,6 +109,7 @@ import { LearnPane } from "./LearnPane";
 import { LEARN_SPLIT_MS, LEARN_SPLIT_SLOT_ID, LearnSplit, type SideView } from "./LearnSplit";
 import { PromptEditsPane } from "./PromptEditsPane";
 import { SideChatPane, type SideChatView, sideChatViewSlotId } from "./SideChatPane";
+import { type PeekedSubagent, SubagentPane } from "./SubagentPane";
 import { initIdCounter, insertOppositeHorizontal, leafIdForPanel, shownPluginTiles, withDefaultFileTreeForEditor } from "./workspaceTree";
 
 type AgentState = "running" | "stopped" | "none";
@@ -345,6 +346,11 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
   // one beside the chat (sideView, kept while it closes).
   const [learnOpen, setLearnOpen] = useState(false);
   const [sideView, setSideView] = useState<SideView>("learn");
+  // The subagent the Subagent view shows, and whether it still runs.
+  const [peeked, setPeeked] = useState<PeekedSubagent | null>(null);
+  const peekedRef = useRef(peeked);
+  peekedRef.current = peeked;
+  const [subagentRunning, setSubagentRunning] = useState(false);
   // UI commands reach the open side view as the pane "side": the window
   // reports which is open, and what the Learn and Explain views show (the
   // Shell view's terminal and the learn thread's chat register as theirs).
@@ -368,7 +374,7 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
       }),
     [channelId],
   );
-  useEffect(() => notifyUiChanged(), [learnOpen, sideView]);
+  useEffect(() => notifyUiChanged(), [learnOpen, sideView, peeked]);
   // It stays mounted until its closing animation ends.
   const learnMs = prefersReducedMotion() ? 0 : LEARN_SPLIT_MS;
   const learnSplit = usePresence(learnOpen, learnMs);
@@ -876,9 +882,16 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
         };
       },
       openSide: (view) => {
+        if (view === "subagent" && !peekedRef.current) throw new Error("the Subagent view opens on a subagent: use its Peek button");
         if (view === "shell" && !chatRunningRef.current) throw new Error("the chat's container isn't running; the Shell view needs it");
         openSideRef.current(view);
       },
+      peekSubagent: (task) => {
+        peekedRef.current = task;
+        setPeeked(task);
+        openSideRef.current("subagent");
+      },
+      peekedSubagent: () => (sideOpenRef.current === "subagent" ? peekedRef.current?.id : undefined),
       closeSide: () => closeSideRef.current(),
       maximize: (id) => {
         if (onCanvas()) {
@@ -1651,7 +1664,9 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
   );
 
   const learnPane =
-    sideView === "shell" ? (
+    sideView === "subagent" && peeked ? (
+      <SubagentPane channelId={channelId} task={peeked} onRunning={setSubagentRunning} onClose={closeLearn} />
+    ) : sideView === "shell" ? (
       <ChatShellPane channelId={channelId} running={chatRunning} uiPane={SIDE_PANE} onClose={closeLearn} />
     ) : sideView === "explain" ? (
       <ExplainPane channelId={channelId} explain={explain} onClose={closeLearn} />
@@ -1678,7 +1693,14 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
       />
     );
   // The logo on the seam animates while the pane's work runs.
-  const sideRunning = sideView === "explain" ? explain.explanations.some(explanationPending) : sideView === "edits" ? promptEdits.running : sideView === "learn" && learn.running;
+  const sideRunning =
+    sideView === "subagent"
+      ? subagentRunning
+      : sideView === "explain"
+        ? explain.explanations.some(explanationPending)
+        : sideView === "edits"
+          ? promptEdits.running
+          : sideView === "learn" && learn.running;
 
   return (
     <div
