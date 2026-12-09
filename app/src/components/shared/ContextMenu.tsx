@@ -76,12 +76,16 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
 
   // Capture the trigger on mount so we can restore focus on close,
   // then move focus into the menu itself so screen readers announce
-  // the menu opening and arrow keys work immediately.
+  // the menu opening and arrow keys work immediately. Focus goes back only
+  // when it was left with the menu: an item that opens an input, such as
+  // the file tree's New file here, keeps the input focused.
   useEffect(() => {
     triggerRef.current = document.activeElement as HTMLElement | null;
     menuRef.current!.focus();
     return () => {
-      triggerRef.current?.focus();
+      // By now the menu is out of the DOM, so focus it held is on <body>.
+      const active = document.activeElement;
+      if (!active || active === document.body) triggerRef.current?.focus();
     };
   }, []);
 
