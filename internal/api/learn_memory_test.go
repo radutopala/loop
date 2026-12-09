@@ -2,6 +2,7 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -79,6 +80,31 @@ func (s *ServerSuite) TestApplyLearnMemory() {
 			require.Equal(s.T(), db.LearnApplied, status, errText)
 			require.Equal(s.T(), learnMemoryContent, string(data))
 		})
+	}
+}
+
+// TestApplyLearnMemoryHistory records a Learn memory as Learn's in the
+// config history, after the index as an agent left it.
+func (s *ServerSuite) TestApplyLearnMemoryHistory() {
+	memDir := s.memorySetup()
+	s.srv.history.store = s.sqliteStore()
+	indexPath := filepath.Join(memDir, "MEMORY.md")
+	require.NoError(s.T(), os.MkdirAll(memDir, 0o700))
+	require.NoError(s.T(), os.WriteFile(indexPath, []byte("keep\n"), 0o644))
+
+	status, errText := s.applyProposal(db.LearnKindMemory, learnMemoryPayload)
+	require.Equal(s.T(), db.LearnApplied, status, errText)
+	for path, want := range map[string][]string{
+		indexPath:                              {"learn", db.ConfigSourceInitial},
+		filepath.Join(memDir, "lint-first.md"): {"learn"},
+	} {
+		revs, err := s.srv.history.store.ListConfigRevisions(context.Background(), path)
+		require.NoError(s.T(), err)
+		var got []string
+		for _, r := range revs {
+			got = append(got, r.Source)
+		}
+		require.Equal(s.T(), want, got, path)
 	}
 }
 

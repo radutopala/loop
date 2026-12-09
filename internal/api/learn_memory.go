@@ -67,6 +67,15 @@ func (s *Server) editLearnMemory(ctx context.Context, ch *db.Channel, m *learn.M
 		newIndex += m.IndexLine() + "\n"
 	}
 	if write {
+		// The index as it was, should an agent have edited it since the
+		// last scan, then both files as Learn's in the history.
+		s.recordConfig(indexPath, db.ConfigSourceExternal)
+		defer func() {
+			s.recordConfig(indexPath, "learn")
+			unlock := s.configLocks.lock(path)
+			s.recordConfig(path, "learn")
+			unlock()
+		}()
 		if err := s.sys.MkdirAll(memDir, 0o700); err != nil {
 			return path, "", fmt.Errorf("creating the memory dir: %w", err)
 		}
