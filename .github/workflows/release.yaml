@@ -230,7 +230,8 @@ jobs:
           # partial) right after goreleaser uploads, so it finds nothing even
           # though the file is there.
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/$ARCHIVE" "https://github.com/${{ github.repository }}/releases/download/$RELEASE_TAG/$ARCHIVE"
-          unzip "$RUNNER_TEMP/$ARCHIVE" -d app/resources/win/${{ matrix.arch }}
+          # Not unzip: the Windows runner image's Git Bash dropped it.
+          pwsh -NoProfile -Command "Expand-Archive -Force -Path '$RUNNER_TEMP/$ARCHIVE' -DestinationPath 'app/resources/win/${{ matrix.arch }}'"
 
       - name: Download whisper-server build
         uses: actions/download-artifact@v8
