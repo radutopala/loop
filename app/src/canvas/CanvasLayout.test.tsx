@@ -382,6 +382,27 @@ describe("CanvasLayout", () => {
     expect(last().tiles[0]).toMatchObject({ x: 60, y: 40, zIndex: 6 });
   });
 
+  it("keeps a drag's moves when it renders again before its parent took them", () => {
+    // The parent hasn't rendered the first move's canvas yet when something
+    // else renders the canvas again, still with the canvas it had.
+    const onChange = vi.fn<(c: CanvasNode) => void>();
+    const stale = canvasOf([tile("a", "notes", 0, 0, 500, 400, 1)]);
+    const tree = () => (
+      <ThemeProvider>
+        <PluginPanelsProvider value={{ plugins: [], shown: new Set() }}>
+          <CanvasLayout canvas={stale} renderLeaf={(leaf: LeafNode) => <div>leaf {leaf.id}</div>} onCanvasChange={onChange} />
+        </PluginPanelsProvider>
+      </ThemeProvider>
+    );
+    const view = render(tree());
+    fireEvent.mouseDown(header("Notes"), { clientX: 0, clientY: 0 });
+    act(() => document.dispatchEvent(new MouseEvent("mousemove", { clientX: 30, clientY: 20 })));
+    view.rerender(tree());
+    act(() => document.dispatchEvent(new MouseEvent("mousemove", { clientX: 60, clientY: 40 })));
+    fireEvent.mouseUp(document);
+    expect(onChange.mock.calls.at(-1)?.[0].tiles[0]).toMatchObject({ x: 60, y: 40 });
+  });
+
   describe("learn dock", () => {
     const dock = (over: Partial<LearnDock> = {}): LearnDock => ({ shown: true, ms: 0, running: false, pane: <div>learn pane</div>, ...over });
 

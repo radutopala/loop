@@ -89,11 +89,17 @@ export function CanvasLayout({ canvas, renderLeaf, agentInfoMap, containerStats,
     onCanvasChange({ ...canvasForCenter, viewport: { x: offsetX, y: offsetY, zoom } });
   }, [vp.x, vp.y, vp.zoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const canvasRef = useRef(canvas);
-  canvasRef.current = canvas;
-
   // A drag reports several moves between renders: each builds on the canvas
   // the previous one made, not on the last one rendered, or its move is lost.
+  // The ref takes the canvas prop only when the prop changes: a render before
+  // the parent has taken the last change still has the canvas from before it.
+  const canvasRef = useRef(canvas);
+  const propRef = useRef(canvas);
+  if (propRef.current !== canvas) {
+    propRef.current = canvas;
+    canvasRef.current = canvas;
+  }
+
   const commit = useCallback(
     (next: CanvasNode) => {
       canvasRef.current = next;
