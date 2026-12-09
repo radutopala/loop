@@ -29,10 +29,10 @@ type homeSystem struct {
 func (h homeSystem) UserHomeDir() (string, error) { return h.home, nil }
 
 // useConfigHistory records the config history in a real SQLite, on the
-// real filesystem with the loop dir in a temp dir, and returns the global
-// config's path.
+// real filesystem with the home dir and the loop dir in temp dirs, and
+// returns the global config's path.
 func (s *ServerSuite) useConfigHistory() string {
-	s.srv.sys = osutil.RealSystem{}
+	s.srv.sys = homeSystem{home: s.T().TempDir()}
 	s.srv.loopDir = filepath.Join(s.T().TempDir(), ".loop")
 	store := s.sqliteStore()
 	s.srv.history.store = store
@@ -323,6 +323,18 @@ func (s *ServerSuite) TestConfigHistoryErrors() {
 		{"files list", "GET", "/api/config/history/files", func(store *testutil.MockStore) {
 			store.On("ListConfigRevisionFiles", mock.Anything, "/home/testuser/.loop/").Return(nil, boom)
 		}, http.StatusInternalServerError},
+		{"files auto-memory list", "GET", "/api/config/project/history/files?channel_id=ch-1", func(store *testutil.MockStore) {
+			s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1", DirPath: "/work"}, nil).Once()
+			store.On("ListConfigRevisionFiles", mock.Anything, "/work/.loop/").Return(nil, nil)
+			store.On("ListConfigRevisionFiles", mock.Anything, "/home/testuser/.claude/projects/-work/memory/").Return(nil, boom)
+		}, http.StatusInternalServerError},
+		{"project home dir", "GET", "/api/config/project/history?channel_id=ch-1", func(*testutil.MockStore) {
+			s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1", DirPath: "/work"}, nil).Once()
+			sys := new(testutil.MockSystem)
+			sys.On("UserHomeDir").Return("", boom)
+			s.srv.sys = sys
+		}, http.StatusInternalServerError},
+		{"auto-memory file of the global config", "GET", "/api/config/history?file=auto-memory/MEMORY.md", nil, http.StatusBadRequest},
 		{"file outside the tracked dirs", "GET", "/api/config/history?file=other/x.md", nil, http.StatusBadRequest},
 		{"file escaping the loop dir", "GET", "/api/config/history?file=templates/../../x", nil, http.StatusBadRequest},
 		{"list", "GET", "/api/config/history", func(store *testutil.MockStore) {
@@ -359,6 +371,18 @@ func (s *ServerSuite) TestConfigHistoryErrors() {
 		}, http.StatusInternalServerError},
 		{"restore not a config", "POST", "/api/config/history/1/restore", func(store *testutil.MockStore) {
 			store.On("GetConfigRevision", mock.Anything, int64(1)).Return(&db.ConfigRevision{ID: 1, Path: "/etc/config.json"}, nil)
+		}, http.StatusBadRequest},
+		{"restore a file outside the memory dirs", "POST", "/api/config/history/1/restore", func(store *testutil.MockStore) {
+			store.On("GetConfigRevision", mock.Anything, int64(1)).Return(&db.ConfigRevision{ID: 1, Path: "/home/testuser/.claude/projects/-work/notes/a.md"}, nil)
+		}, http.StatusBadRequest},
+		{"restore a skipped memory file", "POST", "/api/config/history/1/restore", func(store *testutil.MockStore) {
+			store.On("GetConfigRevision", mock.Anything, int64(1)).Return(&db.ConfigRevision{ID: 1, Path: "/home/testuser/.claude/projects/-work/memory/a.md.tmp"}, nil)
+		}, http.StatusBadRequest},
+		{"restore without a home dir", "POST", "/api/config/history/1/restore", func(store *testutil.MockStore) {
+			store.On("GetConfigRevision", mock.Anything, int64(1)).Return(&db.ConfigRevision{ID: 1, Path: "/home/testuser/.claude/projects/-work/memory/a.md"}, nil)
+			sys := new(testutil.MockSystem)
+			sys.On("UserHomeDir").Return("", boom)
+			s.srv.sys = sys
 		}, http.StatusBadRequest},
 		{"restore a file outside the tracked dirs", "POST", "/api/config/history/1/restore", func(store *testutil.MockStore) {
 			store.On("GetConfigRevision", mock.Anything, int64(1)).Return(&db.ConfigRevision{ID: 1, Path: "/work/.loop/other/x.md"}, nil)
@@ -532,4 +556,80 @@ func (s *ServerSuite) TestConfigHistoryReferencedFiles() {
 	p := s.configHistory("/api/config/project/history?channel_id=ch-1&file=shortcuts/p.md")
 	rec = s.testRequest("POST", "/api/config/history/"+strconv.FormatInt(p.Revisions[0].ID, 10)+"/restore", "")
 	require.Equal(s.T(), http.StatusNoContent, rec.Code, rec.Body.String())
+}
+
+func (s *ServerSuite) TestAutoMemoryRel() {
+	cases := []struct {
+		rel  string
+		want string
+		ok   bool
+	}{
+		{rel: "MEMORY.md", want: "MEMORY.md", ok: true},
+		{rel: "plans/./a.md", want: filepath.Join("plans", "a.md"), ok: true},
+		{rel: "MEMORY.md.tmp"},
+		{rel: ".DS_Store"},
+		{rel: ""},
+		{rel: "."},
+		{rel: "/MEMORY.md"},
+		{rel: "../MEMORY.md"},
+	}
+	for _, tc := range cases {
+		s.Run(tc.rel, func() {
+			got, ok := autoMemoryRel(tc.rel)
+			require.Equal(s.T(), tc.ok, ok)
+			require.Equal(s.T(), tc.want, got)
+		})
+	}
+}
+
+// TestConfigHistoryAutoMemory records a project's auto-memory files with
+// its config: the project's History lists them under auto-memory/, and
+// they diff and restore like its other files.
+func (s *ServerSuite) TestConfigHistoryAutoMemory() {
+	s.useConfigHistory()
+	home := s.srv.sys.(homeSystem).home
+	project := s.T().TempDir()
+	memDir := filepath.Join(home, ".claude", "projects", osutil.EncodeClaudeProjectPath(project), "memory")
+	index := filepath.Join(memDir, "MEMORY.md")
+	s.writeProject(project, "{}\n")
+	s.writeFile(index, "- [Lint](lint.md)\n")
+	s.writeFile(filepath.Join(memDir, "plans", "next.md"), "plan\n")
+	s.writeFile(filepath.Join(memDir, "MEMORY.md.tmp"), "half written\n")
+	s.writeFile(filepath.Join(memDir, "big.md"), strings.Repeat("x", configHistoryMaxFile+1))
+	require.NoError(s.T(), os.Symlink(index, filepath.Join(memDir, "link.md")))
+	// A project whose dir starts like this one's keeps its own memory.
+	other := filepath.Join(home, ".claude", "projects", osutil.EncodeClaudeProjectPath(project)+"-x", "memory", "MEMORY.md")
+	s.writeFile(other, "not this project's\n")
+	s.store.On("ListChannels", mock.Anything).Return([]*db.Channel{{ChannelID: "ch-1"}}, nil)
+	s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1", DirPath: project}, nil)
+	_, err := s.srv.history.store.InsertConfigRevision(context.Background(), &db.ConfigRevision{Path: other, Content: "x", Hash: "x"}, configHistoryKeep)
+	require.NoError(s.T(), err)
+
+	s.srv.scanConfigHistory(context.Background())
+
+	proj := s.configHistoryFilesAt("/api/config/project/history/files?channel_id=ch-1")
+	require.Equal(s.T(), []string{"config.json", "auto-memory/MEMORY.md", "auto-memory/plans/next.md"}, fileNames(proj))
+	require.Empty(s.T(), fileNames(s.configHistoryFilesAt("/api/config/history/files")), "the global History has no auto-memory")
+
+	// An agent's edit shows up on the next scan.
+	s.writeFile(index, "- [Lint](lint.md)\n- [Tests](tests.md)\n")
+	s.srv.scanConfigHistory(context.Background())
+	h := s.configHistory("/api/config/project/history?channel_id=ch-1&file=auto-memory/MEMORY.md")
+	require.Equal(s.T(), index, h.Path)
+	require.Equal(s.T(), []string{db.ConfigSourceExternal, db.ConfigSourceInitial}, historySources(h))
+	require.Contains(s.T(), s.configRevisionAt(h.Revisions[0].ID).Diff, "+- [Tests](tests.md)")
+
+	// Restoring brings back a deleted memory dir.
+	require.NoError(s.T(), os.RemoveAll(memDir))
+	first := h.Revisions[1].ID
+	rec := s.testRequest("POST", "/api/config/history/"+strconv.FormatInt(first, 10)+"/restore", "")
+	require.Equal(s.T(), http.StatusNoContent, rec.Code, rec.Body.String())
+	data, err := os.ReadFile(index)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), "- [Lint](lint.md)\n", string(data))
+	h = s.configHistory("/api/config/project/history?channel_id=ch-1&file=auto-memory/MEMORY.md")
+	require.Equal(s.T(), "restore:"+strconv.FormatInt(first, 10), h.Revisions[0].Source)
+
+	rec = s.testRequest("GET", "/api/config/project/history?channel_id=ch-1&file=auto-memory/../x.md", "")
+	require.Equal(s.T(), http.StatusBadRequest, rec.Code)
 }

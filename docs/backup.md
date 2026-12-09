@@ -48,7 +48,7 @@ A backup is a zip:
 | `playground/projects/<name>/` | A project's `.loop/playground`, in a folder named after the project's dir (`-2`, `-3` are appended when two share a name) |
 | `manifest.json` | When the backup was written, by which Loop version, and which dir each playground folder came from |
 
-The config files aren't backed up as files: their revisions are in the database's [config history](settings.md#config-history), which also records the files they point at and the agent container's build files.
+The config files aren't backed up as files: their revisions are in the database's [config history](settings.md#config-history), which also records the files they point at, the agent container's build files and each project's auto-memory files.
 
 The database holds the tokens in your config, through config history. **Unencrypted backups can be read by anyone who can read the backup directory**, including the cloud provider. Set a `recipient` to encrypt them.
 

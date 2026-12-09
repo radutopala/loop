@@ -91,6 +91,16 @@ func (RealSystem) MkdirAll(path string, perm os.FileMode) error {
 	}
 	return os.MkdirAll(clean, perm)
 }
+
+// Symlink creates newname as a symlink to oldname. Only newname is checked
+// for traversal: oldname is the link's content, not a path opened here.
+func (RealSystem) Symlink(oldname, newname string) error {
+	clean, err := safePath(newname)
+	if err != nil {
+		return err
+	}
+	return os.Symlink(oldname, clean)
+}
 func (RealSystem) Readlink(name string) (string, error)         { return os.Readlink(name) }
 func (RealSystem) UserHomeDir() (string, error)                 { return os.UserHomeDir() }
 func (RealSystem) Getenv(key string) string                     { return os.Getenv(key) }

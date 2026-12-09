@@ -42,7 +42,34 @@ var configHistoryDirs = []string{"templates", "shortcuts", "bash-shortcuts", "wo
 // configHistorySkipped are the name endings of files in the
 // configHistoryDirs that aren't recorded: copies Loop or editors keep,
 // logs and leftovers.
-var configHistorySkipped = []string{".bkp", ".bak", ".log", ".partial", ".DS_Store"}
+var configHistorySkipped = []string{".bkp", ".bak", ".log", ".partial", ".tmp", ".DS_Store"}
+
+// autoMemoryFolder is the folder a project's history shows its auto-memory
+// files in: the files of the memory dir Claude Code keeps for the project,
+// which isn't under its .loop dir.
+const autoMemoryFolder = "auto-memory"
+
+// configHistorySkippedFile reports whether name ends like the
+// configHistorySkipped.
+func configHistorySkippedFile(name string) bool {
+	return slices.ContainsFunc(configHistorySkipped, func(end string) bool { return strings.HasSuffix(name, end) })
+}
+
+// autoMemoryRel reports whether rel, a slash-separated path relative to a
+// memory dir, names a file whose history is recorded, and returns it in
+// the OS's form.
+func autoMemoryRel(rel string) (string, bool) {
+	rel = filepath.Clean(filepath.FromSlash(rel))
+	if rel == "." || !filepath.IsLocal(rel) || configHistorySkippedFile(rel) {
+		return "", false
+	}
+	return rel, true
+}
+
+func isAutoMemoryRel(rel string) bool {
+	_, ok := autoMemoryRel(rel)
+	return ok
+}
 
 // configHistoryPrivate marks content that isn't recorded: a private key
 // stays out of the database and its backups.
@@ -62,7 +89,7 @@ func configHistoryRel(rel string) (string, bool) {
 	if !ok || rest == "" || !slices.Contains(configHistoryDirs, dir) {
 		return "", false
 	}
-	if slices.ContainsFunc(configHistorySkipped, func(end string) bool { return strings.HasSuffix(rest, end) }) {
+	if configHistorySkippedFile(rest) {
 		return "", false
 	}
 	return filepath.Join(dir, filepath.FromSlash(rest)), true
@@ -211,24 +238,25 @@ func (s *Server) scanConfigHistory(ctx context.Context) {
 	if s.history.store == nil {
 		return
 	}
-	var roots []string
+	var paths []string
 	if s.loopDir != "" {
-		roots = append(roots, s.loopDir)
+		paths = s.configHistoryFiles(s.loopDir)
 	}
 	for _, dir := range s.ProjectDirs(ctx) {
-		roots = append(roots, filepath.Join(dir, ".loop"))
+		paths = append(paths, s.configHistoryFiles(filepath.Join(dir, ".loop"))...)
+		if memDir, err := claudeMemoryDir(s.sys, dir); err == nil {
+			paths = append(paths, s.autoMemoryFiles(memDir)...)
+		}
 	}
 	seen := map[string]bool{}
-	for _, root := range roots {
-		for _, path := range s.configHistoryFiles(root) {
-			if seen[path] {
-				continue
-			}
-			seen[path] = true
-			unlock := s.configLocks.lock(path)
-			s.recordConfig(path, db.ConfigSourceExternal)
-			unlock()
+	for _, path := range paths {
+		if seen[path] {
+			continue
 		}
+		seen[path] = true
+		unlock := s.configLocks.lock(path)
+		s.recordConfig(path, db.ConfigSourceExternal)
+		unlock()
 	}
 }
 
@@ -274,6 +302,26 @@ func (s *Server) configHistoryFiles(root string) []string {
 	return paths
 }
 
+// autoMemoryFiles lists the files of the memory dir memDir whose history is
+// recorded: its regular files, up to configHistoryMaxFile in size, but for
+// the configHistorySkipped.
+func (s *Server) autoMemoryFiles(memDir string) []string {
+	var paths []string
+	_ = s.sys.WalkDir(memDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil
+		}
+		if rel, _ := filepath.Rel(memDir, path); configHistorySkippedFile(rel) {
+			return nil
+		}
+		if info, err := d.Info(); err == nil && info.Size() <= configHistoryMaxFile {
+			paths = append(paths, path)
+		}
+		return nil
+	})
+	return paths
+}
+
 // globalConfigPath is the path of the global ~/.loop/config.json.
 func (s *Server) globalConfigPath() (string, error) {
 	if s.loopDir == "" {
@@ -299,6 +347,30 @@ func (s *Server) configHistoryRoot(path string) (string, string, bool) {
 		if rel, ok := configHistoryRel(filepath.ToSlash(rel)); ok {
 			return root, rel, true
 		}
+	}
+	return s.autoMemoryRoot(path)
+}
+
+// autoMemoryRoot finds the memory dir whose recorded file path is: a
+// ~/.claude/projects/<project>/memory dir. It returns the dir and path as
+// the project's history names it, under autoMemoryFolder.
+func (s *Server) autoMemoryRoot(path string) (string, string, bool) {
+	home, err := s.sys.UserHomeDir()
+	if err != nil {
+		return "", "", false
+	}
+	projects := filepath.Join(home, ".claude", "projects")
+	rel, err := filepath.Rel(projects, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", "", false
+	}
+	project, rest, _ := strings.Cut(filepath.ToSlash(rel), "/")
+	memory, rest, _ := strings.Cut(rest, "/")
+	if memory != "memory" {
+		return "", "", false
+	}
+	if rel, ok := autoMemoryRel(rest); ok {
+		return filepath.Join(projects, project, memory), filepath.Join(autoMemoryFolder, rel), true
 	}
 	return "", "", false
 }
@@ -338,6 +410,25 @@ type configRevisionResponse struct {
 	Diff string `json:"diff"`
 }
 
+// historyRoot is what a History lists the files of: a .loop dir and, for a
+// project's, the memory dir Claude Code keeps for the project.
+type historyRoot struct {
+	dir    string
+	memDir string
+}
+
+// path returns the path of the recorded file the slash-separated file
+// names: one of root's .loop dir, or under autoMemoryFolder one of its
+// memory dir. It reports false for any other file.
+func (root historyRoot) path(file string) (string, bool) {
+	if folder, rest, ok := strings.Cut(file, "/"); ok && folder == autoMemoryFolder && root.memDir != "" {
+		rel, ok := autoMemoryRel(rest)
+		return filepath.Join(root.memDir, rel), ok
+	}
+	rel, ok := configHistoryRel(file)
+	return filepath.Join(root.dir, rel), ok
+}
+
 // handleGetConfigHistory lists the revisions of the global config, or of
 // the file of the loop dir the file query parameter names, newest first.
 func (s *Server) handleGetConfigHistory(w http.ResponseWriter, r *http.Request) {
@@ -373,66 +464,84 @@ func (s *Server) handleGetProjectConfigHistoryFiles(w http.ResponseWriter, r *ht
 
 // globalHistoryRoot returns the loop dir, writing the error response when
 // there's no history or no loop dir.
-func (s *Server) globalHistoryRoot(w http.ResponseWriter) (string, bool) {
+func (s *Server) globalHistoryRoot(w http.ResponseWriter) (historyRoot, bool) {
 	if !s.requireConfigHistory(w) {
-		return "", false
+		return historyRoot{}, false
 	}
 	if _, err := s.globalConfigPath(); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return "", false
+		return historyRoot{}, false
 	}
-	return s.loopDir, true
+	return historyRoot{dir: s.loopDir}, true
 }
 
-// projectHistoryRoot returns the .loop dir of the channel_id query
-// parameter's project, writing the error response when there's no history
-// or no such channel.
-func (s *Server) projectHistoryRoot(w http.ResponseWriter, r *http.Request) (string, bool) {
+// projectHistoryRoot returns the .loop dir and the memory dir of the
+// channel_id query parameter's project, writing the error response when
+// there's no history or no such channel.
+func (s *Server) projectHistoryRoot(w http.ResponseWriter, r *http.Request) (historyRoot, bool) {
 	if !s.requireConfigHistory(w) {
-		return "", false
+		return historyRoot{}, false
 	}
 	dirPath, err := s.resolveProjectConfigDirPath(r.Context(), r.URL.Query().Get("channel_id"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
-		return "", false
+		return historyRoot{}, false
 	}
-	return filepath.Join(dirPath, ".loop"), true
+	memDir, err := claudeMemoryDir(s.sys, dirPath)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return historyRoot{}, false
+	}
+	return historyRoot{dir: filepath.Join(dirPath, ".loop"), memDir: memDir}, true
 }
 
-// writeConfigHistoryFiles writes the files of the .loop dir root with
-// recorded revisions, by path.
-func (s *Server) writeConfigHistoryFiles(w http.ResponseWriter, r *http.Request, root string) {
-	files, err := s.history.store.ListConfigRevisionFiles(r.Context(), root+string(filepath.Separator))
-	if err != nil {
-		http.Error(w, "failed to list config files", http.StatusInternalServerError)
-		return
+// historyDir is a dir whose recorded files a History lists, named under
+// folder, when ok accepts their path relative to it.
+type historyDir struct {
+	dir    string
+	folder string
+	ok     func(rel string) bool
+}
+
+// writeConfigHistoryFiles writes the files of root with recorded
+// revisions: its .loop dir's by path, then its memory dir's.
+func (s *Server) writeConfigHistoryFiles(w http.ResponseWriter, r *http.Request, root historyRoot) {
+	resp := configHistoryFilesResponse{Root: root.dir, Files: []configHistoryFile{}}
+	dirs := []historyDir{{dir: root.dir, ok: isConfigHistoryRel}}
+	if root.memDir != "" {
+		dirs = append(dirs, historyDir{dir: root.memDir, folder: autoMemoryFolder + "/", ok: isAutoMemoryRel})
 	}
-	resp := configHistoryFilesResponse{Root: root, Files: []configHistoryFile{}}
-	for _, f := range files {
-		// The prefix also matches files of the .loop dirs of projects
-		// under root, which aren't root's.
-		rel, _ := filepath.Rel(root, f.Path)
-		if _, ok := configHistoryRel(filepath.ToSlash(rel)); ok {
-			resp.Files = append(resp.Files, configHistoryFile{File: filepath.ToSlash(rel), Revisions: f.Revisions, UpdatedAt: f.UpdatedAt})
+	for _, d := range dirs {
+		files, err := s.history.store.ListConfigRevisionFiles(r.Context(), d.dir+string(filepath.Separator))
+		if err != nil {
+			http.Error(w, "failed to list config files", http.StatusInternalServerError)
+			return
+		}
+		for _, f := range files {
+			// The prefix also matches files of the .loop dirs of projects
+			// under the dir, which aren't its own.
+			rel, _ := filepath.Rel(d.dir, f.Path)
+			if d.ok(rel) {
+				resp.Files = append(resp.Files, configHistoryFile{File: d.folder + filepath.ToSlash(rel), Revisions: f.Revisions, UpdatedAt: f.UpdatedAt})
+			}
 		}
 	}
 	writeHTTPJSON(w, http.StatusOK, resp, s.logger)
 }
 
-// writeConfigHistory writes the revisions of the file of the .loop dir
-// root the file query parameter names (config.json when it's empty), each
-// with the lines it added and removed.
-func (s *Server) writeConfigHistory(w http.ResponseWriter, r *http.Request, root string) {
+// writeConfigHistory writes the revisions of the file of root the file
+// query parameter names (config.json when it's empty), each with the lines
+// it added and removed.
+func (s *Server) writeConfigHistory(w http.ResponseWriter, r *http.Request, root historyRoot) {
 	file := r.URL.Query().Get("file")
 	if file == "" {
 		file = configFileName
 	}
-	rel, ok := configHistoryRel(file)
+	path, ok := root.path(file)
 	if !ok {
 		http.Error(w, "invalid file", http.StatusBadRequest)
 		return
 	}
-	path := filepath.Join(root, rel)
 	revs, err := s.history.store.ListConfigRevisions(r.Context(), path)
 	if err != nil {
 		http.Error(w, "failed to list config revisions", http.StatusInternalServerError)

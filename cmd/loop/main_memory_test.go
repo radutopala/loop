@@ -200,6 +200,7 @@ func (s *MainSuite) TestMultiDirIndexerResolveMemoryPathsWorktree() {
 	tests := []struct {
 		name    string
 		dirPath string
+		linked  bool
 		want    []memoryPathEntry
 	}{
 		{name: "worktree adds the root's memory under the root", dirPath: "/repo/.worktrees/wt", want: []memoryPathEntry{
@@ -209,9 +210,16 @@ func (s *MainSuite) TestMultiDirIndexerResolveMemoryPathsWorktree() {
 		{name: "root has its own only", dirPath: "/repo", want: []memoryPathEntry{
 			{path: "/home/test/.claude/projects/-repo/memory"},
 		}},
+		{name: "worktree linked to the root's has the root's only", dirPath: "/repo/.worktrees/wt", linked: true, want: []memoryPathEntry{
+			{path: "/home/test/.claude/projects/-repo/memory", scope: "/repo"},
+		}},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
+			sys.Override("EvalSymlinks", mock.Anything).Return("", os.ErrNotExist)
+			if tt.linked {
+				sys.Override("EvalSymlinks", mock.Anything).Return("/home/test/.claude/projects/-repo/memory", nil)
+			}
 			store := new(testutil.MockStore)
 			store.On("GetWorktreeChannelsByDirPath", mock.Anything, "/repo/.worktrees/wt").Return([]*db.Channel{
 				{ChannelID: "wt", DirPath: "/repo/.worktrees/wt", ParentID: "root", Worktree: true},
@@ -231,6 +239,14 @@ func (s *MainSuite) TestMultiDirIndexerResolveMemoryPathsWorktree() {
 			require.Equal(s.T(), tt.want, memDirs)
 		})
 	}
+}
+
+func (s *MainSuite) TestSameMemoryDirWithoutHome() {
+	sys := newPassthroughMock()
+	s.app.sys = sys
+	sys.Override("UserHomeDir").Return("", errors.New("no home"))
+	mdi := &multiDirIndexer{app: s.app}
+	require.False(s.T(), mdi.sameMemoryDir("/repo/.worktrees/wt", "/repo"))
 }
 
 func (s *MainSuite) TestMultiDirIndexerSearchWorktree() {

@@ -165,6 +165,9 @@ type DockerRunner struct {
 	// disk for a (workDir, sessionID) pair. Injectable so tests can assert
 	// both branches without staging ~/.claude/projects trees.
 	transcriptMissing func(workDir, sessionID string) bool
+	// linkMemory points the auto-memory dir of dir, a worktree of root, at
+	// root's; see osutil.LinkClaudeMemoryDir.
+	linkMemory func(dir, root string) (bool, error)
 
 	// Docker HTTP proxy (stage 2 of agentgate). When cfg.Gates.DockerProxy.Enabled,
 	// the runner writes proxy-policy.json into policyDir/<channel>/ and mounts it
@@ -261,6 +264,13 @@ func NewDockerRunner(client DockerClient, cfg *config.Config, configLoad func() 
 	}
 	r.transcriptMissing = func(workDir, sessionID string) bool {
 		return claudeTranscriptMissing(r.sys.Stat, r.sys.UserHomeDir, workDir, sessionID)
+	}
+	r.linkMemory = func(dir, root string) (bool, error) {
+		home, err := r.sys.UserHomeDir()
+		if err != nil {
+			return false, err
+		}
+		return osutil.LinkClaudeMemoryDir(osutil.RealSystem{}, home, dir, root)
 	}
 	r.cfg.Store(cfg)
 	return r
@@ -444,6 +454,7 @@ const compactionFailed = "Error during compaction"
 // preserved; the backoff is interruptible via ctx (the Stop button), and
 // progress is surfaced through req.OnActivity as a "rate_limited" notice.
 func (r *DockerRunner) Run(ctx context.Context, req *agent.AgentRequest) (*agent.AgentResponse, error) {
+	r.linkWorktreeMemory(req)
 	if req.Live {
 		if resp, ran, err := r.runLive(ctx, req); ran {
 			return resp, err
@@ -476,6 +487,25 @@ func (r *DockerRunner) Run(ctx context.Context, req *agent.AgentRequest) (*agent
 		resp, err = r.runWithRecovery(ctx, &retryReq)
 	}
 	return resp, err
+}
+
+// linkWorktreeMemory points a worktree run's auto-memory dir at its root
+// project's, so the notes the agent writes land where the root's sessions,
+// Memory panel and config history find them.
+func (r *DockerRunner) linkWorktreeMemory(req *agent.AgentRequest) {
+	if req.ParentDirPath == "" {
+		return
+	}
+	linked, err := r.linkMemory(req.DirPath, req.ParentDirPath)
+	if r.logger == nil {
+		return
+	}
+	switch {
+	case err != nil:
+		r.logger.Warn("linking worktree auto-memory to the root project's", "dir", req.DirPath, "error", err)
+	case linked:
+		r.logger.Info("linked worktree auto-memory to the root project's", "dir", req.DirPath, "root", req.ParentDirPath)
+	}
 }
 
 // runWithRecovery executes an agent request and, on failure with a live

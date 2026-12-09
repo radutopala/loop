@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,8 @@ import (
 
 	"github.com/radutopala/loop/internal/agent"
 	"github.com/radutopala/loop/internal/config"
+	"github.com/radutopala/loop/internal/osutil"
+	"github.com/radutopala/loop/internal/testutil"
 )
 
 func (s *RunnerSuite) TestNewDockerRunner() {
@@ -349,10 +352,73 @@ func (s *RunnerSuite) TestRunWorktreeParentDirMount() {
 	}), "loop-wt1-aabbcc",
 		`{"type":"result","result":"ok","session_id":"s1","is_error":false}`)
 
+	var linked []string
+	s.runner.linkMemory = func(dir, root string) (bool, error) {
+		linked = append(linked, dir, root)
+		return true, nil
+	}
+
 	resp, err := s.runner.Run(ctx, req)
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "ok", resp.Response)
+	require.Equal(s.T(), []string{"/projects/myapp/.worktrees/wt1", "/projects/myapp"}, linked)
 	s.client.AssertExpectations(s.T())
+}
+
+func (s *RunnerSuite) TestLinkWorktreeMemory() {
+	worktree := &agent.AgentRequest{DirPath: "/projects/myapp/.worktrees/wt1", ParentDirPath: "/projects/myapp"}
+	for _, tc := range []struct {
+		name   string
+		req    *agent.AgentRequest
+		linked bool
+		err    error
+		logger bool
+		want   string
+	}{
+		{name: "not a worktree", req: &agent.AgentRequest{DirPath: "/projects/myapp"}, logger: true},
+		{name: "linked", req: worktree, linked: true, logger: true, want: "linked worktree auto-memory"},
+		{name: "already linked", req: worktree, logger: true},
+		{name: "link fails", req: worktree, err: osutil.ErrMemoryDirInUse, logger: true, want: "auto-memory dir holds notes"},
+		{name: "no logger", req: worktree, err: osutil.ErrMemoryDirInUse},
+	} {
+		s.Run(tc.name, func() {
+			called := false
+			s.runner.linkMemory = func(dir, root string) (bool, error) {
+				called = true
+				return tc.linked, tc.err
+			}
+			var buf bytes.Buffer
+			s.runner.logger = nil
+			if tc.logger {
+				s.runner.logger = slog.New(slog.NewTextHandler(&buf, nil))
+			}
+			s.runner.linkWorktreeMemory(tc.req)
+			require.Equal(s.T(), tc.req.ParentDirPath != "", called)
+			if tc.want == "" {
+				require.Empty(s.T(), buf.String())
+				return
+			}
+			require.Contains(s.T(), buf.String(), tc.want)
+		})
+	}
+}
+
+func (s *RunnerSuite) TestDefaultLinkMemory() {
+	home := s.T().TempDir()
+	r := NewDockerRunner(s.client, s.cfg, nil)
+	sys := new(testutil.MockSystem)
+	r.sys = sys
+	sys.On("UserHomeDir").Return(home, nil).Once()
+	linked, err := r.linkMemory("/projects/myapp/.worktrees/wt1", "/projects/myapp")
+	require.NoError(s.T(), err)
+	require.True(s.T(), linked)
+	target, err := os.Readlink(osutil.ClaudeMemoryDir(home, "/projects/myapp/.worktrees/wt1"))
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), osutil.ClaudeMemoryDir(home, "/projects/myapp"), target)
+
+	sys.On("UserHomeDir").Return("", errors.New("no home")).Once()
+	_, err = r.linkMemory("/projects/myapp/.worktrees/wt1", "/projects/myapp")
+	require.ErrorContains(s.T(), err, "no home")
 }
 
 func (s *RunnerSuite) TestRunWorktreeUsesWorktreeProjectConfig() {
