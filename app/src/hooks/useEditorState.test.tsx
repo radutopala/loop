@@ -11,6 +11,7 @@ import {
   deleteFile,
   type EditorConfig,
   FileNotFoundError,
+  FileTooLargeError,
   fetchContainerFile,
   fetchEditorConfig,
   fetchFileContent,
@@ -303,12 +304,12 @@ describe("useEditorState", () => {
       expect(localStorage.getItem("loop-editor-tabs")).toBeNull();
     });
 
-    it("shows a saved binary tab as binary", async () => {
+    it("shows a saved binary tab a window at a time, as hex or its strings", async () => {
       persistTabs({ tabs: ["0:a.bin"], selected: "0:a.bin" });
       vi.mocked(fetchFileContent).mockResolvedValue({ content: "", binary: true });
       const { result } = await mount();
-      expect(result.current.isBinary).toBe(true);
-      expect(result.current.binarySize).toBe(0);
+      expect(result.current.largeFile).toEqual({ pathKey: "0:a.bin", line: null, seq: 1 });
+      expect(result.current.isBinary).toBe(false);
       expect(result.current.fileContent).toBeNull();
     });
 
@@ -782,15 +783,25 @@ describe("useEditorState", () => {
       expect(fetchFileContent).toHaveBeenCalledWith(CH, "a.ts", 0);
     });
 
-    it("shows a binary file as binary", async () => {
+    it("shows a binary file a window at a time, and a container's as binary", async () => {
       const { result } = await mount();
       vi.mocked(fetchFileContent).mockResolvedValueOnce({ content: "", binary: true });
       act(() => result.current.switchToTab("0:a.bin"));
       expect(result.current.loading).toBe(true);
       await flush();
-      expect(result.current.isBinary).toBe(true);
+      expect(result.current.largeFile).toEqual({ pathKey: "0:a.bin", line: null, seq: 1 });
+      expect(result.current.isBinary).toBe(false);
       expect(result.current.fileContent).toBeNull();
       expect(result.current.loading).toBe(false);
+
+      // The daemon reads a container's files only whole.
+      vi.mocked(fetchContainerFile).mockResolvedValueOnce({ content: "", binary: true });
+      act(() => result.current.switchToTab("ctr:abc:/tmp/a.bin"));
+      await flush();
+      expect(result.current.largeFile).toBeNull();
+      expect(result.current.isBinary).toBe(true);
+      expect(result.current.binarySize).toBe(0);
+      expect(result.current.fileContent).toBeNull();
     });
 
     it.each([
@@ -931,6 +942,101 @@ describe("useEditorState", () => {
       act(() => result.current.switchToTab("0:a.ts"));
       await flush();
       expect(editor.scrollToLine).toHaveBeenCalledWith(4);
+    });
+  });
+
+  describe("a file too large to load whole", () => {
+    const tooLarge = () => new FileTooLargeError("too large");
+
+    it("shows a saved tab's file a window of lines at a time", async () => {
+      persistTabs({ tabs: ["0:big.log"], selected: "0:big.log" });
+      vi.mocked(fetchFileContent).mockRejectedValue(tooLarge());
+      const { result } = await mount();
+      expect(result.current.largeFile).toEqual({ pathKey: "0:big.log", line: null, seq: 1 });
+      expect(result.current.fileContent).toBeNull();
+      expect(result.current.error).toBeNull();
+      expect(result.current.loading).toBe(false);
+    });
+
+    it("shows an opened tab's that way, until another tab opens", async () => {
+      const { result } = await mount();
+      vi.mocked(fetchFileContent).mockRejectedValueOnce(tooLarge());
+      act(() => result.current.promoteFile("0:big.log"));
+      await flush();
+      expect(result.current.largeFile).toEqual({ pathKey: "0:big.log", line: null, seq: 1 });
+      act(() => result.current.promoteFile("0:a.ts"));
+      expect(result.current.largeFile).toBeNull();
+      await flush();
+      expect(result.current.fileContent).toBe("disk");
+      vi.mocked(fetchFileContent).mockRejectedValueOnce(tooLarge());
+      act(() => result.current.switchToTab("0:big.log"));
+      await flush();
+      expect(result.current.largeFile).toEqual({ pathKey: "0:big.log", line: null, seq: 1 });
+    });
+
+    it("hands it a line to jump to, once", async () => {
+      const { result } = await mount();
+      vi.mocked(fetchFileContent).mockRejectedValue(tooLarge());
+      act(() => result.current.openFileAtLine("0:big.log", 70000, true));
+      await flush();
+      expect(result.current.largeFile).toEqual({ pathKey: "0:big.log", line: 70000, seq: 1 });
+      act(() => result.current.openFileAtLine("0:other.log", 5, true));
+      await flush();
+      act(() => result.current.switchToTab("0:big.log"));
+      await flush();
+      expect(result.current.largeFile).toEqual({ pathKey: "0:big.log", line: null, seq: 1 });
+    });
+
+    it("jumps at once in the file on screen", async () => {
+      const { result } = await mount();
+      vi.mocked(fetchFileContent).mockRejectedValue(tooLarge());
+      act(() => result.current.promoteFile("0:big.log"));
+      await flush();
+      act(() => result.current.openFileAtLine("0:big.log", 42));
+      expect(result.current.largeFile).toEqual({ pathKey: "0:big.log", line: 42, seq: 2 });
+      act(() => result.current.openFileAtLine("0:big.log", null));
+      expect(result.current.largeFile).toEqual({ pathKey: "0:big.log", line: 42, seq: 2 });
+      // The jump was taken: opening another file doesn't carry it there.
+      vi.mocked(fetchFileContent).mockResolvedValue({ content: "x", binary: false });
+      const editor = new FakeEditor("x");
+      result.current.codeEditorRef.current = editor;
+      act(() => result.current.promoteFile("0:a.ts"));
+      await flush();
+      expect(editor.scrollToLine).not.toHaveBeenCalled();
+    });
+
+    it("reads the file on screen again when it changes on disk", async () => {
+      const { result } = await mount();
+      vi.mocked(fetchFileContent).mockRejectedValue(tooLarge());
+      act(() => result.current.promoteFile("0:other.log"));
+      await flush();
+      act(() => result.current.openFileAtLine("0:big.log", 9, true));
+      await flush();
+      act(() => watchSocket().receive(JSON.stringify({ type: "file", root: 0, path: "big.log" })));
+      await flush();
+      expect(result.current.largeFile).toEqual({ pathKey: "0:big.log", line: null, seq: 2 });
+      act(() => watchSocket().receive(JSON.stringify({ type: "file", root: 0, path: "other.log" })));
+      await flush();
+      expect(result.current.largeFile).toEqual({ pathKey: "0:big.log", line: null, seq: 2 });
+      vi.mocked(fetchFileContent).mockResolvedValue({ content: "x", binary: false });
+      act(() => result.current.switchToTab("0:a.ts"));
+      await flush();
+      vi.mocked(fetchFileContent).mockRejectedValue(tooLarge());
+      act(() => watchSocket().receive(JSON.stringify({ type: "file", root: 0, path: "big.log" })));
+      await flush();
+      expect(result.current.largeFile).toBeNull();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("reads a binary file on screen again when it changes on disk", async () => {
+      const { result } = await mount();
+      vi.mocked(fetchFileContent).mockResolvedValue({ content: "", binary: true });
+      act(() => result.current.promoteFile("0:a.bin"));
+      await flush();
+      expect(result.current.largeFile).toEqual({ pathKey: "0:a.bin", line: null, seq: 1 });
+      act(() => watchSocket().receive(JSON.stringify({ type: "file", root: 0, path: "a.bin" })));
+      await flush();
+      expect(result.current.largeFile).toEqual({ pathKey: "0:a.bin", line: null, seq: 2 });
     });
   });
 

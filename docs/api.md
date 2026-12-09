@@ -2145,6 +2145,85 @@ Create a directory (including nested intermediate directories).
 
 ---
 
+### `GET /api/channels/{id}/file/lines`
+
+Reads lines of a file too large for [`GET /api/channels/{id}/file`](#get-apichannelsidfile), or a binary file's strings. The first read of a file indexes where its lines start; later reads seek. The index is kept for the last 16 files and rebuilt when a file's size or modification time changes.
+
+**Query Parameters:**
+
+| Param   | Type   | Description |
+|---------|--------|-------------|
+| `path`  | string | The file, relative to the root |
+| `root`  | int    | The root's index (default `0`) |
+| `start` | int    | The first line, 0-based (default `0`); past the end reads none |
+| `count` | int    | How many lines (default `2000`, at most `20000`) |
+| `view`  | string | `strings` reads the file's printable runs of 4 or more characters, one per line, instead of its lines |
+
+**Response (200):**
+```json
+{"size": 2147483648, "total_lines": 41943040, "start": 0, "end": 2000, "text": "line 1\nline 2\n…"}
+```
+
+- A read stops early past 1 MB of text; a single line longer than that is cut short and the response has `"clipped": true`.
+- A binary file (a null byte in its first 512 bytes) returns `"binary": true` and no lines, unless `view=strings`.
+
+**Errors:** `400` for an invalid `start`, `count` or `view`, or path; `404` if the file doesn't exist.
+
+---
+
+### `GET /api/channels/{id}/file/search`
+
+Finds the next line of a file, or of its strings with `view=strings`, that matches, from line `from` (0-based) on, or back from it with `back=1`. Past the file's end it goes on from its start (or the other way).
+
+**Query Parameters:** `path`, `root`, `view` as for [`file/lines`](#get-apichannelsidfilelines), plus `q` (the query), `from`, `back=1`, `regexp=1`, `case=1` and `word=1`.
+
+**Response (200):**
+```json
+{"found": true, "line": 8999, "wrapped": false, "total_lines": 10000}
+```
+
+A search stops after 10 seconds or when the request is cancelled, with `"stopped": true` and `stopped_at`, the line to go on from.
+
+**Errors:** `400` for an invalid `from` or query (`invalid query: …`).
+
+---
+
+### `GET /api/channels/{id}/file/bytes`
+
+Reads `count` bytes of a file (default `65536`, at most `1048576`) from `offset`. `path` and `root` as for [`file/lines`](#get-apichannelsidfilelines).
+
+**Response (200):** `data` is base64.
+```json
+{"size": 82889666, "offset": 0, "data": "f0VMRgIBAQAAAAAAAAAAAA=="}
+```
+
+**Errors:** `400` for an invalid `offset` or `count`.
+
+---
+
+### `GET /api/channels/{id}/file/bytesearch`
+
+Finds the next offset of a file where `q` matches, from byte `from` on, or back from it with `back=1`, going round past either end. `path` and `root` as for [`file/lines`](#get-apichannelsidfilelines).
+
+| Param  | Type   | Description |
+|--------|--------|-------------|
+| `q`    | string | Text, or with `hex=1` hex bytes (`de ad be ef`, spaces optional) |
+| `hex`  | string | `1` reads `q` as hex bytes |
+| `case` | string | `1` matches text's ASCII case; otherwise it's ignored |
+| `from` | int    | The byte to start at |
+| `back` | string | `1` searches back |
+
+**Response (200):**
+```json
+{"found": true, "offset": 40111984, "wrapped": false, "size": 82889666}
+```
+
+A search stops after 10 seconds or when the request is cancelled, with `"stopped": true` and `stopped_at`, the offset to go on from. An empty file returns `{}`.
+
+**Errors:** `400` for an invalid `from` or query (`invalid query: not hex bytes`, `invalid query: empty query`).
+
+---
+
 ### `POST /api/channels/{id}/files/exists`
 
 Batched existence check for path candidates discovered in chat text or tool input. Used by the desktop app's clickable file-link UX (see [Chat: File Links](chat.md#file-links)).
