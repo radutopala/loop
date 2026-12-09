@@ -36,6 +36,20 @@ describe("ContextMenu", () => {
     trigger.remove();
   });
 
+  it("leaves focus where an item put it on close", () => {
+    const trigger = document.createElement("button");
+    const input = document.createElement("input");
+    document.body.append(trigger, input);
+    trigger.focus();
+    const { unmount } = renderMenu(items("New file here"));
+    // The item's action mounts an input that focuses itself as the menu closes.
+    input.focus();
+    unmount();
+    expect(document.activeElement).toBe(input);
+    trigger.remove();
+    input.remove();
+  });
+
   it("closes without a trigger to refocus", () => {
     vi.spyOn(document, "activeElement", "get").mockReturnValue(null);
     const { unmount } = renderMenu(items("A"));

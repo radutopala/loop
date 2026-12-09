@@ -310,6 +310,19 @@ describe("FileTreePanel", () => {
       fireEvent.click(menuItem("New file here"));
       expect((screen.getByPlaceholderText("path/to/file.ext") as HTMLInputElement).value).toBe("src/");
     });
+
+    it.each([
+      ["New file here", "path/to/file.ext"],
+      ["New directory here", "path/to/directory"],
+    ])("keeps the %s input open and focused after the menu closes", (label, placeholder) => {
+      mount();
+      // A right-click focuses the row first, so the menu has a trigger to refocus.
+      row("0:src").focus();
+      fireEvent.contextMenu(row("0:src"));
+      fireEvent.click(menuItem(label));
+      expect(screen.queryByTestId("context-menu")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByPlaceholderText(placeholder));
+    });
   });
 
   describe("add directory", () => {
