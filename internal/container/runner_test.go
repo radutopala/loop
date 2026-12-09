@@ -311,6 +311,7 @@ func (s *RunnerSuite) SetupTest() {
 	// Transcripts exist by default: most tests here assert the --resume
 	// flags survive. See TestRunDropsResumeWhenTranscriptMissing.
 	s.runner.transcriptMissing = func(string, string) bool { return false }
+	s.runner.linkMemory = func(string, string) (bool, error) { return false, nil }
 }
 
 // newDefaultMockSystem creates a MockSystem with default expectations for runner tests.
@@ -344,6 +345,7 @@ func (s *RunnerSuite) applyMockDefaults() {
 	}
 	s.runner.osTimeLocalName = func() string { return "Local" }
 	s.runner.transcriptMissing = func(string, string) bool { return false }
+	s.runner.linkMemory = func(string, string) (bool, error) { return false, nil }
 }
 
 // setupMockRun sets up mocks for a successful non-streaming container Run cycle.

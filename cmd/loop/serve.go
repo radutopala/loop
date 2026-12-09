@@ -413,10 +413,15 @@ func (m *multiDirIndexer) resolveMemoryPaths(ctx context.Context, dirPath string
 		})
 	}
 
-	// A worktree's root auto-memory is indexed once, under the root.
+	// A worktree's root auto-memory is indexed once, under the root. The
+	// worktree's own is skipped when it links to the root's, so its notes
+	// aren't listed twice.
 	memoryDirs := []memoryPathEntry{{path: dirPath}}
 	if m.channels != nil {
 		if root := worktreeRootDir(ctx, m.channels, dirPath); root != "" {
+			if m.sameMemoryDir(dirPath, root) {
+				memoryDirs = nil
+			}
 			memoryDirs = append(memoryDirs, memoryPathEntry{path: root, scope: root})
 		}
 	}
@@ -494,6 +499,20 @@ func worktreeRootDir(ctx context.Context, store worktreeStore, dirPath string) s
 		}
 	}
 	return ""
+}
+
+// sameMemoryDir reports whether the auto-memory dirs of dir and root
+// resolve to the same dir: a worktree's linked to its root's (see
+// osutil.LinkClaudeMemoryDir).
+func (m *multiDirIndexer) sameMemoryDir(dir, root string) bool {
+	a, errA := m.app.memoryDir(dir)
+	b, errB := m.app.memoryDir(root)
+	if errA != nil || errB != nil {
+		return false
+	}
+	ra, errA := m.app.sys.EvalSymlinks(a)
+	rb, errB := m.app.sys.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
 }
 
 func (a *app) memoryDir(dirPath string) (string, error) {

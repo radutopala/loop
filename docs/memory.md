@@ -255,6 +255,7 @@ Loop automatically indexes Claude Code's auto-memory directory for each project:
 - The `<encoded-path>` is the project directory path encoded for use in the filesystem.
 - No configuration is required -- the system discovers and indexes this directory automatically.
 - These files are scoped to the project's `dir_path` in the database.
+- **Worktrees:** a worktree thread's agents use the root checkout's auto-memory. Claude Code shares it with a worktree only when git resolves the worktree to the root repo, so before each run Loop makes the worktree's own memory dir a symlink to the root's. A missing or empty dir is replaced; a dir that already holds notes is left alone, with a warning in the daemon log, until you move its notes to the root's. A worktree's memory dir is indexed separately only when it isn't linked to the root's.
 
 ---
 
