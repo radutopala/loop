@@ -40,6 +40,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+          check-latest: true
       - run: go generate ./internal/readme/
       - name: Check the plugin SDK's generated types
         run: make sdk-gen-check
@@ -67,6 +68,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+          check-latest: true
 
       - name: Build
         env:
@@ -87,6 +89,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+          check-latest: true
 
       - name: Run Windows terminal tests
         run: go test -race -count=1 -v ./internal/terminal/
