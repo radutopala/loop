@@ -10,6 +10,7 @@ import {
   type EditorConfig,
   type FileEntry,
   FileNotFoundError,
+  FileTooLargeError,
   fetchContainerFile,
   fetchEditorConfig,
   fetchFileContent,
@@ -94,6 +95,15 @@ interface NavLocation {
   line: number;
 }
 
+/** A tab whose file is over the daemon's size cap, shown read-only a window
+ * of lines at a time. line is a 1-based line to jump to; a new jump, or an
+ * edit on disk, bumps seq so the view acts on it again. */
+export interface LargeFileState {
+  pathKey: string;
+  line: number | null;
+  seq: number;
+}
+
 /** How many places back navigation remembers. */
 const NAV_LIMIT = 100;
 
@@ -117,6 +127,9 @@ export interface EditorStateApi {
   // generic binary tabs. Includes a cache-busting query param so agent edits
   // reload the displayed bytes.
   imageURL: string | null;
+  // Set while the open tab's file is too large to load whole: the editor
+  // shows it a window of lines at a time instead.
+  largeFile: LargeFileState | null;
   // Called when the media element failed to load imageURL: the content link
   // may have expired, so it is minted again once per shown file.
   retryMedia: () => void;
@@ -246,6 +259,9 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
   const [fileContent, setFileContent] = useState<string | null>(null);
   const [isBinary, setIsBinary] = useState(false);
   const [binarySize, setBinarySize] = useState(0);
+  const [largeFile, setLargeFile] = useState<LargeFileState | null>(null);
+  const largeFileRef = useRef(largeFile);
+  largeFileRef.current = largeFile;
   const [imageURL, setImageURL] = useState<string | null>(null);
   // Counter bumped on agent refresh of the active image tab; appended as `?t=`
   // to the URL so the browser re-fetches instead of serving the cached image.
@@ -447,6 +463,36 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
 
   const showTree = useCallback(() => setTreeShown(true), []);
 
+  // Shows a tab's file a window of lines at a time, taking a jump to a
+  // line that waited for it to load.
+  const showLargeFile = useCallback((pathKey: string) => {
+    const pending = pendingScrollRef.current;
+    const line = pending?.pathKey === pathKey ? pending.line : null;
+    if (line !== null) pendingScrollRef.current = null;
+    setFileContent(null);
+    setLargeFile((prev) => ({ pathKey, line, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+
+  // A binary file shows as hex or its strings, a window at a time; a
+  // container's, which the daemon reads only whole, as a notice.
+  const showBinary = useCallback(
+    (pathKey: string) => {
+      if (!isContainerKey(pathKey)) {
+        showLargeFile(pathKey);
+        return;
+      }
+      setIsBinary(true);
+      setBinarySize(0);
+      setFileContent(null);
+    },
+    [showLargeFile],
+  );
+
+  // The large file view reads a tab's file again.
+  const rereadLargeFile = useCallback((pathKey: string) => {
+    setLargeFile((prev) => (prev?.pathKey === pathKey ? { ...prev, line: null, seq: prev.seq + 1 } : prev));
+  }, []);
+
   // On mount, if a tab was persisted, fetch its content.
   useEffect(() => {
     if (!selectedPath) return;
@@ -461,9 +507,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
     readTab(channelId, selectedPath)
       .then((result) => {
         if (result.binary) {
-          setIsBinary(true);
-          setBinarySize(0);
-          setFileContent(null);
+          showBinary(selectedPath);
         } else {
           diskContentRef.current.set(selectedPath, result.content);
           setFileContent(result.content);
@@ -473,6 +517,10 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
         if (err instanceof FileNotFoundError) {
           setDeleted(selectedPath, true);
           setFileContent("");
+          return;
+        }
+        if (err instanceof FileTooLargeError) {
+          showLargeFile(selectedPath);
           return;
         }
         setError(err instanceof Error ? err.message : "Failed to load file");
@@ -605,6 +653,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
       clearAgentEdited(pathKey);
       setError(null);
       setIsBinary(false);
+      setLargeFile(null);
       loadSeqRef.current++;
       const { rootIndex: ri, relativePath: rp } = parsePathKey(pathKey);
       if (isMediaKey(pathKey)) {
@@ -628,9 +677,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
         .then((result) => {
           if (load !== loadSeqRef.current) return;
           if (result.binary) {
-            setIsBinary(true);
-            setBinarySize(0);
-            setFileContent(null);
+            showBinary(pathKey);
           } else {
             diskContentRef.current.set(pathKey, result.content);
             setFileContent(result.content);
@@ -643,13 +690,17 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
             setFileContent("");
             return;
           }
+          if (err instanceof FileTooLargeError) {
+            showLargeFile(pathKey);
+            return;
+          }
           setError(err instanceof Error ? err.message : "Failed to load file");
         })
         .finally(() => {
           if (load === loadSeqRef.current) setLoading(false);
         });
     },
-    [channelId, saveAllDirty, clearAgentEdited, setDeleted],
+    [channelId, saveAllDirty, clearAgentEdited, setDeleted, showBinary, showLargeFile],
   );
 
   // Single-click open: preview tab if enabled, else permanent.
@@ -721,6 +772,11 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
       // and no fileContent effect will fire — scroll synchronously.
       if (line !== null && selectedPathRef.current === path && fileContentRef.current !== null) {
         tryFlushPendingScroll();
+      }
+      // A large file's view jumps itself; it's on screen already.
+      if (line !== null && largeFileRef.current?.pathKey === path) {
+        pendingScrollRef.current = null;
+        setLargeFile((prev) => prev && { ...prev, line, seq: prev.seq + 1 });
       }
     },
     [openFile, promoteFile, tryFlushPendingScroll],
@@ -1153,7 +1209,11 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
       }
       readTab(channelId, pathKey)
         .then((result) => {
-          if (result.binary || !openTabsRef.current.includes(pathKey)) return;
+          if (result.binary) {
+            rereadLargeFile(pathKey);
+            return;
+          }
+          if (!openTabsRef.current.includes(pathKey)) return;
           setDeleted(pathKey, false);
           if (diskContentRef.current.get(pathKey) === result.content) return;
           diskContentRef.current.set(pathKey, result.content);
@@ -1185,6 +1245,10 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
           }
         })
         .catch((err) => {
+          if (err instanceof FileTooLargeError) {
+            rereadLargeFile(pathKey);
+            return;
+          }
           if (!(err instanceof FileNotFoundError)) {
             logErr("refreshing file from disk")(err);
             return;
@@ -1205,7 +1269,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
           setDeleted(pathKey, true);
         });
     },
-    [channelId, showMedia, setDeleted, clearAgentEdited],
+    [channelId, showMedia, setDeleted, clearAgentEdited, rereadLargeFile],
   );
   const refreshFromDiskRef = useRef(refreshFromDisk);
   refreshFromDiskRef.current = refreshFromDisk;
@@ -1343,6 +1407,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
     isBinary,
     binarySize,
     imageURL,
+    largeFile,
     retryMedia,
     loading,
     error,

@@ -11,9 +11,12 @@ import {
   createDir,
   deleteFile,
   FileNotFoundError,
+  FileTooLargeError,
   fetchContainerFile,
   fetchEditorConfig,
+  fetchFileBytes,
   fetchFileContent,
+  fetchFileLines,
   fetchFiles,
   fetchRoots,
   grepFiles,
@@ -23,6 +26,8 @@ import {
   isVideoPath,
   renameFile,
   saveFileContent,
+  searchFileBytes,
+  searchFileLines,
   searchFiles,
   updateExtraDirs,
 } from "./files";
@@ -161,11 +166,109 @@ describe("fetchFileContent", () => {
     expect((err as Error).message).toBe("Failed to fetch file: Bad");
   });
 
+  it("throws FileTooLargeError on 413", async () => {
+    fail(413);
+    const err = await fetchFileContent("ch1", "big.log").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(FileTooLargeError);
+  });
+
   it("throws a plain error on other failures", async () => {
     fail();
     const err = await fetchFileContent("ch1", "a.ts").catch((e: unknown) => e);
     expect(err).not.toBeInstanceOf(FileNotFoundError);
+    expect(err).not.toBeInstanceOf(FileTooLargeError);
     expect((err as Error).message).toBe("Failed to fetch file: Bad");
+  });
+});
+
+describe("fetchFileLines", () => {
+  const lines = { size: 10, total_lines: 3, start: 1, end: 3, text: "b\nc\n" };
+
+  it.each([
+    [0, `${API}/api/channels/ch1/file/lines?path=big.log&start=1&count=2`],
+    [2, `${API}/api/channels/ch1/file/lines?path=big.log&start=1&count=2&root=2`],
+  ])("reads lines from root %i", async (root, url) => {
+    json(lines);
+    await expect(fetchFileLines("ch1", "big.log", root, 1, 2)).resolves.toEqual(lines);
+    expect(sent().url).toBe(url);
+  });
+
+  it("reads a binary file's strings", async () => {
+    json(lines);
+    await fetchFileLines("ch1", "a.bin", 0, 1, 2, "strings");
+    expect(sent().url).toBe(`${API}/api/channels/ch1/file/lines?path=a.bin&start=1&count=2&view=strings`);
+  });
+
+  it("throws the daemon's message, or the status text without one", async () => {
+    respond("invalid start or count\n", { status: 400, statusText: "Bad Request" });
+    await expect(fetchFileLines("ch1", "big.log", 0, 0, 1)).rejects.toThrow("Failed to read lines: invalid start or count");
+    fail();
+    await expect(fetchFileLines("ch1", "big.log", 0, 0, 1)).rejects.toThrow("Failed to read lines: Bad");
+  });
+});
+
+describe("searchFileLines", () => {
+  const found = { found: true, line: 7, total_lines: 9 };
+  const plain = { query: "a b", regexp: false, caseSensitive: false, wholeWord: false };
+
+  it.each([
+    [0, plain, false, `${API}/api/channels/ch1/file/search?path=big.log&q=a+b&from=3`],
+    [2, { query: "x+", regexp: true, caseSensitive: true, wholeWord: true }, true, `${API}/api/channels/ch1/file/search?path=big.log&q=x%2B&from=3&root=2&back=1&regexp=1&case=1&word=1`],
+  ])("searches root %i", async (root, spec, back, url) => {
+    json(found);
+    await expect(searchFileLines("ch1", "big.log", root, spec, 3, back)).resolves.toEqual(found);
+    expect(sent().url).toBe(url);
+  });
+
+  it("searches a binary file's strings", async () => {
+    json(found);
+    await searchFileLines("ch1", "a.bin", 0, plain, 3, false, "strings");
+    expect(sent().url).toBe(`${API}/api/channels/ch1/file/search?path=a.bin&q=a+b&from=3&view=strings`);
+  });
+
+  it("throws the daemon's message, or the status text without one", async () => {
+    respond("invalid query: empty query\n", { status: 400, statusText: "Bad Request" });
+    await expect(searchFileLines("ch1", "big.log", 0, plain, 0, false)).rejects.toThrow("Search failed: invalid query: empty query");
+    fail();
+    await expect(searchFileLines("ch1", "big.log", 0, plain, 0, false)).rejects.toThrow("Search failed: Bad");
+  });
+});
+
+describe("fetchFileBytes", () => {
+  it.each([
+    [0, "f0VMRg==", [0x7f, 0x45, 0x4c, 0x46], `${API}/api/channels/ch1/file/bytes?path=a.bin&offset=16&count=32`],
+    [2, null, [], `${API}/api/channels/ch1/file/bytes?path=a.bin&offset=16&count=32&root=2`],
+  ])("reads bytes from root %i", async (root, data, bytes, url) => {
+    json({ size: 100, offset: 16, data });
+    await expect(fetchFileBytes("ch1", "a.bin", root, 16, 32)).resolves.toEqual({ size: 100, offset: 16, data: Uint8Array.from(bytes) });
+    expect(sent().url).toBe(url);
+  });
+
+  it("throws the daemon's message, or the status text without one", async () => {
+    respond("invalid offset or count\n", { status: 400, statusText: "Bad Request" });
+    await expect(fetchFileBytes("ch1", "a.bin", 0, -1, 1)).rejects.toThrow("Failed to read bytes: invalid offset or count");
+    fail();
+    await expect(fetchFileBytes("ch1", "a.bin", 0, 0, 1)).rejects.toThrow("Failed to read bytes: Bad");
+  });
+});
+
+describe("searchFileBytes", () => {
+  const found = { found: true, offset: 70, size: 100 };
+
+  it.each([
+    [0, { query: "ELF", hex: false, caseSensitive: false }, false, `${API}/api/channels/ch1/file/bytesearch?path=a.bin&q=ELF&from=3`],
+    [2, { query: "de ad", hex: true, caseSensitive: true }, true, `${API}/api/channels/ch1/file/bytesearch?path=a.bin&q=de+ad&from=3&root=2&back=1&hex=1&case=1`],
+  ])("searches root %i", async (root, spec, back, url) => {
+    json(found);
+    await expect(searchFileBytes("ch1", "a.bin", root, spec, 3, back)).resolves.toEqual(found);
+    expect(sent().url).toBe(url);
+  });
+
+  it("throws the daemon's message, or the status text without one", async () => {
+    respond("invalid query: not hex bytes\n", { status: 400, statusText: "Bad Request" });
+    await expect(searchFileBytes("ch1", "a.bin", 0, { query: "zz", hex: true, caseSensitive: false }, 0, false)).rejects.toThrow("Search failed: invalid query: not hex bytes");
+    fail();
+    await expect(searchFileBytes("ch1", "a.bin", 0, { query: "a", hex: false, caseSensitive: false }, 0, false)).rejects.toThrow("Search failed: Bad");
   });
 });
 

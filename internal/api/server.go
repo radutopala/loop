@@ -156,7 +156,8 @@ type Server struct {
 
 	scheduler               scheduler.Scheduler
 	channels                ChannelEnsurer
-	protectedDirs           []string // dirs a channel's dir_path may not equal or contain (see SetProtectedDirs)
+	protectedDirs           []string       // dirs a channel's dir_path may not equal or contain (see SetProtectedDirs)
+	lineIndexes             lineIndexCache // line indexes of large files the editor reads in windows
 	threads                 ThreadEnsurer
 	suggestions             *promptSuggestions                    // each channel's latest prompt suggestion, fed by the events hub
 	removeMCPConfig         func(dirPath, channelID string) error // removes a deleted channel's MCP config files
@@ -606,6 +607,10 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/channels/{id}/lsp", s.handleLSP)
 	mux.HandleFunc("GET /api/channels/{id}/lsp/status", s.handleLSPStatus)
 	mux.HandleFunc("GET /api/channels/{id}/file", s.handleReadFile)
+	mux.HandleFunc("GET /api/channels/{id}/file/lines", s.handleReadFileLines)
+	mux.HandleFunc("GET /api/channels/{id}/file/search", s.handleSearchFileLines)
+	mux.HandleFunc("GET /api/channels/{id}/file/bytes", s.handleReadFileBytes)
+	mux.HandleFunc("GET /api/channels/{id}/file/bytesearch", s.handleSearchFileBytes)
 	mux.HandleFunc("PUT /api/channels/{id}/file", s.handleWriteFile)
 	mux.HandleFunc("DELETE /api/channels/{id}/file", s.handleDeleteFile)
 	mux.HandleFunc("POST /api/channels/{id}/file/rename", s.handleRenameFile)

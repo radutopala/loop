@@ -318,10 +318,32 @@ All operations go through the Go backend API for security.
 | Rename / move | `POST /api/channels/{id}/file/rename?path=<from>&to=<to>` | Within one root; `409` when `to` exists |
 | Copy | `POST /api/channels/{id}/file/copy?path=<from>&to=<to>&to_root=<n>` | Recursive for directories; across roots with `to_root`; `409` when `to` exists |
 | Create file | `PUT` with empty body | Same as save with empty content |
+| Read lines | `GET /api/channels/{id}/file/lines?path=<path>&start=<n>&count=<n>` | Lines of a file too large for `/file`, or a binary file's strings with `view=strings`; see [Large files](#large-files) |
+| Search lines | `GET /api/channels/{id}/file/search?path=<path>&q=<q>&from=<n>` | The next line of the whole file that matches |
+| Read bytes | `GET /api/channels/{id}/file/bytes?path=<path>&offset=<n>&count=<n>` | A binary file's bytes, for the hex view |
+| Search bytes | `GET /api/channels/{id}/file/bytesearch?path=<path>&q=<q>&from=<n>` | The next offset of a binary file that matches text or hex bytes |
 
 ### Binary File Detection
 
-The backend checks the first 512 bytes for null bytes. If detected, the response includes `X-File-Binary: true` header and the editor shows a "Binary file" message instead of attempting to render.
+The backend checks the first 512 bytes for null bytes. If detected, the response includes `X-File-Binary: true` header and the editor shows the file in the read-only [hex view](#binary-files) instead of attempting to render it as text. A binary file in an agent container still shows a "Binary file" message.
+
+### Large files
+
+A text file over 5 MB is too large for `/file` (`413`). The editor shows it read-only, a few thousand lines at a time, and reads more as you scroll up or down:
+
+- **Lines:** `GET /api/channels/{id}/file/lines` returns `count` lines (default 2000, at most 20000) from line `start` (0-based), with the file's size and its exact line count. The first read of a file indexes its line starts; later reads seek, so the count is exact even for multi-GB files. A line longer than 1 MB is cut short, and the header says "long lines cut short".
+- **Line numbers** are the file's own. The scrollbar beside the view covers the whole file: press or drag to go anywhere in it.
+- **Go to line** in the header jumps to a line.
+- **Search** (Cmd/Ctrl+F) first finds in the loaded lines, then asks the daemon (`GET /api/channels/{id}/file/search`) for the next or previous match in the whole file, wrapping past its end. Regular expression, match case and whole word work as in any tab. A search stops after 10 seconds, and the status says the line it got to; searching again goes on from there.
+
+The view follows changes to the file on disk, reading again where it was.
+
+### Binary files
+
+A binary file opens in the **Hex** view, with a **Hex / Strings** switch in the header.
+
+- **Hex:** a row for every 16 bytes, with the offset, the bytes in hex and their ASCII (`GET /api/channels/{id}/file/bytes`, up to 1 MiB a read). **Go to offset (hex)** jumps to a byte. Search runs from the cursor over the whole file (`GET /api/channels/{id}/file/bytesearch`) and selects the match's bytes. Pairs of hex digits separated by spaces (`de ad be ef`), or `0x` followed by them (`0xdeadbeef`), search for those bytes; anything else searches for its text, ignoring ASCII case unless match case is on.
+- **Strings:** every run of 4 or more printable ASCII characters, one per line, as `strings` prints them (`file/lines` and `file/search` with `view=strings`). Search, go to line and the scrollbar work as for [large files](#large-files).
 
 ### Image Files
 

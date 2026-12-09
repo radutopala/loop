@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { buildRawFileBase } from "../../api/files";
+import { buildRawFileBase, fetchFileBytes, fetchFileLines, searchFileBytes, searchFileLines } from "../../api/files";
 import { tabDescriptions } from "../../hooks/editorPaths";
 import { type BulkClose, tabsToClose } from "../../hooks/tabClose";
 import { useContentCapsEpoch } from "../../hooks/useContentCapsEpoch";
@@ -20,6 +20,7 @@ import { FileIcon, parsePathKey } from "./EditorFileTree";
 import { loadPreviewModes, type PreviewMode, savePreviewModes } from "./editorPreviewModes";
 import type { WalkthroughCard, WalkthroughHandlers, WalkthroughRange } from "./editorWalkthrough";
 import { FilePanel } from "./FilePanel";
+import { LargeFileModes } from "./LargeFileModes";
 import { scrollLeftToShow } from "./tabStripScroll";
 import { WalkthroughsBadge } from "./WalkthroughsMenu";
 
@@ -99,6 +100,7 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
     isBinary,
     binarySize,
     imageURL,
+    largeFile,
     loading,
     error,
     gitChanges,
@@ -159,6 +161,8 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
   const selected = selectedPath ? tabFile(selectedPath) : null;
   const readOnly = selected?.containerPath !== undefined;
   const selectedRelPath = selected ? selected.relativePath : null;
+  // The open file is too large to load whole, so it shows a window of lines.
+  const large = largeFile !== null && largeFile.pathKey === selectedPath ? { state: largeFile, ...parsePathKey(largeFile.pathKey) } : null;
   const isMd = selectedRelPath ? isMarkdownFile(selectedRelPath) : false;
   const isHtml = selectedRelPath ? isHtmlFile(selectedRelPath) : false;
   // Markdown opens split, HTML opens rendered; each type remembers its own mode.
@@ -773,7 +777,7 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
         {/* The preview-mode toggle floats over the top right of the file,
             out of the tab bar, so many open tabs don't squeeze it. */}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, position: "relative" }}>
-          {(isMd || isHtml) && (
+          {(isMd || isHtml) && !large && (
             <div
               data-testid="preview-mode-toggle"
               style={{
@@ -811,6 +815,17 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
                 </button>
               ))}
             </div>
+          )}
+          {large && (
+            <LargeFileModes
+              key={large.state.pathKey}
+              relPath={large.relativePath}
+              state={large.state}
+              readLines={(start, count, view) => fetchFileLines(panelProps.channelId, large.relativePath, large.rootIndex, start, count, view)}
+              searchLines={(spec, from, back, view) => searchFileLines(panelProps.channelId, large.relativePath, large.rootIndex, spec, from, back, view)}
+              readBytes={(offset, count) => fetchFileBytes(panelProps.channelId, large.relativePath, large.rootIndex, offset, count)}
+              searchBytes={(spec, from, back) => searchFileBytes(panelProps.channelId, large.relativePath, large.rootIndex, spec, from, back)}
+            />
           )}
           <CodeEditor
             ref={codeEditorRef}

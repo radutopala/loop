@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildRawFileBase } from "../../api/files";
+import { buildRawFileBase, fetchFileBytes, fetchFileLines, searchFileBytes, searchFileLines } from "../../api/files";
 import { DEFAULT_EDITOR_CONFIG, type RootEntry } from "../../api/loopApi";
 import type { EditorStateApi } from "../../hooks/useEditorState";
 import { closeWalkthrough, getOpenWalkthrough, goToStep, type OpenWalkthrough, pauseWalkthrough, playWalkthrough, setEditorSelection, useOpenWalkthrough } from "../../hooks/walkthroughStore";
@@ -18,6 +19,10 @@ import type { WalkthroughCard, WalkthroughHandlers, WalkthroughRange } from "./e
 vi.mock("../../api/files", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/files")>()),
   buildRawFileBase: vi.fn(),
+  fetchFileBytes: vi.fn(),
+  fetchFileLines: vi.fn(),
+  searchFileBytes: vi.fn(),
+  searchFileLines: vi.fn(),
 }));
 
 vi.mock("../../hooks/walkthroughStore", async (importOriginal) => ({
@@ -84,6 +89,14 @@ interface CapturedCodeEditorProps {
 
 let lastCodeEditorProps: CapturedCodeEditorProps | null = null;
 
+let lastLargeFileProps: ComponentProps<typeof import("./LargeFileModes").LargeFileModes> | null = null;
+vi.mock("./LargeFileModes", () => ({
+  LargeFileModes: (props: ComponentProps<typeof import("./LargeFileModes").LargeFileModes>) => {
+    lastLargeFileProps = props;
+    return <div data-testid="mock-large-file-view">{props.relPath}</div>;
+  },
+}));
+
 vi.mock("./CodeEditor", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./CodeEditor")>();
   const { forwardRef } = await import("react");
@@ -131,6 +144,7 @@ const makeState = (overrides: Partial<EditorStateApi> = {}): Api =>
     isBinary: false,
     binarySize: 0,
     imageURL: null,
+    largeFile: null,
     retryMedia: vi.fn(),
     loading: false,
     error: null,
@@ -285,6 +299,32 @@ describe("EditorPanel", () => {
   afterEach(() => {
     globalThis.ResizeObserver = origResizeObserver;
     vi.restoreAllMocks();
+  });
+
+  describe("a file too large to load whole", () => {
+    it("shows the open tab's file a window of lines at a time, read and searched from its root", async () => {
+      vi.mocked(fetchFileLines).mockResolvedValue({ size: 1, total_lines: 1, start: 0, end: 1, text: "x\n" });
+      mount({ openTabs: ["1:logs/big.md"], selectedPath: "1:logs/big.md", fileContent: null, largeFile: { pathKey: "1:logs/big.md", line: 9, seq: 3 } });
+      expect(screen.getByTestId("mock-large-file-view").textContent).toBe("logs/big.md");
+      expect(lastLargeFileProps?.state).toEqual({ pathKey: "1:logs/big.md", line: 9, seq: 3 });
+      // Markdown shows no preview: there's nothing whole to render.
+      expect(screen.queryByTestId("preview-mode-toggle")).toBeNull();
+      await lastLargeFileProps!.readLines(100, 50, "strings");
+      expect(fetchFileLines).toHaveBeenCalledWith("ch-1", "logs/big.md", 1, 100, 50, "strings");
+      const spec = { query: "x", regexp: false, caseSensitive: false, wholeWord: false };
+      await lastLargeFileProps!.searchLines(spec, 7, true, "strings");
+      expect(searchFileLines).toHaveBeenCalledWith("ch-1", "logs/big.md", 1, spec, 7, true, "strings");
+      await lastLargeFileProps!.readBytes(16, 32);
+      expect(fetchFileBytes).toHaveBeenCalledWith("ch-1", "logs/big.md", 1, 16, 32);
+      const bytes = { query: "de ad", hex: true, caseSensitive: true };
+      await lastLargeFileProps!.searchBytes(bytes, 3, false);
+      expect(searchFileBytes).toHaveBeenCalledWith("ch-1", "logs/big.md", 1, bytes, 3, false);
+    });
+
+    it("shows another tab's file as usual", () => {
+      mount({ largeFile: { pathKey: "0:big.log", line: null, seq: 1 } });
+      expect(screen.queryByTestId("mock-large-file-view")).toBeNull();
+    });
   });
 
   describe("tabs and basic rendering", () => {

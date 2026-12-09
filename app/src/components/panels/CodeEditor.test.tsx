@@ -109,6 +109,7 @@ describe("file kinds", () => {
     [512, "512 B"],
     [2048, "2.0 KB"],
     [3 * 1024 * 1024, "3.0 MB"],
+    [5 * 1024 * 1024 * 1024, "5.0 GB"],
   ])("formats %d bytes as %s", (bytes, want) => {
     expect(formatSize(bytes)).toBe(want);
   });

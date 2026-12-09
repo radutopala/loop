@@ -57,6 +57,10 @@ export async function fetchFiles(channelId: string, path: string, root?: number)
 /** fetchFileContent's error when the file isn't there (404). */
 export class FileNotFoundError extends Error {}
 
+/** fetchFileContent's error when the file is over the daemon's size cap
+ * (413): the editor reads it in windows of lines with fetchFileLines. */
+export class FileTooLargeError extends Error {}
+
 /** `ref` reads the file as it was in that commit instead of from disk. */
 export async function fetchFileContent(channelId: string, path: string, root?: number, ref?: string): Promise<{ content: string; binary: boolean }> {
   const params = new URLSearchParams({ path });
@@ -64,11 +68,122 @@ export async function fetchFileContent(channelId: string, path: string, root?: n
   if (ref) params.set("ref", ref);
   const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/file?${params}`);
   if (res.status === 404) throw new FileNotFoundError(`Failed to fetch file: ${res.statusText}`);
+  if (res.status === 413) throw new FileTooLargeError(`Failed to fetch file: ${res.statusText}`);
   if (!res.ok) throw new Error(`Failed to fetch file: ${res.statusText}`);
   if (res.headers.get("X-File-Binary") === "true") {
     return { content: "", binary: true };
   }
   return { content: await res.text(), binary: false };
+}
+
+/** Lines [start, end) of a file (0-based), with its exact line count. text
+ * keeps the lines' newlines; clipped says its one line was cut short. */
+export interface FileLines {
+  size: number;
+  total_lines: number;
+  start: number;
+  end: number;
+  text: string;
+  clipped?: boolean;
+  binary?: boolean;
+}
+
+/** How a file's lines read: as written, or with view "strings" the
+ * printable runs of a binary file, one a line. */
+export type LinesView = "strings";
+
+/** Reads count lines of a file from line start (0-based), for a file too
+ * large to open whole. */
+export async function fetchFileLines(channelId: string, path: string, root: number, start: number, count: number, view?: LinesView): Promise<FileLines> {
+  const params = new URLSearchParams({ path, start: String(start), count: String(count) });
+  if (root > 0) params.set("root", String(root));
+  if (view) params.set("view", view);
+  const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/file/lines?${params}`);
+  if (!res.ok) throw new Error(`Failed to read lines: ${(await res.text()).trim() || res.statusText}`);
+  return res.json();
+}
+
+/** What to look for in a large file, as the editor's search panel sets it;
+ * query is a regular expression when regexp is set, else literal text. */
+export interface LineSearchSpec {
+  query: string;
+  regexp: boolean;
+  caseSensitive: boolean;
+  wholeWord: boolean;
+}
+
+/** The line a search found (0-based), or where it stopped, out of time. */
+export interface LineSearch {
+  found: boolean;
+  line: number;
+  wrapped?: boolean;
+  stopped?: boolean;
+  stopped_at?: number;
+  total_lines: number;
+}
+
+/** Finds the next line of a large file matching spec from line from
+ * (0-based) on, or back from it, past the file's end or start when need be. */
+export async function searchFileLines(channelId: string, path: string, root: number, spec: LineSearchSpec, from: number, back: boolean, view?: LinesView): Promise<LineSearch> {
+  const params = new URLSearchParams({ path, q: spec.query, from: String(from) });
+  if (root > 0) params.set("root", String(root));
+  if (view) params.set("view", view);
+  if (back) params.set("back", "1");
+  if (spec.regexp) params.set("regexp", "1");
+  if (spec.caseSensitive) params.set("case", "1");
+  if (spec.wholeWord) params.set("word", "1");
+  const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/file/search?${params}`);
+  if (!res.ok) throw new Error(`Search failed: ${(await res.text()).trim() || res.statusText}`);
+  return res.json();
+}
+
+/** Bytes of a file from offset on, with the file's size. */
+export interface FileBytes {
+  size: number;
+  offset: number;
+  data: Uint8Array;
+}
+
+/** Reads count bytes of a file from byte offset on, for a hex dump. */
+export async function fetchFileBytes(channelId: string, path: string, root: number, offset: number, count: number): Promise<FileBytes> {
+  const params = new URLSearchParams({ path, offset: String(offset), count: String(count) });
+  if (root > 0) params.set("root", String(root));
+  const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/file/bytes?${params}`);
+  if (!res.ok) throw new Error(`Failed to read bytes: ${(await res.text()).trim() || res.statusText}`);
+  const got: { size: number; offset: number; data: string | null } = await res.json();
+  return { size: got.size, offset: got.offset, data: Uint8Array.from(atob(got.data ?? ""), (c) => c.charCodeAt(0)) };
+}
+
+/** What a byte search looks for: hex bytes, or text, its ASCII case
+ * ignored unless caseSensitive. */
+export interface ByteSearchSpec {
+  query: string;
+  hex: boolean;
+  caseSensitive: boolean;
+}
+
+/** The offset where a byte search found a match, or where it stopped, out
+ * of time. */
+export interface ByteSearch {
+  found: boolean;
+  offset: number;
+  wrapped?: boolean;
+  stopped?: boolean;
+  stopped_at?: number;
+  size: number;
+}
+
+/** Finds the next match of spec in a file from byte from on, or back from
+ * it, past the file's end or start when need be. */
+export async function searchFileBytes(channelId: string, path: string, root: number, spec: ByteSearchSpec, from: number, back: boolean): Promise<ByteSearch> {
+  const params = new URLSearchParams({ path, q: spec.query, from: String(from) });
+  if (root > 0) params.set("root", String(root));
+  if (back) params.set("back", "1");
+  if (spec.hex) params.set("hex", "1");
+  if (spec.caseSensitive) params.set("case", "1");
+  const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/file/bytesearch?${params}`);
+  if (!res.ok) throw new Error(`Search failed: ${(await res.text()).trim() || res.statusText}`);
+  return res.json();
 }
 
 // Image extensions the editor renders inline via <img src=...>. Matches the
