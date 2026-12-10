@@ -3158,7 +3158,9 @@ func (tc *TestContext) dragLearnDockHeader(dx, dy int) error {
 }
 
 // assertChatTileMoved checks the chat's tile moved by dx, dy screen pixels
-// from where noteChatTile noted it.
+// from where noteChatTile noted it. It waits for the move: the drag's
+// listeners are DOM ones, so React renders each move in a later task, and a
+// read right after the mouse is released can come before the last of them.
 func (tc *TestContext) assertChatTileMoved(dx, dy int) error {
 	var result string
 	js := fmt.Sprintf(`(() => {
@@ -3167,13 +3169,17 @@ func (tc *TestContext) assertChatTileMoved(dx, dy int) error {
 		const r = t.getBoundingClientRect(), mx = r.left - at[0], my = r.top - at[1];
 		return Math.abs(mx - %d) <= 1 && Math.abs(my - %d) <= 1 ? 'ok' : 'moved by ' + mx + ', ' + my;
 	})()`, dx, dy)
-	if err := chromedp.Run(tc.chromeTab.ctx, chromedp.Evaluate(js, &result)); err != nil {
-		return err
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if err := chromedp.Run(tc.chromeTab.ctx, chromedp.Evaluate(js, &result)); err != nil {
+			return err
+		}
+		if result == "ok" {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the chat's tile didn't move by %d, %d: %s", dx, dy, result)
+		}
 	}
-	if result != "ok" {
-		return fmt.Errorf("the chat's tile didn't move by %d, %d: %s", dx, dy, result)
-	}
-	return nil
 }
 
 // tagChatComposer marks the chat's composer element, so a later step can
