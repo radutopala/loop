@@ -567,7 +567,10 @@ describe("live events", () => {
 
 describe("polling and status", () => {
   it("reads the channels every 30 seconds and survives a failed read", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Only the poll's interval is faked: the mount waits on real timers, as
+    // in every other test, and with all of them faked it sometimes didn't
+    // land within MOUNT.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     await renderWithDm();
     vi.mocked(fetchChannels).mockClear();
     vi.mocked(fetchChannels).mockRejectedValueOnce(new Error("down"));
