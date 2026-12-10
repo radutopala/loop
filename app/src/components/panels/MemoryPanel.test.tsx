@@ -731,6 +731,9 @@ describe("MemoryPanel", { timeout: 20000 }, () => {
     filesMock.mockResolvedValueOnce([]);
     fireEvent.click(screen.getByTitle("Refresh files"));
     await waitFor(() => expect(document.querySelector(".cm-editor")).toBeNull());
+    // The editor leaves the page before the viewer's effect cleanup lets go
+    // of it: a blur in between still saves it.
+    await act(async () => {});
     fireEvent(window, new Event("blur"));
     expect(saveMock).not.toHaveBeenCalled();
     rerender(<MemoryPanel channelId="ch1" dirPath="/repo" branch="main" embedded onClose={vi.fn()} openMemoryFile="/mem/proj/a.md" />);
