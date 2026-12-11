@@ -380,6 +380,34 @@ describe("DiffViewer context expansion", () => {
   });
 });
 
+describe("DiffViewer line numbers", () => {
+  const cells = () => [...document.querySelectorAll<HTMLElement>("[data-line-number]")].map((c) => [c.dataset.lineNumber, c.textContent, c.style.width]);
+
+  it.each([
+    ["added", "@@ -0,0 +1,2 @@\n+a\n+b\n", "newNum"],
+    ["deleted", "@@ -1,2 +0,0 @@\n-a\n-b\n", "oldNum"],
+  ])("shows one column, and nothing to expand, for a file %s whole", (_, hunk, key) => {
+    renderViewer({ files: [newFile], parsedFiles: parseUnifiedDiff(`diff --git a/fresh.txt b/fresh.txt\n--- a/fresh.txt\n+++ b/fresh.txt\n${hunk}`, "untracked"), expanded: ["untracked:fresh.txt"] });
+    expect(cells()).toEqual([
+      [key, "1", "calc(1ch + 12px)"],
+      [key, "2", "calc(1ch + 12px)"],
+    ]);
+    expect(screen.queryByRole("button", { name: /lines$|^↕/ })).toBeNull();
+  });
+
+  it("makes both columns fit an edited file's numbers, with dots on its gaps", () => {
+    renderViewer({ files: [bigFile], expanded: ["unstaged:big.go"] });
+    expect(cells().slice(0, 6)).toEqual([
+      ["oldNum", "···", "calc(3ch + 12px)"],
+      ["newNum", "···", "calc(3ch + 12px)"],
+      ["oldNum", "50", "calc(3ch + 12px)"],
+      ["newNum", "50", "calc(3ch + 12px)"],
+      ["oldNum", "51", "calc(3ch + 12px)"],
+      ["newNum", "", "calc(3ch + 12px)"],
+    ]);
+  });
+});
+
 describe("DiffViewer search", () => {
   it("opens with Cmd+F or Ctrl+F on the pane and ignores other keys", () => {
     const { container } = renderViewer();

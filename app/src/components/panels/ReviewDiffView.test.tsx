@@ -152,6 +152,14 @@ describe("ReviewDiffView files", () => {
     expect(within(a).queryByText("package main")).toBeNull();
   });
 
+  it("leaves out the old numbers of a file added whole", () => {
+    const { container } = setup({ rawDiff: "diff --git a/n.go b/n.go\n--- /dev/null\n+++ b/n.go\n@@ -0,0 +1,2 @@\n+a\n+b\n", comments: [comment("c1", "n.go", 1)] });
+    expect([...container.querySelectorAll<HTMLElement>("[data-line-number]")].map((c) => [c.dataset.lineNumber, c.textContent])).toEqual([
+      ["newNum", "1"],
+      ["newNum", "2"],
+    ]);
+  });
+
   it("renders added, deleted and context lines with their markers and numbers", () => {
     setup({ comments: [comment("c1", "a.go", 2)] });
     const a = screen.getByTestId("review-diff-file-a.go");

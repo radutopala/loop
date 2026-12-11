@@ -4,6 +4,8 @@ import { fetchFileContent } from "../../api/loopApi";
 import { useTheme } from "../../ThemeContext";
 import type { ColorPalette } from "../../theme";
 import { fonts } from "../../theme";
+import { type LineNumbers, type NumberColumn, numberColumns } from "../../utils/diffLines";
+import { LineNumberCells } from "../shared/LineNumberCells";
 import { lineAddr, matchesInLine, parseQuery, searchContent, searchPaths } from "./diffSearch";
 import type { HunkLine, ParsedFile, ParsedHunk } from "./diffTypes";
 
@@ -81,15 +83,15 @@ function hunkOldRange(hunk: ParsedHunk): { first: number; last: number } {
   return { first, last };
 }
 
-/** Check if a parsed file is new/untracked (all additions, no old content). */
-function isNewFile(parsed: ParsedFile): boolean {
+/** Check if a parsed file was added or deleted whole, which leaves no unchanged lines to expand. */
+function isWholeFile(parsed: ParsedFile): boolean {
   if (parsed.hunks.length === 0) return false;
-  return parsed.hunks[0]!.header.includes("-0,0");
+  return /^@@ (-0,0 |-\S+ \+0,0 )/.test(parsed.hunks[0]!.header);
 }
 
 /** Compute renderable segments (hunks + expandable gaps) for a parsed file. */
 export function computeSegments(parsed: ParsedFile, totalLineCount?: number): DiffSegment[] {
-  if (isNewFile(parsed) || parsed.hunks.length === 0) {
+  if (isWholeFile(parsed) || parsed.hunks.length === 0) {
     return parsed.hunks.map((hunk, i) => ({ kind: "hunk" as const, hunk, hunkIndex: i }));
   }
 
@@ -137,6 +139,11 @@ export function computeSegments(parsed: ParsedFile, totalLineCount?: number): Di
   }
 
   return segments;
+}
+
+/** The line number columns a file's segments need, counting the lines its gaps can reveal. */
+export function segmentColumns(segments: DiffSegment[]): NumberColumn[] {
+  return numberColumns(segments.flatMap<LineNumbers>((s) => (s.kind === "hunk" ? s.hunk.lines : [{ oldNum: s.gap.oldStart + s.gap.totalLines - 1, newNum: s.gap.endLine }])));
 }
 
 export function parseUnifiedDiff(raw: string, status?: DiffFileStatus): ParsedFile[] {
@@ -498,15 +505,14 @@ export function DiffViewer({
    * `addr` is set only for hunk lines, which are the ones content search knows
    * about — gap-revealed context is fetched on demand and is not part of the
    * diff, so it is never highlighted or stepped through. */
-  const renderLines = (lines: HunkLine[], addr?: { fileIndex: number; hunkIndex: number }) => (
+  const renderLines = (lines: HunkLine[], columns: NumberColumn[], addr?: { fileIndex: number; hunkIndex: number }) => (
     <div style={{ display: "flex" }}>
       <div style={{ flexShrink: 0 }}>
         {lines.map((line, li) => {
           const lc = lineColors[line.type];
           return (
             <div key={li} style={{ display: "flex", lineHeight: "20px", fontFamily: fonts.mono, backgroundColor: lc.bg }}>
-              <span style={{ width: 40, textAlign: "right", paddingRight: 4, color: colors.textDim, backgroundColor: lc.numBg, userSelect: "none", fontSize: 11 }}>{line.oldNum ?? ""}</span>
-              <span style={{ width: 40, textAlign: "right", paddingRight: 8, color: colors.textDim, backgroundColor: lc.numBg, userSelect: "none", fontSize: 11 }}>{line.newNum ?? ""}</span>
+              <LineNumberCells columns={columns} line={line} background={lc.numBg} />
               <span style={{ width: 14, textAlign: "center", color: line.type === "add" ? colors.diffAddText : line.type === "del" ? colors.diffDelText : "transparent", userSelect: "none" }}>
                 {line.type === "add" ? "+" : line.type === "del" ? "\u2212" : " "}
               </span>
@@ -550,7 +556,7 @@ export function DiffViewer({
   /** Render an expand row for a gap. Its step buttons reveal the lines next
    * to a hunk: ↑ those just above the hunk below the gap, ↓ those just
    * below the hunk above it. */
-  const renderExpandRow = (filePath: string, gap: ExpandableGap, position: "top" | "middle" | "bottom", remaining: number) => {
+  const renderExpandRow = (filePath: string, gap: ExpandableGap, position: "top" | "middle" | "bottom", remaining: number, columns: NumberColumn[]) => {
     const expandBtnStyle: React.CSSProperties = {
       background: "none",
       border: "none",
@@ -564,8 +570,7 @@ export function DiffViewer({
     const showAll = remaining <= SMALL_GAP_THRESHOLD;
     return (
       <div style={{ display: "flex", lineHeight: "20px", fontFamily: fonts.mono, backgroundColor: colors.diffHunkBg, userSelect: "none" }}>
-        <span style={{ width: 40, textAlign: "right", paddingRight: 4, color: colors.textDim, fontSize: 11 }}>···</span>
-        <span style={{ width: 40, textAlign: "right", paddingRight: 8, color: colors.textDim, fontSize: 11 }}>···</span>
+        <LineNumberCells columns={columns} />
         <span style={{ width: 14 }} />
         <span style={{ flex: 1, display: "flex", alignItems: "center", gap: 4 }}>
           {(position === "bottom" || position === "middle") && !showAll && (
@@ -629,7 +634,7 @@ export function DiffViewer({
   };
 
   /** Render a gap segment: revealed context lines + remaining expand row. */
-  const renderGapSegment = (filePath: string, gap: ExpandableGap, position: "top" | "middle" | "bottom") => {
+  const renderGapSegment = (filePath: string, gap: ExpandableGap, position: "top" | "middle" | "bottom", columns: NumberColumn[]) => {
     const fileGaps = expandedGaps.get(filePath);
     const state = fileGaps?.get(gapKey(gap)) ?? { fromTop: 0, fromBottom: 0 };
     const revealedTop = Math.min(state.fromTop, gap.totalLines);
@@ -638,9 +643,9 @@ export function DiffViewer({
 
     return (
       <>
-        {revealedTop > 0 && renderLines(buildContextLines(filePath, gap.startLine, gap.startLine + revealedTop - 1, gap.oldStart))}
-        {remaining > 0 && renderExpandRow(filePath, gap, position, remaining)}
-        {revealedBottom > 0 && renderLines(buildContextLines(filePath, gap.endLine - revealedBottom + 1, gap.endLine, gap.oldStart + (gap.totalLines - revealedBottom)))}
+        {revealedTop > 0 && renderLines(buildContextLines(filePath, gap.startLine, gap.startLine + revealedTop - 1, gap.oldStart), columns)}
+        {remaining > 0 && renderExpandRow(filePath, gap, position, remaining, columns)}
+        {revealedBottom > 0 && renderLines(buildContextLines(filePath, gap.endLine - revealedBottom + 1, gap.endLine, gap.oldStart + (gap.totalLines - revealedBottom)), columns)}
       </>
     );
   };
@@ -891,6 +896,7 @@ export function DiffViewer({
           const parsed = parsedFiles.find((pf) => pf.path === file.path && pf.status === file.status);
           const cachedLines = fileContentCache.current.get(file.path);
           const segments = parsed ? computeSegments(parsed, cachedLines?.length) : [];
+          const columns = expanded ? segmentColumns(segments) : [];
           return (
             <div
               key={`${key}:${fileIndex}`}
@@ -996,10 +1002,10 @@ export function DiffViewer({
                           >
                             {seg.hunk.header}
                           </div>
-                          {renderLines(seg.hunk.lines, { fileIndex, hunkIndex: seg.hunkIndex })}
+                          {renderLines(seg.hunk.lines, columns, { fileIndex, hunkIndex: seg.hunkIndex })}
                         </>
                       ) : (
-                        renderGapSegment(file.path, seg.gap, seg.position)
+                        renderGapSegment(file.path, seg.gap, seg.position, columns)
                       )}
                     </div>
                   ))}

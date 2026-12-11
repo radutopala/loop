@@ -10,6 +10,7 @@ import {
 } from "../../api/configApi";
 import type { ColorPalette } from "../../theme";
 import { logErr } from "../../utils/log";
+import { ConfigHistoryFileList } from "./ConfigHistoryFileList";
 import { UnifiedDiff } from "./UnifiedDiff";
 
 const CONFIG_FILE = "config.json";
@@ -56,35 +57,7 @@ export function ConfigHistory({
   // The same for history fetches, which a file change starts.
   const loadSeq = useRef(0);
 
-  const load = useCallback(() => {
-    const seq = ++loadSeq.current;
-    fetchConfigHistory(channelId, file === CONFIG_FILE ? undefined : file)
-      .then((h) => {
-        if (seq !== loadSeq.current) return;
-        setPath(h.path);
-        setMissing(!!h.missing);
-        setRevisions(h.revisions);
-      })
-      .catch((e) => {
-        if (seq === loadSeq.current) setRevisions([]);
-        logErr("fetching config history")(e);
-      });
-    fetchConfigHistoryFiles(channelId)
-      .then((f) => {
-        if (seq === loadSeq.current) setFiles(f.files.map((x) => x.file).filter((x) => x !== CONFIG_FILE));
-      })
-      .catch(logErr("fetching config history files"));
-  }, [channelId, file]);
-
-  useEffect(() => {
-    fetchSeq.current++;
-    setSelected(null);
-    setAgainst(null);
-    setMessage(null);
-    load();
-  }, [load, refreshKey]);
-
-  const select = (id: number, other: number | null) => {
+  const select = useCallback((id: number, other: number | null) => {
     setMessage(null);
     setAgainst(other);
     const seq = ++fetchSeq.current;
@@ -95,6 +68,48 @@ export function ConfigHistory({
       .catch((e) => {
         if (seq === fetchSeq.current) setMessage(e.message ?? "Failed to load the revision");
       });
+  }, []);
+
+  // Lists the history and shows its newest revision.
+  const load = useCallback(() => {
+    const seq = ++loadSeq.current;
+    const picked = fetchSeq.current;
+    fetchConfigHistory(channelId, file === CONFIG_FILE ? undefined : file)
+      .then((h) => {
+        if (seq !== loadSeq.current) return;
+        setPath(h.path);
+        setMissing(!!h.missing);
+        setRevisions(h.revisions);
+        const newest = h.revisions[0];
+        // Keeps a revision picked from the old list while this one loaded.
+        if (newest && picked === fetchSeq.current) select(newest.id, null);
+      })
+      .catch((e) => {
+        if (seq === loadSeq.current) setRevisions([]);
+        logErr("fetching config history")(e);
+      });
+    fetchConfigHistoryFiles(channelId)
+      .then((f) => {
+        if (seq === loadSeq.current) setFiles(f.files.map((x) => x.file).filter((x) => x !== CONFIG_FILE));
+      })
+      .catch(logErr("fetching config history files"));
+  }, [channelId, file, select]);
+
+  useEffect(() => {
+    fetchSeq.current++;
+    setSelected(null);
+    setAgainst(null);
+    setMessage(null);
+    load();
+  }, [load, refreshKey]);
+
+  const selectFile = (next: string) => {
+    // The history only loads again for another file.
+    if (next === file) return;
+    setRevisions(null);
+    setPath("");
+    setMissing(false);
+    setFile(next);
   };
 
   const handleRestore = async (rev: ConfigRevision) => {
@@ -150,29 +165,7 @@ export function ConfigHistory({
 
   return (
     <div data-testid="config-history" style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1, fontSize: 12, color: colors.text }}>
-      <div style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
-        <div style={{ fontSize: 14, fontWeight: 600 }}>{channelId ? "Project Config History" : "Global Config History"}</div>
-        <label style={{ display: "flex", gap: 6, alignItems: "center", color: colors.textMuted, minWidth: 0 }}>
-          File
-          <select
-            data-testid="config-history-file"
-            value={file}
-            onChange={(e) => {
-              setRevisions(null);
-              setPath("");
-              setMissing(false);
-              setFile(e.target.value);
-            }}
-            style={selectStyle}
-          >
-            {[CONFIG_FILE, ...files].map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{channelId ? "Project Config History" : "Global Config History"}</div>
       <div style={{ color: colors.textMuted, marginBottom: 12 }}>
         Each change to <code>{path || file}</code>
         {missing && (
@@ -183,88 +176,97 @@ export function ConfigHistory({
         )}
         , including edits made outside Loop. The newest 200 are kept.
       </div>
-      {revisions === null ? (
-        <div style={{ color: colors.textDim }}>Loading...</div>
-      ) : revisions.length === 0 ? (
-        <div style={{ color: colors.textDim }}>No history yet.</div>
-      ) : (
-        <div style={{ display: "flex", gap: 12, minHeight: 0, flex: 1 }}>
-          <div style={{ width: 240, flexShrink: 0, overflow: "auto", border: `1px solid ${colors.border}`, borderRadius: 6 }}>
-            {revisions.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                data-testid="config-history-item"
-                onClick={() => select(r.id, against === r.id ? null : against)}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  textAlign: "left",
-                  padding: "6px 10px",
-                  border: "none",
-                  borderBottom: `1px solid ${colors.border}`,
-                  backgroundColor: selected?.id === r.id ? colors.hoverBg : "transparent",
-                  color: colors.text,
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                  fontSize: 12,
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                  <span>
-                    {configRevisionSourceLabel(r.source)}
-                    {r.id === current && <span style={{ color: colors.textDim }}> · current</span>}
-                  </span>
-                  <span style={{ whiteSpace: "nowrap" }}>
-                    <span style={{ color: colors.diffAddText }}>+{r.added}</span> <span style={{ color: colors.diffDelText }}>−{r.removed}</span>
-                  </span>
-                </div>
-                <div style={{ color: colors.textDim, fontSize: 11 }}>
-                  #{r.id} · {new Date(r.created_at).toLocaleString()}
-                </div>
-              </button>
-            ))}
+      <div style={{ display: "flex", gap: 12, minHeight: 0, flex: 1 }}>
+        {revisions === null ? (
+          <div style={{ flex: 1, color: colors.textDim }}>Loading...</div>
+        ) : revisions.length === 0 ? (
+          <div style={{ flex: 1, color: colors.textDim }}>No history yet.</div>
+        ) : (
+          <div style={{ display: "flex", gap: 12, minHeight: 0, minWidth: 0, flex: 1 }}>
+            <div style={{ width: 240, flexShrink: 0, overflow: "auto", border: `1px solid ${colors.border}`, borderRadius: 6 }}>
+              {revisions.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  data-testid="config-history-item"
+                  onClick={() => select(r.id, against === r.id ? null : against)}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "6px 10px",
+                    border: "none",
+                    borderBottom: `1px solid ${colors.border}`,
+                    backgroundColor: selected?.id === r.id ? colors.hoverBg : "transparent",
+                    color: colors.text,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                    fontSize: 12,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span>
+                      {configRevisionSourceLabel(r.source)}
+                      {r.id === current && <span style={{ color: colors.textDim }}> · current</span>}
+                    </span>
+                    <span style={{ whiteSpace: "nowrap" }}>
+                      <span style={{ color: colors.diffAddText }}>+{r.added}</span> <span style={{ color: colors.diffDelText }}>−{r.removed}</span>
+                    </span>
+                  </div>
+                  <div style={{ color: colors.textDim, fontSize: 11 }}>
+                    #{r.id} · {new Date(r.created_at).toLocaleString()}
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0 }}>
+              {selected ? (
+                <>
+                  <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 8 }}>
+                    <button
+                      type="button"
+                      data-testid="config-history-restore"
+                      onClick={() => handleRestore(selected)}
+                      disabled={busy || unsaved || selected.id === current}
+                      title={unsaved ? "Save or cancel your edits first" : selected.id === current ? "This is the current version" : undefined}
+                      style={btnStyle(!busy && !unsaved && selected.id !== current)}
+                    >
+                      Restore this version
+                    </button>
+                    <label style={{ display: "flex", gap: 6, alignItems: "center", color: colors.textMuted, minWidth: 0 }}>
+                      Diff against
+                      <select
+                        data-testid="config-history-against"
+                        value={against ?? ""}
+                        onChange={(e) => select(selected.id, e.target.value === "" ? null : Number(e.target.value))}
+                        style={selectStyle}
+                      >
+                        <option value="">The revision before it</option>
+                        {revisions
+                          .filter((r) => r.id !== selected.id)
+                          .map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {revisionLabel(r)}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    {message && <span style={{ color: colors.error }}>{message}</span>}
+                  </div>
+                  <div data-testid="config-history-diff-caption" style={{ color: colors.textDim, fontSize: 11, marginBottom: 6 }}>
+                    {fromId === undefined ? `#${selected.id}, the oldest revision, in full` : `Changes from #${fromId} to #${selected.id}`}
+                  </div>
+                  <UnifiedDiff diff={selected.diff} testId="config-history-diff" wrap lineNumbers style={{ fontSize: 11, margin: 0, flex: 1, minHeight: 0, maxHeight: "none", overflow: "auto" }} />
+                </>
+              ) : (
+                <div style={{ color: message ? colors.error : colors.textDim }}>{message ?? "Loading..."}</div>
+              )}
+            </div>
           </div>
-          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0 }}>
-            {selected ? (
-              <>
-                <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 8 }}>
-                  <button
-                    type="button"
-                    data-testid="config-history-restore"
-                    onClick={() => handleRestore(selected)}
-                    disabled={busy || unsaved || selected.id === current}
-                    title={unsaved ? "Save or cancel your edits first" : selected.id === current ? "This is the current version" : undefined}
-                    style={btnStyle(!busy && !unsaved && selected.id !== current)}
-                  >
-                    Restore this version
-                  </button>
-                  <label style={{ display: "flex", gap: 6, alignItems: "center", color: colors.textMuted, minWidth: 0 }}>
-                    Diff against
-                    <select data-testid="config-history-against" value={against ?? ""} onChange={(e) => select(selected.id, e.target.value === "" ? null : Number(e.target.value))} style={selectStyle}>
-                      <option value="">The revision before it</option>
-                      {revisions
-                        .filter((r) => r.id !== selected.id)
-                        .map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {revisionLabel(r)}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                  {message && <span style={{ color: colors.error }}>{message}</span>}
-                </div>
-                <div data-testid="config-history-diff-caption" style={{ color: colors.textDim, fontSize: 11, marginBottom: 6 }}>
-                  {fromId === undefined ? `#${selected.id}, the oldest revision, in full` : `Changes from #${fromId} to #${selected.id}`}
-                </div>
-                <UnifiedDiff diff={selected.diff} testId="config-history-diff" style={{ fontSize: 11, margin: 0, flex: 1, minHeight: 0, maxHeight: "none", overflow: "auto" }} />
-              </>
-            ) : (
-              <div style={{ color: message ? colors.error : colors.textDim }}>{message ?? "Select a revision to see what it changed."}</div>
-            )}
-          </div>
-        </div>
-      )}
+        )}
+        {/* Another project's list starts with its own search. */}
+        <ConfigHistoryFileList key={channelId ?? ""} files={[CONFIG_FILE, ...files]} selected={file} colors={colors} onSelect={selectFile} />
+      </div>
     </div>
   );
 }

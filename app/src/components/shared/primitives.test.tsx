@@ -76,6 +76,39 @@ describe("UnifiedDiff", () => {
     expect(add!.style.backgroundColor).toBe(css(darkColors.diffAddBg));
     expect(ctx!.style.color).toBe(css(darkColors.text));
   });
+
+  it("numbers the lines in the old and the new file when asked", () => {
+    const diff = "--- a/x\n+++ b/x\n@@ -9,2 +9,2 @@\n same\n-old\n+new\n";
+    const numbers = () => [...screen.getByTestId("diff").children].map((r) => [...r.children].slice(0, -1).map((c) => c.textContent));
+    const { rerender } = render(<UnifiedDiff diff={diff} testId="diff" lineNumbers />);
+    expect(numbers()).toEqual([
+      ["", ""],
+      ["", ""],
+      ["", ""],
+      ["9", "9"],
+      ["10", ""],
+      ["", "10"],
+    ]);
+    expect((screen.getByTestId("diff").firstElementChild!.firstElementChild as HTMLElement).style.width).toBe("2ch");
+    rerender(<UnifiedDiff diff={diff} testId="diff" />);
+    expect(numbers().flat()).toEqual([]);
+  });
+
+  it.each([
+    ["added", "@@ -0,0 +1,2 @@\n+a\n+b\n"],
+    ["deleted", "@@ -1,2 +0,0 @@\n-a\n-b\n"],
+  ])("shows one column of numbers for a file %s whole", (_, diff) => {
+    render(<UnifiedDiff diff={diff} testId="diff" lineNumbers />);
+    expect([...screen.getByTestId("diff").children].map((r) => [...r.children].slice(0, -1).map((c) => c.textContent))).toEqual([[""], ["1"], ["2"]]);
+  });
+
+  it.each([
+    [undefined, "pre"],
+    [true, "pre-wrap"],
+  ])("with wrap %s lays its lines out as %s", (wrap, want) => {
+    render(<UnifiedDiff diff="+new" testId="diff" wrap={wrap} />);
+    expect((screen.getByTestId("diff").firstElementChild as HTMLElement).style.whiteSpace).toBe(want);
+  });
 });
 
 describe("DeletingOverlay", () => {
