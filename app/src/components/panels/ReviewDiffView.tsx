@@ -3,9 +3,11 @@ import type { ReviewComment, ReviewImpact, ReviewVerdict } from "../../api/revie
 import { useTheme } from "../../ThemeContext";
 import type { ColorPalette } from "../../theme";
 import { fonts } from "../../theme";
+import { type NumberColumn, numberColumns } from "../../utils/diffLines";
 import { tildePath } from "../../utils/homePath";
 import type { FileLinkOpenDetail } from "../chat/FileLink";
 import { ContextMenu } from "../shared/ContextMenu";
+import { LineNumberCells } from "../shared/LineNumberCells";
 import { computeSegments, type HunkLine, highlightContent, type ParsedFile, parseUnifiedDiff } from "./DiffViewer";
 import { type ContentMatch, lineAddr, matchesInLine, type PathMatch, parseQuery, type SearchMode, searchParsedFiles, searchPaths } from "./diffSearch";
 import { impactLabel } from "./reviewOutcome";
@@ -1248,6 +1250,7 @@ function FileSection({
   }
 
   const segments = computeSegments(summary.parsed);
+  const columns = expanded ? numberColumns(summary.parsed.hunks.flatMap((h) => h.lines)) : [];
   const totalCount = summary.agentCount + summary.ghCount;
 
   return (
@@ -1346,7 +1349,7 @@ function FileSection({
                   const active = activeMatch && activeMatch.fileIndex === fileIndex && activeMatch.hunkIndex === seg.hunkIndex && activeMatch.lineIndex === li ? activeMatch.start : -1;
                   return (
                     <div key={li}>
-                      <DiffLineRow line={line} colors={colors} addr={lineAddr(fileIndex, seg.hunkIndex, li)} searchTerm={searchTerm} activeStart={active} />
+                      <DiffLineRow line={line} columns={columns} colors={colors} addr={lineAddr(fileIndex, seg.hunkIndex, li)} searchTerm={searchTerm} activeStart={active} />
                       {matched &&
                         matched.map((c) => (
                           <InlineComment
@@ -1374,7 +1377,21 @@ function FileSection({
   );
 }
 
-function DiffLineRow({ line, colors, addr, searchTerm, activeStart }: { line: HunkLine; colors: ColorPalette; addr: string; searchTerm: string; activeStart: number }) {
+function DiffLineRow({
+  line,
+  columns,
+  colors,
+  addr,
+  searchTerm,
+  activeStart,
+}: {
+  line: HunkLine;
+  columns: NumberColumn[];
+  colors: ColorPalette;
+  addr: string;
+  searchTerm: string;
+  activeStart: number;
+}) {
   const ranges = searchTerm ? matchesInLine(line.content, searchTerm) : [];
   const lineColors = {
     add: { bg: colors.diffAddBg, numBg: colors.diffAddNumBg, text: colors.diffAddText },
@@ -1384,34 +1401,7 @@ function DiffLineRow({ line, colors, addr, searchTerm, activeStart }: { line: Hu
   const lc = lineColors[line.type];
   return (
     <div style={{ display: "flex", lineHeight: "20px", fontFamily: fonts.mono, backgroundColor: lc.bg }}>
-      <span
-        style={{
-          width: 40,
-          textAlign: "right",
-          paddingRight: 4,
-          color: colors.textDim,
-          backgroundColor: lc.numBg,
-          userSelect: "none",
-          fontSize: 11,
-          flexShrink: 0,
-        }}
-      >
-        {line.oldNum ?? ""}
-      </span>
-      <span
-        style={{
-          width: 40,
-          textAlign: "right",
-          paddingRight: 8,
-          color: colors.textDim,
-          backgroundColor: lc.numBg,
-          userSelect: "none",
-          fontSize: 11,
-          flexShrink: 0,
-        }}
-      >
-        {line.newNum ?? ""}
-      </span>
+      <LineNumberCells columns={columns} line={line} background={lc.numBg} />
       <span
         style={{
           width: 14,
