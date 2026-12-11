@@ -2,7 +2,8 @@
 Feature: Config History Journey
   End-to-end journey through Settings > History: picking a revision shows
   its diff, "Diff against" compares it with another revision, restoring
-  one writes it back, and the file picker shows the history of the files the config points at.
+  one writes it back, and the searchable file list shows the history of the
+  files the config points at.
 
   Scenario: Compare two revisions and restore one
     Given I remember the newest global config revision as "before"
@@ -47,8 +48,12 @@ Feature: Config History Journey
 
     When I open the settings panel and select "History"
     Then I wait for text "Global Config History" to appear
-    And the element "[data-testid='config-history-file']" should contain text "templates/bdd-journey.md"
-    When I select "templates/bdd-journey.md" from "[data-testid='config-history-file']"
+    And I wait for "[data-testid='config-history-file'][data-file='config.json'][aria-current='true']" to be visible
+    And I wait for "[data-testid='config-history-file'][data-file='templates/bdd-journey.md']" to be visible
+    # A search leaves only the files whose path matches.
+    When I type "templates bdd-journey" into "[data-testid='config-history-file-search']"
+    Then I wait up to "10s" for "[data-testid='config-history-file'][data-file='config.json']" to disappear
+    When I click on "[data-testid='config-history-file'][data-file='templates/bdd-journey.md']"
     Then I wait for "[data-testid='config-history-missing']" to be visible
     When I click config history revision "prompt"
     Then the element "[data-testid='config-history-diff']" should contain text "+bdd journey prompt"

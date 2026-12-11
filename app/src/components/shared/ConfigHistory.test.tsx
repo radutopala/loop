@@ -69,6 +69,8 @@ function renderHistory(props: Partial<Props> = {}) {
   return { onRestored, user, rerender };
 }
 
+const fileRows = () => screen.getAllByTestId("config-history-file").map((r) => r.dataset.file);
+const fileRow = (file: string) => screen.getAllByTestId("config-history-file").find((r) => r.dataset.file === file)!;
 const items = () => screen.getAllByTestId("config-history-item");
 
 describe("ConfigHistory", () => {
@@ -98,8 +100,8 @@ describe("ConfigHistory", () => {
     expect(items()[2]!.textContent).toContain("First seen");
     expect(screen.getByText("/cfg/config.json")).toBeTruthy();
     expect(screen.getByText("Select a revision to see what it changed.")).toBeTruthy();
-    const options = [...screen.getByTestId("config-history-file").querySelectorAll("option")].map((o) => o.value);
-    expect(options).toEqual(["config.json", "templates/a.md"]);
+    expect(fileRows()).toEqual(["config.json", "templates/a.md"]);
+    expect(fileRow("config.json").getAttribute("aria-current")).toBe("true");
   });
 
   it("titles a project's history and fetches it by channel", async () => {
@@ -178,7 +180,7 @@ describe("ConfigHistory", () => {
     expect(restore).toHaveProperty("disabled", true);
     expect(restore.getAttribute("title")).toBe("Save or cancel your edits first");
 
-    await user.selectOptions(screen.getByTestId("config-history-file"), "templates/a.md");
+    await user.click(fileRow("templates/a.md"));
     expect(historyMock).toHaveBeenLastCalledWith(undefined, "templates/a.md");
     await waitFor(() => expect(screen.getByText("/cfg/templates/a.md")).toBeTruthy());
     await user.click(items()[1]!);
@@ -250,7 +252,7 @@ describe("ConfigHistory", () => {
   it("restores another file without asking the parent to re-fetch the config", async () => {
     const { user, onRestored } = renderHistory();
     await waitFor(() => expect(items()).toHaveLength(3));
-    await user.selectOptions(screen.getByTestId("config-history-file"), "templates/a.md");
+    await user.click(fileRow("templates/a.md"));
     await waitFor(() => expect(items()).toHaveLength(3));
     await user.click(items()[1]!);
     await user.click(await screen.findByTestId("config-history-restore"));
@@ -292,16 +294,30 @@ describe("ConfigHistory", () => {
     });
     expect(items()).toHaveLength(3);
     expect(screen.queryByText("/old/config.json")).toBeNull();
-    expect(screen.queryByRole("option", { name: "stale.md" })).toBeNull();
+    expect(fileRows()).not.toContain("stale.md");
+  });
+
+  it("keeps the files listed while another one loads, and ignores the one shown", async () => {
+    const { user } = renderHistory();
+    await waitFor(() => expect(items()).toHaveLength(3));
+    await user.click(fileRow("config.json"));
+    expect(historyMock).toHaveBeenCalledTimes(1);
+    expect(items()).toHaveLength(3);
+
+    historyMock.mockReturnValueOnce(deferred<ConfigHistoryData>().promise);
+    await user.click(fileRow("templates/a.md"));
+    expect(screen.getByText("Loading...")).toBeTruthy();
+    expect(fileRows()).toEqual(["config.json", "templates/a.md"]);
+    expect(fileRow("templates/a.md").getAttribute("aria-current")).toBe("true");
   });
 
   it("goes back to the config file when the project changes", async () => {
     const { user, rerender } = renderHistory({ channelId: "ch-1" });
     await waitFor(() => expect(items()).toHaveLength(3));
-    await user.selectOptions(screen.getByTestId("config-history-file"), "templates/a.md");
+    await user.click(fileRow("templates/a.md"));
     expect(historyMock).toHaveBeenLastCalledWith("ch-1", "templates/a.md");
     rerender({ channelId: "ch-2" });
     await waitFor(() => expect(historyMock).toHaveBeenLastCalledWith("ch-2", undefined));
-    expect((screen.getByTestId("config-history-file") as HTMLSelectElement).value).toBe("config.json");
+    expect(fileRow("config.json").getAttribute("aria-current")).toBe("true");
   });
 });

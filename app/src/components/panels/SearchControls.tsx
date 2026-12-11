@@ -48,6 +48,43 @@ function SearchToggle({ testId, label, tip, on, onClick, children }: SearchToggl
   );
 }
 
+export interface SearchInputProps {
+  testId: string;
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+}
+
+/** The search input above a list of files. */
+export function SearchInput({ testId, value, placeholder, onChange, onKeyDown }: SearchInputProps) {
+  const { colors } = useTheme();
+  return (
+    <input
+      data-testid={testId}
+      type="search"
+      value={value}
+      placeholder={placeholder}
+      spellCheck={false}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={onKeyDown}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        boxSizing: "border-box",
+        padding: "4px 8px",
+        fontSize: 11,
+        fontFamily: "inherit",
+        color: colors.text,
+        backgroundColor: colors.bg,
+        border: `1px solid ${colors.border}`,
+        borderRadius: 5,
+        outline: "none",
+      }}
+    />
+  );
+}
+
 export interface SearchBarProps {
   /** The input's test id; the toggles' are it with -regex, -case and -contents. */
   testId: string;
@@ -69,31 +106,9 @@ export interface SearchBarProps {
 /** The search input, with the content search's toggles beside it: regex
  * and match case while it searches contents, and the contents toggle. */
 export function SearchBar({ testId, query, onQuery, placeholders, contentsTips, contentMode, onContentMode, regex, onRegex, caseSensitive, onCaseSensitive, onKeyDown }: SearchBarProps) {
-  const { colors } = useTheme();
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 4, padding: "2px 8px 4px", flexShrink: 0 }}>
-      <input
-        data-testid={testId}
-        type="search"
-        value={query}
-        placeholder={contentMode ? placeholders.contents : placeholders.names}
-        spellCheck={false}
-        onChange={(e) => onQuery(e.target.value)}
-        onKeyDown={onKeyDown}
-        style={{
-          flex: 1,
-          minWidth: 0,
-          boxSizing: "border-box",
-          padding: "4px 8px",
-          fontSize: 11,
-          fontFamily: "inherit",
-          color: colors.text,
-          backgroundColor: colors.bg,
-          border: `1px solid ${colors.border}`,
-          borderRadius: 5,
-          outline: "none",
-        }}
-      />
+      <SearchInput testId={testId} value={query} placeholder={contentMode ? placeholders.contents : placeholders.names} onChange={onQuery} onKeyDown={onKeyDown} />
       {contentMode && (
         <>
           <SearchToggle
