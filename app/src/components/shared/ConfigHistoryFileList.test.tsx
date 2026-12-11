@@ -85,6 +85,64 @@ describe("ConfigHistoryFileList", () => {
     expect(onSelect).toHaveBeenLastCalledWith("notes.md");
   });
 
+  describe("width", () => {
+    const KEY = "loop-config-history-files-width";
+    const list = () => screen.getByTestId("config-history-files");
+    const handle = () => screen.getByTestId("config-history-files-resize");
+
+    beforeEach(() => localStorage.removeItem(KEY));
+    afterEach(() => {
+      localStorage.removeItem(KEY);
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      ["320px by default", null, "320px"],
+      ["the width kept", "410", "410px"],
+      ["the default when the one kept is no number", "wide", "320px"],
+      ["no less than the minimum", "20", "180px"],
+      ["no more than the maximum", "5000", "600px"],
+    ])("is %s", (_name, kept, want) => {
+      if (kept) localStorage.setItem(KEY, kept);
+      renderList();
+      expect(list().style.width).toBe(want);
+    });
+
+    it.each([
+      ["wider to the left", 1400, -100, "420px"],
+      ["narrower to the right", 1400, 60, "260px"],
+      ["down to the minimum", 1400, 900, "180px"],
+      ["up to the maximum", 1400, -900, "600px"],
+      ["up to half the panel", 900, -900, "450px"],
+    ])("drags %s and keeps it", (_name, panel, dx, want) => {
+      renderList();
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return { width: this === list() ? 320 : panel } as DOMRect;
+      });
+      fireEvent.mouseDown(handle(), { clientX: 1000 });
+      fireEvent.mouseMove(document, { clientX: 1000 + dx });
+      expect(list().style.width).toBe(want);
+      fireEvent.mouseUp(document);
+      // The drag is over, so the pointer no longer resizes.
+      fireEvent.mouseMove(document, { clientX: 990 });
+      expect(list().style.width).toBe(want);
+      expect(`${localStorage.getItem(KEY)}px`).toBe(want);
+    });
+
+    it("shows the handle under the pointer and through a drag", () => {
+      renderList();
+      const bar = () => (handle().firstElementChild as HTMLElement).style.backgroundColor;
+      expect(bar()).toBe("transparent");
+      fireEvent.mouseEnter(handle());
+      expect(bar()).not.toBe("transparent");
+      fireEvent.mouseDown(handle());
+      fireEvent.mouseLeave(handle());
+      expect(bar()).not.toBe("transparent");
+      fireEvent.mouseUp(document);
+      expect(bar()).toBe("transparent");
+    });
+  });
+
   it("says when nothing matches, and Escape clears only the search", async () => {
     const { user, onSelect } = renderList();
     const onWindowKey = vi.fn();

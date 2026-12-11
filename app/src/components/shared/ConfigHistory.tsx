@@ -57,14 +57,32 @@ export function ConfigHistory({
   // The same for history fetches, which a file change starts.
   const loadSeq = useRef(0);
 
+  const select = useCallback((id: number, other: number | null) => {
+    setMessage(null);
+    setAgainst(other);
+    const seq = ++fetchSeq.current;
+    fetchConfigRevision(id, other ?? undefined)
+      .then((rev) => {
+        if (seq === fetchSeq.current) setSelected(rev);
+      })
+      .catch((e) => {
+        if (seq === fetchSeq.current) setMessage(e.message ?? "Failed to load the revision");
+      });
+  }, []);
+
+  // Lists the history and shows its newest revision.
   const load = useCallback(() => {
     const seq = ++loadSeq.current;
+    const picked = fetchSeq.current;
     fetchConfigHistory(channelId, file === CONFIG_FILE ? undefined : file)
       .then((h) => {
         if (seq !== loadSeq.current) return;
         setPath(h.path);
         setMissing(!!h.missing);
         setRevisions(h.revisions);
+        const newest = h.revisions[0];
+        // Keeps a revision picked from the old list while this one loaded.
+        if (newest && picked === fetchSeq.current) select(newest.id, null);
       })
       .catch((e) => {
         if (seq === loadSeq.current) setRevisions([]);
@@ -75,7 +93,7 @@ export function ConfigHistory({
         if (seq === loadSeq.current) setFiles(f.files.map((x) => x.file).filter((x) => x !== CONFIG_FILE));
       })
       .catch(logErr("fetching config history files"));
-  }, [channelId, file]);
+  }, [channelId, file, select]);
 
   useEffect(() => {
     fetchSeq.current++;
@@ -92,19 +110,6 @@ export function ConfigHistory({
     setPath("");
     setMissing(false);
     setFile(next);
-  };
-
-  const select = (id: number, other: number | null) => {
-    setMessage(null);
-    setAgainst(other);
-    const seq = ++fetchSeq.current;
-    fetchConfigRevision(id, other ?? undefined)
-      .then((rev) => {
-        if (seq === fetchSeq.current) setSelected(rev);
-      })
-      .catch((e) => {
-        if (seq === fetchSeq.current) setMessage(e.message ?? "Failed to load the revision");
-      });
   };
 
   const handleRestore = async (rev: ConfigRevision) => {
@@ -251,10 +256,10 @@ export function ConfigHistory({
                   <div data-testid="config-history-diff-caption" style={{ color: colors.textDim, fontSize: 11, marginBottom: 6 }}>
                     {fromId === undefined ? `#${selected.id}, the oldest revision, in full` : `Changes from #${fromId} to #${selected.id}`}
                   </div>
-                  <UnifiedDiff diff={selected.diff} testId="config-history-diff" style={{ fontSize: 11, margin: 0, flex: 1, minHeight: 0, maxHeight: "none", overflow: "auto" }} />
+                  <UnifiedDiff diff={selected.diff} testId="config-history-diff" wrap lineNumbers style={{ fontSize: 11, margin: 0, flex: 1, minHeight: 0, maxHeight: "none", overflow: "auto" }} />
                 </>
               ) : (
-                <div style={{ color: message ? colors.error : colors.textDim }}>{message ?? "Select a revision to see what it changed."}</div>
+                <div style={{ color: message ? colors.error : colors.textDim }}>{message ?? "Loading..."}</div>
               )}
             </div>
           </div>

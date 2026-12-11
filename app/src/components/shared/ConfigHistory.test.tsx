@@ -99,7 +99,6 @@ describe("ConfigHistory", () => {
     expect(items()[1]!.textContent).toContain("+1");
     expect(items()[2]!.textContent).toContain("First seen");
     expect(screen.getByText("/cfg/config.json")).toBeTruthy();
-    expect(screen.getByText("Select a revision to see what it changed.")).toBeTruthy();
     expect(fileRows()).toEqual(["config.json", "templates/a.md"]);
     expect(fileRow("config.json").getAttribute("aria-current")).toBe("true");
   });
@@ -153,6 +152,32 @@ describe("ConfigHistory", () => {
     expect(against).toHaveLength(3);
     expect(against[1]!).toContain("#3 · Settings (current) · ");
     expect(against[2]!).toContain("#1 · First seen · ");
+  });
+
+  it("shows the newest revision of the config, then of each file picked", async () => {
+    historyMock.mockImplementation(async (_ch, file) => history(file ? { path: `/cfg/${file}`, revisions: [{ ...revs[0]!, id: 9 }] } : {}));
+    const { user } = renderHistory();
+    expect(screen.getByText("Loading...")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("config-history-diff").textContent).toContain("+line 3"));
+    expect(screen.getByTestId("config-history-diff-caption").textContent).toBe("Changes from #2 to #3");
+    await user.click(fileRow("templates/a.md"));
+    await waitFor(() => expect(screen.getByTestId("config-history-diff").textContent).toContain("+line 9"));
+    expect(revisionMock.mock.calls).toEqual([
+      [3, undefined],
+      [9, undefined],
+    ]);
+  });
+
+  it("keeps a revision picked while the history loads again", async () => {
+    const { user, rerender } = renderHistory();
+    await screen.findByTestId("config-history-diff");
+    const reload = deferred<ConfigHistoryData>();
+    historyMock.mockReturnValueOnce(reload.promise);
+    rerender({ refreshKey: 1 });
+    await user.click(items()[1]!);
+    await act(async () => reload.resolve(history()));
+    expect(screen.getByTestId("config-history-diff").textContent).toContain("+line 2");
+    expect(revisionMock).toHaveBeenCalledTimes(2);
   });
 
   it("shows the oldest revision in full", async () => {
@@ -213,8 +238,6 @@ describe("ConfigHistory", () => {
   it("shows a revision that failed to load, with a fallback message", async () => {
     revisionMock.mockRejectedValueOnce(new Error("gone")).mockRejectedValueOnce({});
     const { user } = renderHistory();
-    await waitFor(() => expect(items()).toHaveLength(3));
-    await user.click(items()[1]!);
     await waitFor(() => expect(screen.getByText("gone")).toBeTruthy());
     await user.click(items()[2]!);
     await waitFor(() => expect(screen.getByText("Failed to load the revision")).toBeTruthy());
@@ -223,9 +246,9 @@ describe("ConfigHistory", () => {
   it("keeps the latest revision when an earlier fetch finishes last", async () => {
     const slow = deferred<ConfigRevision>();
     const slowFail = deferred<ConfigRevision>();
-    revisionMock.mockReturnValueOnce(slow.promise).mockReturnValueOnce(slowFail.promise);
     const { user } = renderHistory();
-    await waitFor(() => expect(items()).toHaveLength(3));
+    await screen.findByTestId("config-history-diff");
+    revisionMock.mockReturnValueOnce(slow.promise).mockReturnValueOnce(slowFail.promise);
     await user.click(items()[1]!);
     await user.click(items()[2]!);
     await user.click(items()[0]!);
@@ -239,6 +262,8 @@ describe("ConfigHistory", () => {
   });
 
   it("restores the config, reloads the history and tells the parent", async () => {
+    const restored: ConfigRevisionSummary = { id: 4, source: "restore:2", created_at: "2026-01-04T00:00:00Z", added: 1, removed: 1 };
+    historyMock.mockResolvedValueOnce(history()).mockResolvedValueOnce(history({ revisions: [restored, ...revs] }));
     const { user, onRestored } = renderHistory();
     await waitFor(() => expect(items()).toHaveLength(3));
     await user.click(items()[1]!);
@@ -246,7 +271,8 @@ describe("ConfigHistory", () => {
     expect(restoreMock).toHaveBeenCalledWith(2);
     await waitFor(() => expect(onRestored).toHaveBeenCalledOnce());
     expect(historyMock).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Select a revision to see what it changed.")).toBeTruthy();
+    // The revision the restore made is the one shown next.
+    await waitFor(() => expect(screen.getByTestId("config-history-diff").textContent).toContain("+line 4"));
   });
 
   it("restores another file without asking the parent to re-fetch the config", async () => {

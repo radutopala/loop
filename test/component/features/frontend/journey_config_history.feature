@@ -17,9 +17,9 @@ Feature: Config History Journey
     When I open the settings panel and select "History"
     Then I wait for text "Global Config History" to appear
 
-    # A revision shows what it changed from the one before it.
-    When I click config history revision "second"
-    Then the element "[data-testid='config-history-diff-caption']" should contain text "Changes from #{rev:first} to #{rev:second}"
+    # The newest revision shows at first, with what it changed from the one
+    # before it.
+    And the element "[data-testid='config-history-diff-caption']" should contain text "Changes from #{rev:first} to #{rev:second}"
     And the element "[data-testid='config-history-diff']" should contain text "+// bdd journey second"
     # The diff fills the panel instead of a fixed short box.
     And I wait for "[data-testid='config-history-diff']" to be at least 400px tall
@@ -55,8 +55,9 @@ Feature: Config History Journey
     Then I wait up to "10s" for "[data-testid='config-history-file'][data-file='config.json']" to disappear
     When I click on "[data-testid='config-history-file'][data-file='templates/bdd-journey.md']"
     Then I wait for "[data-testid='config-history-missing']" to be visible
-    When I click config history revision "prompt"
-    Then the element "[data-testid='config-history-diff']" should contain text "+bdd journey prompt"
+    # Its newest revision shows without picking it.
+    And the element "[data-testid='config-history-diff-caption']" should contain text "#{rev:prompt}"
+    And the element "[data-testid='config-history-diff']" should contain text "+bdd journey prompt"
     When I click button "Restore this version" in the settings panel
     Then I wait up to "10s" for "[data-testid='config-history-missing']" to disappear
     And the global loop file "templates/bdd-journey.md" should contain "bdd journey prompt"
