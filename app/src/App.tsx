@@ -114,6 +114,7 @@ export default function App() {
       initialFontSizes={desktop?.font_sizes ? { ...DEFAULT_FONT_SIZES, ...desktop.font_sizes } : undefined}
       initialIslands={desktop?.islands ?? true}
       initialHiddenPills={desktop?.hidden_pills}
+      initialSendMode={desktop?.send_mode}
     >
       {isInboxWindow() ? <InboxView /> : <AppInner />}
     </ThemeProvider>

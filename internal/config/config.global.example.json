@@ -311,7 +311,8 @@
   //    "editor": 13,
   //    "panels": 12
   //  },
-  //  "hidden_pills": [] // sidebar pills to hide: gate, rev, ask, plan, trust, ci, conflict, comment
+  //  "hidden_pills": [], // sidebar pills to hide: gate, rev, ask, plan, trust, ci, conflict, comment
+  //  "send_mode": "queue" // how a message meets a running agent: "queue", "add", "steer"; another agent's send_message adds instead of steering
   //},
 
   // Extra environment variables passed to all containers

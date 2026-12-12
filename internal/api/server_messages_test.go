@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/radutopala/loop/internal/apiauth"
 	"github.com/radutopala/loop/internal/bot"
+	"github.com/radutopala/loop/internal/config"
 	"github.com/radutopala/loop/internal/db"
 )
 
@@ -464,11 +466,48 @@ func (s *ServerSuite) TestSendMessageDelivery() {
 	}
 }
 
+func (s *ServerSuite) TestSendMessageChosenDelivery() {
+	tests := []struct {
+		name    string
+		cfg     *config.Config
+		loadErr error
+		added   bool
+	}{
+		{name: "add is added", cfg: &config.Config{Desktop: config.DesktopConfig{SendMode: "add"}}, added: true},
+		{name: "steer is added, not steered", cfg: &config.Config{Desktop: config.DesktopConfig{SendMode: "steer"}}, added: true},
+		{name: "queue is queued", cfg: &config.Config{Desktop: config.DesktopConfig{SendMode: "queue"}}},
+		{name: "no mode is queued", cfg: &config.Config{}},
+		{name: "an unreadable config is queued", loadErr: os.ErrPermission},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			handler := new(MockIncomingMessageHandler)
+			canceller := new(MockRunCanceller)
+			s.srv.SetIncomingMessageHandler(handler)
+			s.srv.SetRunCanceller(canceller)
+			s.srv.configs.load = func() (*config.Config, error) { return tc.cfg, tc.loadErr }
+			s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1"}, nil).Maybe()
+			if tc.added {
+				handler.On("HandleIncomingMessageAdded", mock.Anything, "ch-1", "", "fyi", "").Return().Once()
+			} else {
+				handler.On("HandleIncomingMessage", mock.Anything, "ch-1", "", "fyi", "").Return().Once()
+			}
+
+			rec := s.testRequest("POST", "/api/messages", `{"channel_id":"ch-1","content":"fyi","delivery":"chosen"}`)
+
+			require.Equal(s.T(), http.StatusNoContent, rec.Code)
+			handler.AssertExpectations(s.T())
+			canceller.AssertNotCalled(s.T(), "CancelActiveRun", mock.Anything)
+		})
+	}
+}
+
 func (s *ServerSuite) TestSendMessageBadDelivery() {
 	for _, body := range []string{
 		`{"channel_id":"ch-1","content":"x","delivery":"later"}`,
 		`{"channel_id":"ch-1","content":"x","delivery":"add","interrupt":true}`,
 		`{"channel_id":"ch-1","content":"x","delivery":"queue","interrupt":true}`,
+		`{"channel_id":"ch-1","content":"x","delivery":"chosen","interrupt":true}`,
 	} {
 		handler := new(MockIncomingMessageHandler)
 		s.srv.SetIncomingMessageHandler(handler)

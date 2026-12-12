@@ -801,7 +801,8 @@ The desktop app's [editor](editor.md#editor-settings): whether the file tree fol
     "editor": 13,
     "panels": 12
   },
-  "hidden_pills": []
+  "hidden_pills": [],
+  "send_mode": "queue"
 }
 ```
 
@@ -812,6 +813,7 @@ The desktop app's [editor](editor.md#editor-settings): whether the file tree fol
 | `desktop.stop_daemon_on_quit` | `bool` | `false` | Uninstalls the daemon service on quit. Re-installed on next app launch. |
 | `desktop.font_sizes` | `object` | See above | Per-area font size overrides (in px). Keys: `sidebar`, `chat`, `terminal`, `editor`, `panels`. |
 | `desktop.hidden_pills` | `[]string` | `[]` | Sidebar pills that neither show nor count as [needing you](sidebar.md#showing-only-what-needs-you). Any of `gate`, `rev`, `ask`, `plan`, `trust`, `ci`, `conflict`, `comment`. Also set by right-clicking the sidebar's bell. |
+| `desktop.send_mode` | `string` | `"queue"` | How a message meets a running agent: `"queue"`, `"add"` or `"steer"` (see [Send Mode](chat.md#send-mode-queue-add-steer)). Also set from the composer's send chip. A message another agent sends with `send_message` follows it too, with `"steer"` read as `"add"`. |
 
 These settings are global-only (not available in project configs). Changes are applied live when saving the config — no restart required. `preview_tabs` and `auto_save_on_blur` were desktop settings before; they are [editor settings](#editor) now, and an upgrade moves them there.
 

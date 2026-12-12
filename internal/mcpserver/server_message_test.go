@@ -21,6 +21,8 @@ func (s *MCPServerSuite) TestSendMessageSuccess() {
 		require.Contains(s.T(), string(body), `"channel_id":"ch-1"`)
 		require.Contains(s.T(), string(body), `"content":"hello world"`)
 		require.Contains(s.T(), string(body), `"from_channel_id":"test-channel"`)
+		// Another channel gets the composer's send mode.
+		require.Contains(s.T(), string(body), `"delivery":"chosen"`)
 		return noContentResponse(http.StatusNoContent), nil
 	}
 
@@ -37,6 +39,8 @@ func (s *MCPServerSuite) TestSendMessageDefaultsToCurrentChannel() {
 		body, _ := io.ReadAll(req.Body)
 		require.Contains(s.T(), string(body), `"channel_id":"test-channel"`)
 		require.Contains(s.T(), string(body), `"content":"hi"`)
+		// The agent's own channel queues it as a follow-up turn.
+		require.NotContains(s.T(), string(body), `"delivery"`)
 		return noContentResponse(http.StatusNoContent), nil
 	}
 

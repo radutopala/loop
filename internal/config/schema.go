@@ -1309,6 +1309,14 @@ func buildSchema(goos string) *ConfigSchema {
 						Items:       &SchemaProperty{Type: "string", Enum: []any{"gate", "rev", "ask", "plan", "trust", "ci", "conflict", "comment"}},
 						XOrder:      3,
 					},
+					"send_mode": {
+						Type:        "string",
+						Title:       "Send Mode",
+						Description: "How a message meets a running agent: queued behind its run, added to its running turn, or steering it. Also picked from the composer's send chip. A message another agent sends follows it too, adding instead of steering.",
+						Enum:        []any{"queue", "add", "steer"},
+						Default:     "queue",
+						XOrder:      4,
+					},
 				},
 			},
 

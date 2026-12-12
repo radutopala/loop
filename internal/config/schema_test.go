@@ -372,6 +372,12 @@ func (s *SchemaSuite) TestDesktopNestedObject() {
 	require.NotNil(s.T(), pills)
 	require.Equal(s.T(), "array", pills.Type)
 	require.Equal(s.T(), []any{"gate", "rev", "ask", "plan", "trust", "ci", "conflict", "comment"}, pills.Items.Enum)
+
+	// The composer's send modes, as app/src/api/channels.ts MessageDelivery lists them.
+	sendMode := prop.Properties["send_mode"]
+	require.NotNil(s.T(), sendMode)
+	require.Equal(s.T(), []any{"queue", "add", "steer"}, sendMode.Enum)
+	require.Equal(s.T(), "queue", sendMode.Default)
 }
 
 func (s *SchemaSuite) TestGatesNestedObject() {
