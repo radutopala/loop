@@ -12,11 +12,6 @@ import (
 	"github.com/cucumber/godog"
 )
 
-const (
-	pprofBlockStart = "// bdd pprof start"
-	pprofBlockEnd   = "// bdd pprof end"
-)
-
 // pprofSyncWait is how long the daemon may take to pick up a pprof config
 // change: it re-reads the config every 5s.
 const pprofSyncWait = 15 * time.Second
@@ -24,32 +19,53 @@ const pprofSyncWait = 15 * time.Second
 // setGlobalPprofConfig saves the global config through the API with its
 // pprof block set to settings, replacing the block an earlier call added.
 func (tc *TestContext) setGlobalPprofConfig(settings *godog.DocString) error {
-	_, raw, err := tc.globalConfigFile()
-	if err != nil {
-		return err
-	}
-	raw = withoutPprofBlock(raw)
-	open := strings.Index(raw, "{")
-	if open < 0 {
-		return fmt.Errorf("global config isn't an object: %q", raw)
-	}
-	return tc.saveGlobalConfig(raw[:open+1] + "\n" + pprofBlockStart + "\n\"pprof\": " + strings.TrimSpace(settings.Content) + ",\n" + pprofBlockEnd + "\n" + raw[open+1:])
+	return tc.setGlobalConfigBlock("pprof", settings.Content)
 }
 
 // removeGlobalPprofConfig drops the block setGlobalPprofConfig added, so
 // later scenarios see the global config without it.
 func (tc *TestContext) removeGlobalPprofConfig() error {
+	return tc.removeGlobalConfigBlock("pprof")
+}
+
+// setGlobalConfigBlock saves the global config through the API with its
+// key block set to settings, first in the object, replacing the block an
+// earlier call added.
+func (tc *TestContext) setGlobalConfigBlock(key, settings string) error {
 	_, raw, err := tc.globalConfigFile()
 	if err != nil {
 		return err
 	}
-	return tc.saveGlobalConfig(withoutPprofBlock(raw))
+	raw = withoutConfigBlock(raw, key)
+	open := strings.Index(raw, "{")
+	if open < 0 {
+		return fmt.Errorf("global config isn't an object: %q", raw)
+	}
+	start, end := configBlockMarks(key)
+	return tc.saveGlobalConfig(raw[:open+1] + "\n" + start + "\n\"" + key + "\": " + strings.TrimSpace(settings) + ",\n" + end + "\n" + raw[open+1:])
 }
 
-// withoutPprofBlock returns raw without the block setGlobalPprofConfig added.
-func withoutPprofBlock(raw string) string {
-	if start, end := strings.Index(raw, pprofBlockStart), strings.Index(raw, pprofBlockEnd); start >= 0 && end > start {
-		return raw[:start] + raw[end+len(pprofBlockEnd)+1:]
+// removeGlobalConfigBlock drops the key block setGlobalConfigBlock added.
+func (tc *TestContext) removeGlobalConfigBlock(key string) error {
+	_, raw, err := tc.globalConfigFile()
+	if err != nil {
+		return err
+	}
+	return tc.saveGlobalConfig(withoutConfigBlock(raw, key))
+}
+
+// configBlockMarks are the comments around the key block
+// setGlobalConfigBlock adds.
+func configBlockMarks(key string) (string, string) {
+	return "// bdd " + key + " start", "// bdd " + key + " end"
+}
+
+// withoutConfigBlock returns raw without the key block setGlobalConfigBlock
+// added.
+func withoutConfigBlock(raw, key string) string {
+	startMark, endMark := configBlockMarks(key)
+	if start, end := strings.Index(raw, startMark), strings.Index(raw, endMark); start >= 0 && end > start {
+		return raw[:start] + raw[end+len(endMark)+1:]
 	}
 	return raw
 }

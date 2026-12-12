@@ -112,7 +112,8 @@ func (s *IntegrationSuite) TestPRLookupMigration() {
 	}
 	_, err = store.db.ExecContext(ctx, `INSERT INTO channel_prs VALUES ('ch-1', 'feat/a', '{"number":1}', ?), ('ch-2', 'main', '', ?)`, at, at)
 	require.NoError(s.T(), err)
-	_, err = store.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version >= ?`, first)
+	last := slices.IndexFunc(migrations, func(m migration) bool { return m.sql == `DROP TABLE channel_prs` })
+	_, err = store.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version >= ? AND version <= ?`, first, last)
 	require.NoError(s.T(), err)
 
 	require.NoError(s.T(), RunMigrations(ctx, store.writer))

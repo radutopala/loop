@@ -257,14 +257,38 @@ func (s *GitlabForgeSuite) TestLogAndRerun() {
 func (s *GitlabForgeSuite) TestUnresolvedThreads() {
 	disc := "api projects/" + glPID + "/merge_requests/5/discussions?per_page=100"
 	r := &scriptRunner{out: map[string]string{disc: `[
-		{"id": "d1", "notes": [{"resolvable": true, "resolved": false}, {"resolvable": true, "resolved": false}]},
+		{"id": "d1", "notes": [
+			{"id": 1, "body": "why?", "author": {"id": 7, "username": "rev"}, "created_at": "2026-12-01T10:00:00Z", "resolvable": true, "resolved": false,
+			 "position": {"new_path": "a.go", "new_line": 4, "old_path": "a.go", "old_line": 3}},
+			{"id": 2, "body": "changed this line in version 2", "system": true, "resolvable": true, "resolved": false},
+			{"id": 3, "body": "because", "author": {"id": 8}, "created_at": "2026-12-01T11:00:00Z", "resolvable": true, "resolved": false}
+		]},
 		{"id": "d2", "notes": [{"resolvable": true, "resolved": true}]},
 		{"id": "d3", "notes": [{"resolvable": false, "resolved": false}]},
-		{"id": "d4", "notes": [{"resolvable": true, "resolved": true}, {"resolvable": true, "resolved": false}]}
+		{"id": "d4", "notes": [
+			{"id": 4, "author": {"id": 7}, "resolvable": true, "resolved": true},
+			{"id": 5, "body": "gone?", "author": {"id": 7}, "resolvable": true, "resolved": false,
+			 "position": {"new_path": "b.go", "new_line": 0, "old_path": "b.go", "old_line": 9}}
+		]}
 	]`}}
-	ids, err := s.client(r).UnresolvedThreads(context.Background(), s.ref)
+	ref := s.ref
+	ref.URL = "https://gitlab.example.com/group/sub/project/-/merge_requests/5"
+	threads, err := s.client(r).UnresolvedThreads(context.Background(), ref)
 	require.NoError(s.T(), err)
-	require.Equal(s.T(), []string{"d1", "d4"}, ids)
+	require.Equal(s.T(), []forge.ReviewThread{
+		{ID: "d1", Path: "a.go", Line: 4, Comments: []forge.ReviewComment{
+			{ID: "1", Author: "rev", AuthorID: "7", Body: "why?", URL: ref.URL + "#note_1", CreatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+			{ID: "3", AuthorID: "8", Body: "because", URL: ref.URL + "#note_3", CreatedAt: time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)},
+		}},
+		{ID: "d4", Path: "b.go", Line: 9, Comments: []forge.ReviewComment{
+			{ID: "4", AuthorID: "7", URL: ref.URL + "#note_4"},
+			{ID: "5", AuthorID: "7", Body: "gone?", URL: ref.URL + "#note_5"},
+		}},
+	}, threads)
+
+	threads, err = s.client(r).UnresolvedThreads(context.Background(), s.ref)
+	require.NoError(s.T(), err)
+	require.Empty(s.T(), threads[0].Comments[0].URL, "no link without the MR's")
 
 	_, err = s.client(&scriptRunner{errs: map[string]error{disc: errors.New("gone")}}).UnresolvedThreads(context.Background(), s.ref)
 	require.ErrorContains(s.T(), err, "gone")
@@ -274,6 +298,52 @@ func (s *GitlabForgeSuite) TestUnresolvedThreads() {
 	bad := s.client(&scriptRunner{})
 	bad.originURL = func(context.Context, string) (string, error) { return "", errors.New("no origin") }
 	_, err = bad.UnresolvedThreads(context.Background(), s.ref)
+	require.ErrorContains(s.T(), err, "no origin")
+}
+
+func (s *GitlabForgeSuite) TestCanWrite() {
+	member := "api projects/" + glPID + "/members/all/7"
+	tests := []struct {
+		name  string
+		user  string
+		out   string
+		err   error
+		want  bool
+		fails string
+	}{
+		{name: "developer", user: "7", out: `{"access_level": 30}`, want: true},
+		{name: "maintainer", user: "7", out: `{"access_level": 40}`, want: true},
+		{name: "reporter", user: "7", out: `{"access_level": 20}`},
+		{name: "not a member", user: "7", err: errors.New("glab: 404 Not Found")},
+		{name: "not a user id", user: "rev"},
+		{name: "api error", user: "7", err: errors.New("boom"), fails: "boom"},
+		{name: "unparsable", user: "7", out: "{", fails: "parsing the project member"},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			r := &scriptRunner{out: map[string]string{member: tc.out}, errs: map[string]error{member: tc.err}}
+			got, err := s.client(r).CanWrite(context.Background(), s.ref, tc.user)
+			if tc.fails != "" {
+				require.ErrorContains(s.T(), err, tc.fails)
+				return
+			}
+			require.NoError(s.T(), err)
+			require.Equal(s.T(), tc.want, got)
+		})
+	}
+
+	r := &scriptRunner{out: map[string]string{member: `{"access_level": 30}`}}
+	c := s.client(r)
+	for range 2 {
+		ok, err := c.CanWrite(context.Background(), s.ref, "7")
+		require.NoError(s.T(), err)
+		require.True(s.T(), ok)
+	}
+	require.Len(s.T(), r.calls, 1, "cached")
+
+	bad := s.client(&scriptRunner{})
+	bad.originURL = func(context.Context, string) (string, error) { return "", errors.New("no origin") }
+	_, err := bad.CanWrite(context.Background(), s.ref, "7")
 	require.ErrorContains(s.T(), err, "no origin")
 }
 

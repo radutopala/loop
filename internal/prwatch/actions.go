@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/radutopala/loop/internal/config"
 	"github.com/radutopala/loop/internal/events"
 	"github.com/radutopala/loop/internal/forge"
 )
@@ -144,9 +145,15 @@ func (w *Watcher) Flags(ctx context.Context) (map[string]events.PRFlags, error) 
 	return out, nil
 }
 
-// SetAutoFix overrides the config's auto_fix for the thread; nil goes back
-// to the config's.
-func (w *Watcher) SetAutoFix(ctx context.Context, channelID string, on *bool) error {
+// ErrUnknownEvent is returned for a PR event Loop doesn't have.
+var ErrUnknownEvent = errors.New("unknown PR event")
+
+// SetEvent turns the PR event on or off for the thread, over the config;
+// nil goes back to the config's.
+func (w *Watcher) SetEvent(ctx context.Context, channelID, event string, on *bool) error {
+	if !slices.Contains(config.PREvents, event) {
+		return fmt.Errorf("%w: %q", ErrUnknownEvent, event)
+	}
 	e := w.entry(channelID)
 	e.lock.Lock()
 	defer e.lock.Unlock()
@@ -154,7 +161,14 @@ func (w *Watcher) SetAutoFix(ctx context.Context, channelID string, on *bool) er
 	if err != nil {
 		return err
 	}
-	st.AutoFix = on
+	if on == nil {
+		delete(st.EventOverrides, event)
+	} else {
+		if st.EventOverrides == nil {
+			st.EventOverrides = map[string]bool{}
+		}
+		st.EventOverrides[event] = *on
+	}
 	if err := w.Store.SavePRState(ctx, st); err != nil {
 		return err
 	}
@@ -191,7 +205,7 @@ func (w *Watcher) FixNow(ctx context.Context, channelID string) error {
 		return err
 	}
 	st.Failed = fcs
-	prompt, hash := w.prompt(ctx, f, t, ci.HeadSHA, fcs)
+	prompt, hash := w.prompt(ctx, f, t, st, ci, fcs)
 	w.sendFix(ctx, e, st, ci.HeadSHA, hash, prompt, events.PRReasonFixAsked)
 	if err := w.Store.SavePRState(ctx, st); err != nil {
 		return err

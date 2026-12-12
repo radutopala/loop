@@ -535,7 +535,7 @@ Also emitted by [`POST /api/channels/{id}/rename`](api.md#post-apichannelsidrena
 
 ### `channel.pr`
 
-The status of a thread's PR/MR changed: its checks, an auto-fix sent or stopped, or a merge armed or done (see [pr.md](pr.md)). Broadcast globally, and only when something changed, so the sidebar's `ci` / `ci…`, `cnf` and `cmt` pills and the Git panel's PR/MR tab update without re-fetching. An event with only `channel_id` means the branch no longer has a PR/MR.
+The status of a thread's PR/MR changed: its checks, a prompt sent to the agent or stopped, or a merge armed or done (see [pr.md](pr.md)). Broadcast globally, and only when something changed, so the sidebar's `ci` / `ci…`, `cnf` and `cmt` pills and the Git panel's PR/MR tab update without re-fetching. An event with only `channel_id` means the branch no longer has a PR/MR.
 
 **Payload schema:**
 
@@ -553,8 +553,11 @@ The status of a thread's PR/MR changed: its checks, an auto-fix sent or stopped,
   "merge_state": "blocked",
   "auto_merge": false,
   "pr_attention": "failed",
-  "auto_fix": false,
-  "auto_fix_default": true,
+  "events": {
+    "checks_failed": {"enabled": false, "default": true},
+    "conflict": {"enabled": false, "default": false},
+    "comments": {"enabled": false, "default": false}
+  },
   "attempts": 0,
   "max_attempts": 3,
   "reason": "not_agent_commit",
@@ -582,11 +585,10 @@ The status of a thread's PR/MR changed: its checks, an auto-fix sent or stopped,
 | `merge_methods`    | array  | The methods the repo allows; omitted once merged or closed |
 | `merge_method`     | string | The method a merge would use now |
 | `pr_attention`     | string | `failed` (lights the `ci` pill), `fixing` (`ci…`), `conflict` (`cnf`) or empty |
-| `auto_fix`         | bool   | The thread's effective auto-fix setting |
-| `auto_fix_default` | bool   | The config's `pr.auto_fix` |
-| `attempts`         | int    | Fixes sent for the current failure streak |
+| `events`           | object | Each [PR event](pr.md#events) (`checks_failed`, `conflict`, `comments`): `enabled`, the thread's effective switch, and `default`, the config's |
+| `attempts`         | int    | Failure and conflict prompts sent since the checks last passed |
 | `max_attempts`     | int    | The config's `pr.max_attempts` |
-| `reason`           | string | Why the watcher last acted as it did on the failure: `not_agent_commit`, `auto_fix_off`, `max_attempts`, `no_new_commit`, `same_failure`, `infra_rerun`, `infra_again`, `fix_sent`, `fix_asked` or `alerted_elsewhere` (see [pr.md](pr.md#the-git-panel)); omitted when the checks pass or a new head's checks start running |
+| `reason`           | string | Why the watcher last acted as it did on the failure or conflict: `not_agent_commit`, `auto_fix_off`, `max_attempts`, `no_new_commit`, `same_failure`, `infra_rerun`, `infra_again`, `fix_sent`, `fix_asked`, `conflict_sent` or `alerted_elsewhere` (see [pr.md](pr.md#the-git-panel)); omitted when the checks pass or a new head's checks start running |
 | `checkout_sha`     | string | The commit the thread's checkout is at; omitted when it can't be read |
 | `unresolved_threads` | int  | The PR/MR's unresolved review threads; omitted when none (see [pr.md](pr.md#unresolved-review-threads)) |
 | `alert`            | string | A new failure that needs the owner (a merge conflict and review threads show in the sidebar and PR/MR tab only). It also adds a notification, so it's set on one event only, and on one thread's when threads share the PR/MR (see [pr.md](pr.md#what-happens-on-a-failure)) |

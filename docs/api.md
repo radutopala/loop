@@ -2540,8 +2540,11 @@ The status of the channel's PR/MR, as the last [`channel.pr`](events.md#channelp
     "merge_methods": ["squash", "merge"],
     "merge_method": "squash",
     "pr_attention": "fixing",
-    "auto_fix": true,
-    "auto_fix_default": true,
+    "events": {
+      "checks_failed": {"enabled": true, "default": true},
+      "conflict": {"enabled": false, "default": false},
+      "comments": {"enabled": true, "default": false}
+    },
     "attempts": 1,
     "max_attempts": 3,
     "reason": "fix_sent",
@@ -2555,7 +2558,7 @@ The status of the channel's PR/MR, as the last [`channel.pr`](events.md#channelp
 
 ### `POST /api/channels/{id}/pr/fix`
 
-Sends the PR/MR's current failure to the thread's agent now, whoever made the commit and whatever the auto-fix guards say. Returns `204`.
+Sends the PR/MR's current failure to the thread's agent now, whoever made the commit and whatever the guards say. Returns `204`.
 
 **Errors:** `404` when the branch has no PR/MR, `409` when no check failed (a merge conflict alone is never sent), `502` when the forge can't be read.
 
@@ -2576,18 +2579,18 @@ The tail of the log of a failed check, one of the `failed` the status last repor
 
 **Errors:** `404` when the branch has no PR/MR or `check` isn't one of the failed checks, `502` when the forge can't be read.
 
-### `PUT /api/channels/{id}/pr/auto-fix`
+### `PUT /api/channels/{id}/pr/events/{event}`
 
-Overrides `pr.auto_fix` for the thread. Returns `204`.
+Turns a [PR event](pr.md#events) on or off for the thread, overriding `pr.events.{event}.enabled`. `event` is `checks_failed`, `conflict` or `comments`. Returns `204`.
 
 **Request body:**
 ```json
-{"auto_fix": false}
+{"enabled": false}
 ```
 
 `null` drops the override, so the config's setting applies again.
 
-**Errors:** `400` for a malformed body, `502` when the setting can't be saved.
+**Errors:** `400` for a malformed body, `404` for an unknown event, `502` when the setting can't be saved.
 
 ### `POST /api/channels/{id}/pr/merge`
 

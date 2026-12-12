@@ -35,12 +35,13 @@ const (
 var Methods = []string{"squash", "merge", "rebase"}
 
 // Ref addresses one PR/MR: the checkout the CLI runs in, the account it
-// runs as (a gh user, or a glab config dir; "" for the CLI's own) and the
-// PR number or MR IID.
+// runs as (a gh user, or a glab config dir; "" for the CLI's own), the PR
+// number or MR IID, and its web page.
 type Ref struct {
 	Dir     string
 	Account string
 	Number  int
+	URL     string
 }
 
 // CheckSummary counts a head's checks. A cancelled or skipped check counts
@@ -88,6 +89,28 @@ func (c FailedCheck) Label() string {
 	return c.Group + " / " + c.Name
 }
 
+// ReviewThread is an unresolved review thread (GitHub) or discussion
+// (GitLab), with its comments oldest first. Path and Line are where it is
+// in the diff, empty for a discussion on the whole MR.
+type ReviewThread struct {
+	ID       string
+	Path     string
+	Line     int
+	Comments []ReviewComment
+}
+
+// ReviewComment is one comment of a review thread. Author is the
+// author's username, AuthorID what CanWrite takes: the login (GitHub) or
+// the user id (GitLab).
+type ReviewComment struct {
+	ID        string
+	Author    string
+	AuthorID  string
+	Body      string
+	URL       string
+	CreatedAt time.Time
+}
+
 // MergeSettings is what a repo allows: the forge's own auto-merge, and the
 // merge methods, in Methods order.
 type MergeSettings struct {
@@ -102,9 +125,11 @@ type Forge interface {
 	// Log returns the tail of the check's failure log.
 	Log(ctx context.Context, ref Ref, c FailedCheck) (string, error)
 	Rerun(ctx context.Context, ref Ref, c FailedCheck) error
-	// UnresolvedThreads returns the ids of the PR/MR's unresolved review
-	// threads (GitHub) or discussions (GitLab).
-	UnresolvedThreads(ctx context.Context, ref Ref) ([]string, error)
+	// UnresolvedThreads returns the PR/MR's unresolved review threads
+	// (GitHub) or discussions (GitLab).
+	UnresolvedThreads(ctx context.Context, ref Ref) ([]ReviewThread, error)
+	// CanWrite reports whether the comment author can push to the repo.
+	CanWrite(ctx context.Context, ref Ref, author string) (bool, error)
 	MergeSettings(ctx context.Context, ref Ref) (MergeSettings, error)
 	EnableAutoMerge(ctx context.Context, ref Ref, method string) error
 	DisableAutoMerge(ctx context.Context, ref Ref) error
@@ -162,39 +187,43 @@ func LogHash(log string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// settingsTTL is how long a repo's merge settings are reused.
-const settingsTTL = 10 * time.Minute
+// cacheTTL is how long a Cache keeps a value.
+const cacheTTL = 10 * time.Minute
 
-// SettingsCache keeps each repo's merge settings for ten minutes. The zero
-// value is ready to use.
-type SettingsCache struct {
+// Cache keeps values by key for ten minutes, such as a repo's merge
+// settings. The zero value is ready to use.
+type Cache[V any] struct {
 	mu      sync.Mutex
-	entries map[string]settingsEntry
+	entries map[string]cacheEntry[V]
 }
 
-type settingsEntry struct {
-	settings MergeSettings
-	at       time.Time
+// SettingsCache keeps each repo's merge settings.
+type SettingsCache = Cache[MergeSettings]
+
+type cacheEntry[V any] struct {
+	value V
+	at    time.Time
 }
 
-// Get returns key's settings as of now, from fetch when they're not cached
-// or are stale. A fetch error isn't cached.
-func (c *SettingsCache) Get(key string, now time.Time, fetch func() (MergeSettings, error)) (MergeSettings, error) {
+// Get returns key's value as of now, from fetch when it isn't cached or is
+// stale. A fetch error isn't cached.
+func (c *Cache[V]) Get(key string, now time.Time, fetch func() (V, error)) (V, error) {
 	c.mu.Lock()
 	e, ok := c.entries[key]
 	c.mu.Unlock()
-	if ok && now.Sub(e.at) < settingsTTL {
-		return e.settings, nil
+	if ok && now.Sub(e.at) < cacheTTL {
+		return e.value, nil
 	}
-	s, err := fetch()
+	v, err := fetch()
 	if err != nil {
-		return MergeSettings{}, err
+		var zero V
+		return zero, err
 	}
 	c.mu.Lock()
 	if c.entries == nil {
-		c.entries = map[string]settingsEntry{}
+		c.entries = map[string]cacheEntry[V]{}
 	}
-	c.entries[key] = settingsEntry{settings: s, at: now}
+	c.entries[key] = cacheEntry[V]{value: v, at: now}
 	c.mu.Unlock()
-	return s, nil
+	return v, nil
 }

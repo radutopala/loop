@@ -36,7 +36,7 @@ const statusChannels = `[
 func (s *MCPServerSuite) TestChannelStatusTree() {
 	s.httpClient.doFunc = statusAPI(statusChannels, map[string]string{
 		"root":         `{"present":true,"pr":{"kind":"pr","number":1,"checks":{"total":2}}}`,
-		"test-channel": `{"present":true,"pr":{"kind":"pr","number":12,"url":"https://example.com/pull/12","checks":{"total":3,"failed":1},"failed":[{"name":"lint"}],"reason":"auto_fix_off"}}`,
+		"test-channel": `{"present":true,"pr":{"kind":"pr","number":12,"url":"https://example.com/pull/12","checks":{"total":3,"failed":1},"failed":[{"name":"lint"}],"reason":"auto_fix_off","events":{"checks_failed":{"enabled":false,"default":true},"conflict":{},"comments":{"enabled":true,"default":true}}}}`,
 	})
 
 	text, isError := s.callTool("channel_status", map[string]any{})
@@ -55,7 +55,8 @@ func (s *MCPServerSuite) TestChannelStatusTree() {
       path: /work/loop/.worktrees/feat-x
       branch: feat/x (from main)
       pr: #12 ✗ 1 failing · https://example.com/pull/12
-      ci: ✗ 1 failing (lint) Auto-fix is off for this thread.
+      events: checks_failed off (this thread), conflict off, comments on
+      ci: ✗ 1 failing (lint) Sending failed checks to the agent is off for this thread.
       cmt: 2 unresolved review threads
       commit: abc1234
       sync: ↑3 ↓1 vs main
@@ -169,7 +170,21 @@ func (s *MCPServerSuite) TestChannelStatusPRLines() {
 			name: "fixing with nothing failing",
 			ch:   statusChannel{PRAttention: "fixing"},
 			pr:   &statusPR{Number: 1, Reason: "fix_sent"},
-			want: []string{"pr: #1 no checks", "ci: agent fixing Auto-fix sent the failure to the agent."},
+			want: []string{"pr: #1 no checks", "ci: agent fixing Loop sent the failure to the agent."},
+		},
+		{
+			name: "a conflict sent to the agent",
+			ch:   statusChannel{PRAttention: "fixing"},
+			pr:   &statusPR{Number: 1, MergeState: "conflict", BaseRef: "main", Reason: "conflict_sent"},
+			want: []string{"pr: #1 ⚠ conflicts", "conflict: with main, agent fixing"},
+		},
+		{
+			name: "a merged PR's events aren't listed",
+			pr: &statusPR{Number: 1, Merged: true, Events: map[string]struct {
+				Enabled bool `json:"enabled"`
+				Default bool `json:"default"`
+			}{"checks_failed": {Enabled: true, Default: true}}},
+			want: []string{"pr: #1 merged"},
 		},
 		{
 			name: "conflict with its base",
@@ -214,14 +229,15 @@ func (s *MCPServerSuite) TestChannelStatusPRChip() {
 
 func (s *MCPServerSuite) TestChannelStatusReasonText() {
 	reasons := map[string]string{
-		"not_agent_commit":  "The head commit isn't one this thread's agent made, so auto-fix leaves it to you.",
-		"auto_fix_off":      "Auto-fix is off for this thread.",
-		"max_attempts":      "Auto-fix stopped after 3 attempts.",
+		"not_agent_commit":  "The head commit isn't one this thread's agent made, so it's left to you.",
+		"auto_fix_off":      "Sending failed checks to the agent is off for this thread.",
+		"max_attempts":      "Loop stopped sending fixes after 3 attempts.",
 		"no_new_commit":     "The last fix pushed no new commit.",
 		"same_failure":      "The same failure came back after a fix.",
 		"infra_rerun":       "The checks failed for runner reasons, so Loop re-ran them.",
 		"infra_again":       "The checks failed for runner reasons again after a re-run.",
-		"fix_sent":          "Auto-fix sent the failure to the agent.",
+		"fix_sent":          "Loop sent the failure to the agent.",
+		"conflict_sent":     "Loop sent the conflict to the agent.",
 		"fix_asked":         "Fix it sent the failure to the agent.",
 		"alerted_elsewhere": "Another thread that shares this PR/MR shows the failure.",
 		"":                  "",

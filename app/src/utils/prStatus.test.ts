@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { PRStatus } from "../api/pr";
 import {
   isPRMessage,
-  prAutoFixLabel,
-  prAutoFixToggle,
   prCanFix,
   prCanRerun,
   prChip,
   prConflictText,
+  prEventHint,
+  prEventLabel,
+  prEventSwitch,
+  prEventToggle,
   prLabel,
   prMergeActions,
   prMergeMethod,
@@ -25,8 +27,7 @@ const base: PRStatus = {
   merge_state: "clean",
   auto_merge: false,
   pr_attention: "",
-  auto_fix: true,
-  auto_fix_default: true,
+  events: { checks_failed: { enabled: true, default: true } },
   attempts: 0,
   max_attempts: 3,
 };
@@ -114,14 +115,15 @@ describe("prConflictText", () => {
 
 describe("prReasonText", () => {
   it.each([
-    [ci({ reason: "not_agent_commit" }), "The head commit isn't one this thread's agent made, so auto-fix leaves it to you."],
-    [ci({ reason: "auto_fix_off" }), "Auto-fix is off for this thread."],
-    [ci({ reason: "max_attempts", attempts: 3 }), "Auto-fix stopped after 3 attempts."],
+    [ci({ reason: "not_agent_commit" }), "The head commit isn't one this thread's agent made, so it's left to you."],
+    [ci({ reason: "auto_fix_off" }), "Sending failed checks to the agent is off for this thread."],
+    [ci({ reason: "max_attempts", attempts: 3 }), "Loop stopped sending fixes after 3 attempts."],
     [ci({ reason: "no_new_commit" }), "The last fix pushed no new commit."],
     [ci({ reason: "same_failure" }), "The same failure came back after a fix."],
     [ci({ reason: "infra_rerun" }), "The checks failed for runner reasons, so Loop re-ran them."],
     [ci({ reason: "infra_again" }), "The checks failed for runner reasons again after a re-run."],
-    [ci({ reason: "fix_sent" }), "Auto-fix sent the failure to the agent."],
+    [ci({ reason: "fix_sent" }), "Loop sent the failure to the agent."],
+    [ci({ reason: "conflict_sent" }), "Loop sent the conflict to the agent."],
     [ci({ reason: "fix_asked" }), "Fix it sent the failure to the agent."],
     [ci({ reason: "alerted_elsewhere" }), "Another thread that shares this PR/MR shows the failure."],
     [ci({}), ""],
@@ -166,15 +168,25 @@ describe("prCanFix", () => {
   });
 });
 
-describe("auto-fix toggle", () => {
+describe("PR event toggles", () => {
+  const sw = (enabled: boolean, dflt: boolean) => ({ enabled, default: dflt });
   it.each([
-    { name: "on, as configured", d: ci({}), label: "Auto-fix failed checks: on", flip: false },
-    { name: "off, as configured", d: ci({ auto_fix: false, auto_fix_default: false }), label: "Auto-fix failed checks: off", flip: true },
-    { name: "turned off", d: ci({ auto_fix: false }), label: "Auto-fix failed checks: off (default on)", flip: null },
-    { name: "turned on", d: ci({ auto_fix_default: false }), label: "Auto-fix failed checks: on (default off)", flip: null },
-  ])("$name", ({ d, label, flip }) => {
-    expect(prAutoFixLabel(d)).toBe(label);
-    expect(prAutoFixToggle(d)).toBe(flip);
+    { name: "on, as configured", d: ci({}), ev: "checks_failed" as const, label: "Send failed checks: on", flip: false },
+    { name: "off, as configured", d: ci({ events: { conflict: sw(false, false) } }), ev: "conflict" as const, label: "Send conflicts: off", flip: true },
+    { name: "turned off", d: ci({ events: { comments: sw(false, true) } }), ev: "comments" as const, label: "Send review comments: off (default on)", flip: null },
+    { name: "turned on", d: ci({ events: { comments: sw(true, false) } }), ev: "comments" as const, label: "Send review comments: on (default off)", flip: null },
+    { name: "not reported", d: ci({ events: undefined }), ev: "conflict" as const, label: "Send conflicts: off", flip: true },
+  ])("$name", ({ d, ev, label, flip }) => {
+    expect(prEventLabel(d, ev)).toBe(label);
+    expect(prEventToggle(d, ev)).toBe(flip);
+  });
+
+  it("falls back to off when the watcher hasn't reported the event", () => {
+    expect(prEventSwitch(ci({ events: {} }), "comments")).toEqual({ enabled: false, default: false });
+  });
+
+  it.each(["checks_failed", "conflict", "comments"] as const)("explains %s, headed by its name", (ev) => {
+    expect(prEventHint(ev).split("\n")[0]).toBe(prEventLabel(ci({ events: {} }), ev).split(":")[0]);
   });
 });
 

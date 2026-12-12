@@ -548,11 +548,15 @@ func buildSchema(goos string) *ConfigSchema {
 				Type:     "object",
 				XSection: "PR",
 				Properties: map[string]*SchemaProperty{
-					"auto_fix": {
-						Type:        "boolean",
-						Title:       "Auto-fix",
-						Description: "Send a failing check on the agent's own commit back to the thread's agent to fix. On by default.",
-						Default:     true,
+					"events": {
+						Type:   "object",
+						Title:  "Events",
+						XOrder: 1,
+						Properties: map[string]*SchemaProperty{
+							PREventChecksFailed: prEventSchema("Failed checks", "Send a failing check on the agent's own commit back to the thread's agent to fix. On by default.", true, 1),
+							PREventConflict:     prEventSchema("Conflict", "Send the agent a prompt when its PR/MR conflicts with the base branch. Off by default.", false, 2),
+							PREventComments:     prEventSchema("Review comments", "Send the agent new review comments from people with write access to the repo. Off by default.", false, 3),
+						},
 					},
 					"max_attempts": {
 						Type:         "integer",
@@ -1529,6 +1533,31 @@ func buildSchema(goos string) *ConfigSchema {
 						},
 					},
 				},
+			},
+		},
+	}
+}
+
+// prEventSchema is the schema of one PR event: its switch and its text.
+func prEventSchema(title, description string, on bool, order int) *SchemaProperty {
+	return &SchemaProperty{
+		Type:   "object",
+		Title:  title,
+		XOrder: order,
+		Properties: map[string]*SchemaProperty{
+			"enabled": {Type: "boolean", Title: "Enabled", Description: description, Default: on, XOrder: 1},
+			"prompt": {
+				Type:        "string",
+				Title:       "Prompt",
+				Description: "The prompt the agent gets, a Go template (see docs/pr.md). Empty: the built-in one.",
+				XWidget:     "textarea",
+				XOrder:      2,
+			},
+			"prompt_path": {
+				Type:        "string",
+				Title:       "Prompt Path",
+				Description: "A file under ~/.loop/pr-events/ holding the prompt, in place of Prompt.",
+				XOrder:      3,
 			},
 		},
 	}

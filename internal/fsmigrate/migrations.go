@@ -383,6 +383,14 @@ var migrations = []Migration{
 		Description: "refresh container/ files: a channel's Docker shell history",
 		Apply:       refreshContainerFiles,
 	},
+	{
+		// Failed checks are one of the PR events that send the thread's
+		// agent a prompt now, beside a merge conflict and review comments:
+		// pr.auto_fix is pr.events.checks_failed.enabled. The trust a
+		// project's pr block had carries over.
+		Description: "move pr.auto_fix to pr.events.checks_failed.enabled",
+		Apply:       movePRAutoFix,
+	},
 }
 
 // adoptProjectConfigs trusts the project config of every project checkout
@@ -2076,4 +2084,143 @@ func moveEditorPrefsIn(root *hujson.Object) bool {
 		editor.Members = append(editor.Members, m)
 	}
 	return true
+}
+
+func movePRAutoFix(_ context.Context, c *Ctx) error {
+	if err := eachConfig(c, movePRAutoFixAt); err != nil {
+		return err
+	}
+	if c.RenameTrustedField == nil {
+		return nil
+	}
+	return c.RenameTrustedField("pr.auto_fix", "pr.events.checks_failed.enabled")
+}
+
+// commentedAutoFix matches a commented-out auto_fix line, as the example
+// configs have in their commented-out pr block.
+var commentedAutoFix = regexp.MustCompile(`(?m)^(\s*//\s*)"auto_fix"(\s*:\s*)(true|false)`)
+
+// movePRAutoFixAt moves pr.auto_fix of a config to
+// pr.events.checks_failed.enabled, in its place and with its comments, and
+// rewrites the commented-out copy. A config that sets the new key already
+// keeps it and loses auto_fix. The file is untouched when there is nothing
+// to move.
+func movePRAutoFixAt(sys System, configPath string) error {
+	v, err := loadHJSONAt(sys, configPath)
+	if err != nil || v == nil {
+		return err
+	}
+	rootObj, ok := v.Value.(*hujson.Object)
+	if !ok {
+		return fmt.Errorf("parsing %s: expected JSON object at top level", configPath)
+	}
+
+	changed := false
+	if pr, ok := memberObject(rootObj, "pr"); ok {
+		changed = moveAutoFixIn(pr)
+	}
+	for _, e := range valueExtras(v) {
+		if moved := commentedAutoFix.ReplaceAll(*e, []byte(`$1"events"$2{"checks_failed": {"enabled": $3}}`)); !bytes.Equal(moved, *e) {
+			*e = moved
+			changed = true
+		}
+	}
+
+	if !changed {
+		return nil
+	}
+	if err := atomicWriteConfig(sys, configPath, v.Pack(), 0644); err != nil {
+		return fmt.Errorf("writing %s: %w", configPath, err)
+	}
+	return nil
+}
+
+// moveAutoFixIn moves the auto_fix members of the pr object pr to
+// events.checks_failed.enabled, and reports whether it had any. Without an
+// events object the auto_fix member turns into one; with one, the value
+// joins it unless it sets checks_failed.enabled already.
+func moveAutoFixIn(pr *hujson.Object) bool {
+	changed := false
+	for i := objectMemberIndex(pr, "auto_fix"); i >= 0; i = objectMemberIndex(pr, "auto_fix") {
+		changed = true
+		val := pr.Members[i].Value
+		events, ok := memberObject(pr, "events")
+		if !ok {
+			if findObjectMember(pr, "events") != nil {
+				deleteMember(pr, i) // events isn't an object: the config is broken there already
+				continue
+			}
+			m := &pr.Members[i]
+			m.Name.Value = hujson.String("events")
+			m.Value.Value = &hujson.Object{Members: []hujson.ObjectMember{{
+				Name: hujson.Value{Value: hujson.String("checks_failed")},
+				Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: &hujson.Object{Members: []hujson.ObjectMember{{
+					Name:  hujson.Value{Value: hujson.String("enabled")},
+					Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: val.Value},
+				}}}},
+			}}}
+			continue
+		}
+		deleteMember(pr, i)
+		failed, ok := memberObject(events, "checks_failed")
+		if !ok {
+			if findObjectMember(events, "checks_failed") == nil {
+				events.Members = append(events.Members, hujson.ObjectMember{
+					Name: hujson.Value{BeforeExtra: memberSeparator(events), Value: hujson.String("checks_failed")},
+					Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: &hujson.Object{Members: []hujson.ObjectMember{{
+						Name:  hujson.Value{Value: hujson.String("enabled")},
+						Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: val.Value},
+					}}}},
+				})
+			}
+			continue
+		}
+		if findObjectMember(failed, "enabled") == nil {
+			failed.Members = append(failed.Members, hujson.ObjectMember{
+				Name:  hujson.Value{BeforeExtra: memberSeparator(failed), Value: hujson.String("enabled")},
+				Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: val.Value},
+			})
+		}
+	}
+	return changed
+}
+
+// memberObject returns obj's member name when it is an object.
+func memberObject(obj *hujson.Object, name string) (*hujson.Object, bool) {
+	v := findObjectMember(obj, name)
+	if v == nil {
+		return nil, false
+	}
+	o, ok := v.Value.(*hujson.Object)
+	return o, ok
+}
+
+// memberSeparator is the whitespace before a member appended to obj: what
+// its last member has before its name, or a space when it has none.
+func memberSeparator(obj *hujson.Object) hujson.Extra {
+	if n := len(obj.Members); n > 0 {
+		if b := string(obj.Members[n-1].Name.BeforeExtra); strings.Contains(b, "\n") {
+			return hujson.Extra(b[strings.LastIndex(b, "\n"):])
+		}
+	}
+	return hujson.Extra(" ")
+}
+
+// valueExtras returns every comment and whitespace run in v.
+func valueExtras(v *hujson.Value) []*hujson.Extra {
+	out := []*hujson.Extra{&v.BeforeExtra, &v.AfterExtra}
+	switch c := v.Value.(type) {
+	case *hujson.Object:
+		out = append(out, &c.AfterExtra)
+		for i := range c.Members {
+			out = append(out, valueExtras(&c.Members[i].Name)...)
+			out = append(out, valueExtras(&c.Members[i].Value)...)
+		}
+	case *hujson.Array:
+		out = append(out, &c.AfterExtra)
+		for i := range c.Elements {
+			out = append(out, valueExtras(&c.Elements[i])...)
+		}
+	}
+	return out
 }

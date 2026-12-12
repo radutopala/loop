@@ -50,7 +50,10 @@ export function rowInfoLines(channel: Channel, pr?: PRInfo | null, prStatus?: PR
 function prAttentionLines(channel: Channel, status?: PRStatus | null): RowInfoLine[] {
   const lines: RowInfoLine[] = [];
   const attention = channel.pr_attention;
-  if (attention === "failed" || attention === "fixing") {
+  const base = `with ${status?.base_ref || "its base"}`;
+  if (attention === "fixing" && status?.reason === "conflict_sent") {
+    lines.push({ key: "conflict", value: base, detail: "agent fixing" });
+  } else if (attention === "failed" || attention === "fixing") {
     const fixing = attention === "fixing" ? "agent fixing" : "";
     if (status) {
       const names = (status.failed ?? []).map((f) => f.name).join(", ");
@@ -61,7 +64,7 @@ function prAttentionLines(channel: Channel, status?: PRStatus | null): RowInfoLi
       lines.push({ key: "ci", value: fixing || "failed" });
     }
   }
-  if (attention === "conflict") lines.push({ key: "conflict", value: `with ${status?.base_ref || "its base"}`, detail: "yours to resolve" });
+  if (attention === "conflict") lines.push({ key: "conflict", value: base, detail: "yours to resolve" });
   const threads = channel.unresolved_threads ?? 0;
   if (threads > 0) lines.push({ key: "cmt", value: `${threads} unresolved review thread${threads === 1 ? "" : "s"}` });
   return lines;

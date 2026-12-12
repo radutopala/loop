@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"os"
@@ -1063,9 +1064,10 @@ func (s *TrustSuite) TestAdoptContainerImage() {
 
 func (s *TrustSuite) TestRenameField() {
 	tests := []struct {
-		name  string
-		trust string // the trust file; "" for none
-		want  string // the trust file after; "" when it must be untouched
+		name     string
+		from, to string // "" for ci and pr
+		trust    string // the trust file; "" for none
+		want     string // the trust file after; "" when it must be untouched
 	}{
 		{name: "no trust file"},
 		{name: "no project has the field", trust: `{"/proj": {"fields": {"mounts": ["/a:/a"]}, "trusted_at": "2026-09-30T00:00:00Z"}}`},
@@ -1079,6 +1081,25 @@ func (s *TrustSuite) TestRenameField() {
 			trust: `{"/proj": {"fields": {"ci": {"auto_fix": false}, "pr": {"auto_fix": true}}, "trusted_at": "2026-09-30T00:00:00Z"}}`,
 			want:  `{"/proj": {"fields": {"pr": {"auto_fix": true}}, "trusted_at": "2026-09-30T00:00:00Z"}}`,
 		},
+		{
+			name: "moved into a new object", from: "pr.auto_fix", to: "pr.events.checks_failed.enabled",
+			trust: `{"/proj": {"fields": {"pr": {"auto_fix": false, "poll_sec": 5}}, "trusted_at": "2026-09-30T00:00:00Z"}}`,
+			want:  `{"/proj": {"fields": {"pr": {"events": {"checks_failed": {"enabled": false}}, "poll_sec": 5}}, "trusted_at": "2026-09-30T00:00:00Z"}}`,
+		},
+		{
+			name: "moved out of an object it empties", from: "pr.events.checks_failed.enabled", to: "auto_fix",
+			trust: `{"/proj": {"fields": {"pr": {"events": {"checks_failed": {"enabled": false}}}}, "trusted_at": "2026-09-30T00:00:00Z"}}`,
+			want:  `{"/proj": {"fields": {"auto_fix": false}, "trusted_at": "2026-09-30T00:00:00Z"}}`,
+		},
+		{
+			name: "the new place wins", from: "pr.auto_fix", to: "pr.events.checks_failed.enabled",
+			trust: `{"/proj": {"fields": {"pr": {"auto_fix": false, "events": {"checks_failed": {"enabled": true}}}}, "trusted_at": "2026-09-30T00:00:00Z"}}`,
+			want:  `{"/proj": {"fields": {"pr": {"events": {"checks_failed": {"enabled": true}}}}, "trusted_at": "2026-09-30T00:00:00Z"}}`,
+		},
+		{
+			name: "no project has the nested field", from: "pr.auto_fix", to: "pr.events.checks_failed.enabled",
+			trust: `{"/proj": {"fields": {"pr": {"poll_sec": 5}}, "trusted_at": "2026-09-30T00:00:00Z"}}`,
+		},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -1089,7 +1110,8 @@ func (s *TrustSuite) TestRenameField() {
 			if tt.want == "" {
 				s.store.writeFile = func(string, []byte, os.FileMode) error { return errors.New("must not write") }
 			}
-			require.NoError(s.T(), s.store.RenameField("ci", "pr"))
+			from, to := cmp.Or(tt.from, "ci"), cmp.Or(tt.to, "pr")
+			require.NoError(s.T(), s.store.RenameField(from, to))
 			if tt.want == "" {
 				if tt.trust == "" {
 					require.NotContains(s.T(), s.files, trustPath)
@@ -1105,9 +1127,9 @@ func (s *TrustSuite) TestRenameField() {
 
 func (s *TrustSuite) TestRenameFieldKeepsTrust() {
 	// As the trust file was before the rename.
-	s.files[trustPath] = []byte(`{"/proj": {"fields": {"ci": {"auto_fix": false}}, "trusted_at": "2026-09-30T00:00:00Z"}}`)
-	s.project(`{"pr": {"auto_fix": false}}`)
-	require.NoError(s.T(), s.store.RenameField("ci", "pr"))
+	s.files[trustPath] = []byte(`{"/proj": {"fields": {"pr": {"auto_fix": false}}, "trusted_at": "2026-09-30T00:00:00Z"}}`)
+	s.project(`{"pr": {"events": {"checks_failed": {"enabled": false}}}}`)
+	require.NoError(s.T(), s.store.RenameField("pr.auto_fix", "pr.events.checks_failed.enabled"))
 	st, err := s.store.Status("/proj")
 	require.NoError(s.T(), err)
 	require.True(s.T(), st.Trusted)
@@ -1115,14 +1137,18 @@ func (s *TrustSuite) TestRenameFieldKeepsTrust() {
 
 func (s *TrustSuite) TestRenameFieldErrors() {
 	tests := []struct {
-		name    string
-		trust   string
-		write   error
-		wantErr string
+		name     string
+		from, to string // "" for ci and pr
+		trust    string
+		write    error
+		wantErr  string
 	}{
 		{name: "trust file isn't JSON", trust: "not json", wantErr: "parsing /cfg/loop/project-trust.json"},
 		{name: "trusted fields aren't an object", trust: `{"/proj": {"fields": ["ci"]}}`, wantErr: "parsing the trusted config of /proj"},
 		{name: "trust file can't be written", trust: `{"/proj": {"fields": {"ci": {}}}}`, write: errors.New("boom"), wantErr: "writing /cfg/loop/project-trust.json.tmp"},
+		{name: "the old path runs through a value", from: "ci.auto_fix", trust: `{"/proj": {"fields": {"ci": true}}}`, wantErr: "moving ci.auto_fix in the trusted config of /proj: ci is not an object"},
+		{name: "the new path runs through a value", from: "ci", to: "pr.events", trust: `{"/proj": {"fields": {"ci": {}, "pr": 1}}}`, wantErr: "moving ci in the trusted config of /proj: pr is not an object"},
+		{name: "the new path runs through a nested value", from: "ci", to: "pr.events.x", trust: `{"/proj": {"fields": {"ci": {}, "pr": {"events": 1}}}}`, wantErr: "events is not an object"},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -1131,7 +1157,7 @@ func (s *TrustSuite) TestRenameFieldErrors() {
 			if tt.write != nil {
 				s.store.writeFile = func(string, []byte, os.FileMode) error { return tt.write }
 			}
-			require.ErrorContains(s.T(), s.store.RenameField("ci", "pr"), tt.wantErr)
+			require.ErrorContains(s.T(), s.store.RenameField(cmp.Or(tt.from, "ci"), cmp.Or(tt.to, "pr")), tt.wantErr)
 		})
 	}
 }

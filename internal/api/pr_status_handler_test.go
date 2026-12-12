@@ -37,8 +37,8 @@ func (m *mockPRWatcher) Flags(ctx context.Context) (map[string]events.PRFlags, e
 	return fl, args.Error(1)
 }
 
-func (m *mockPRWatcher) SetAutoFix(ctx context.Context, channelID string, on *bool) error {
-	return m.Called(ctx, channelID, on).Error(0)
+func (m *mockPRWatcher) SetEvent(ctx context.Context, channelID, event string, on *bool) error {
+	return m.Called(ctx, channelID, event, on).Error(0)
 }
 
 func (m *mockPRWatcher) FixNow(ctx context.Context, channelID string) error {
@@ -79,7 +79,7 @@ func (s *ServerSuite) prMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/channels/{id}/pr/fix", s.srv.handleChannelPRFix)
 	mux.HandleFunc("POST /api/channels/{id}/pr/rerun", s.srv.handleChannelPRRerun)
 	mux.HandleFunc("GET /api/channels/{id}/pr/log", s.srv.handleChannelPRLog)
-	mux.HandleFunc("PUT /api/channels/{id}/pr/auto-fix", s.srv.handleChannelPRAutoFix)
+	mux.HandleFunc("PUT /api/channels/{id}/pr/events/{event}", s.srv.handleChannelPREvent)
 	mux.HandleFunc("POST /api/channels/{id}/pr/merge", s.srv.handlePRMerge)
 	mux.HandleFunc("DELETE /api/channels/{id}/pr/merge", s.srv.handlePRMergeCancel)
 	return mux
@@ -98,7 +98,7 @@ func (s *ServerSuite) TestPRRoutesNotConfigured() {
 		{"POST", "/api/channels/th-1/pr/fix"},
 		{"POST", "/api/channels/th-1/pr/rerun"},
 		{"GET", "/api/channels/th-1/pr/log?check=9"},
-		{"PUT", "/api/channels/th-1/pr/auto-fix"},
+		{"PUT", "/api/channels/th-1/pr/events/conflict"},
 		{"POST", "/api/channels/th-1/pr/merge"},
 		{"DELETE", "/api/channels/th-1/pr/merge"},
 	} {
@@ -146,11 +146,17 @@ func (s *ServerSuite) TestChannelPRActions() {
 			setup: func(ci *mockPRWatcher) { ci.On("Log", mock.Anything, "th-1", "9").Return("", prwatch.ErrNoCheck) }, want: http.StatusNotFound},
 		{name: "log the forge can't read", method: "GET", path: "/api/channels/th-1/pr/log?check=9",
 			setup: func(ci *mockPRWatcher) { ci.On("Log", mock.Anything, "th-1", "9").Return("", errors.New("gh")) }, want: http.StatusBadGateway},
-		{name: "auto-fix on", method: "PUT", path: "/api/channels/th-1/pr/auto-fix", body: `{"auto_fix":true}`,
-			setup: func(ci *mockPRWatcher) { ci.On("SetAutoFix", mock.Anything, "th-1", &on).Return(nil) }, want: http.StatusNoContent},
-		{name: "auto-fix back to the config's", method: "PUT", path: "/api/channels/th-1/pr/auto-fix", body: `{"auto_fix":null}`,
-			setup: func(ci *mockPRWatcher) { ci.On("SetAutoFix", mock.Anything, "th-1", (*bool)(nil)).Return(nil) }, want: http.StatusNoContent},
-		{name: "auto-fix bad body", method: "PUT", path: "/api/channels/th-1/pr/auto-fix", body: `{`, want: http.StatusBadRequest},
+		{name: "event on", method: "PUT", path: "/api/channels/th-1/pr/events/conflict", body: `{"enabled":true}`,
+			setup: func(ci *mockPRWatcher) { ci.On("SetEvent", mock.Anything, "th-1", "conflict", &on).Return(nil) }, want: http.StatusNoContent},
+		{name: "event back to the config's", method: "PUT", path: "/api/channels/th-1/pr/events/checks_failed", body: `{"enabled":null}`,
+			setup: func(ci *mockPRWatcher) {
+				ci.On("SetEvent", mock.Anything, "th-1", "checks_failed", (*bool)(nil)).Return(nil)
+			}, want: http.StatusNoContent},
+		{name: "unknown event", method: "PUT", path: "/api/channels/th-1/pr/events/merged", body: `{"enabled":true}`,
+			setup: func(ci *mockPRWatcher) {
+				ci.On("SetEvent", mock.Anything, "th-1", "merged", &on).Return(prwatch.ErrUnknownEvent)
+			}, want: http.StatusNotFound},
+		{name: "event bad body", method: "PUT", path: "/api/channels/th-1/pr/events/conflict", body: `{`, want: http.StatusBadRequest},
 		{name: "merge when ready", method: "POST", path: "/api/channels/th-1/pr/merge", body: `{"when_ready":true,"method":"squash"}`,
 			setup: func(ci *mockPRWatcher) { ci.On("Arm", mock.Anything, "th-1", "squash").Return(nil) }, want: http.StatusNoContent},
 		{name: "merge now fails", method: "POST", path: "/api/channels/th-1/pr/merge", body: `{}`,
@@ -220,7 +226,7 @@ func (s *ServerSuite) TestPRTarget() {
 	dir := gitInitRepoWithBranch(s.T(), "feat-ci")
 	s.store.On("GetChannel", mock.Anything, "th-1").Return(&db.Channel{ChannelID: "th-1", DirPath: dir}, nil)
 	s.srv.configs.load = func() (*config.Config, error) {
-		return &config.Config{GitHub: config.GitHubConfig{GHUser: "octo"}, PR: config.PRConfig{AutoFix: false, MaxAttempts: 5, PollSec: 10}}, nil
+		return &config.Config{GitHub: config.GitHubConfig{GHUser: "octo"}, PR: config.PRConfig{MaxAttempts: 5, PollSec: 10}}, nil
 	}
 	gh := new(mockGitHubLookup)
 	s.srv.prLookup.client = gh
@@ -252,11 +258,12 @@ func (s *ServerSuite) TestPRTarget() {
 	t, err = s.srv.PRTarget(ctx, "th-1")
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), &prwatch.Target{
-		Kind:  forge.KindPR,
-		Ref:   forge.Ref{Dir: dir, Account: "octo", Number: 12},
-		URL:   "https://example.com/pr/12",
-		Title: "Fix the thing",
-		PR:    config.PRConfig{AutoFix: false, MaxAttempts: 5, PollSec: 10},
+		Kind:   forge.KindPR,
+		Ref:    forge.Ref{Dir: dir, Account: "octo", Number: 12, URL: "https://example.com/pr/12"},
+		URL:    "https://example.com/pr/12",
+		Title:  "Fix the thing",
+		Branch: "feat-ci",
+		PR:     config.PRConfig{MaxAttempts: 5, PollSec: 10},
 	}, t)
 	gh.AssertExpectations(s.T())
 
@@ -268,6 +275,31 @@ func (s *ServerSuite) TestPRTarget() {
 	t, err = s.srv.PRTarget(ctx, "th-1")
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), config.DefaultPRConfig(), t.PR)
+}
+
+// TestPREventPrompt reads a PR event's own text: its prompt, or its file
+// under the loop dir's pr-events.
+func (s *ServerSuite) TestPREventPrompt() {
+	s.srv.loopDir = "/home/test/.loop"
+	text, err := s.srv.PREventPrompt("conflict", config.PREventConfig{Prompt: "Merge it."})
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), "Merge it.", text)
+
+	var read string
+	s.srv.readFile = func(path string) ([]byte, error) {
+		read = path
+		return []byte("From the file."), nil
+	}
+	text, err = s.srv.PREventPrompt("conflict", config.PREventConfig{PromptPath: "conflict.md"})
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), "From the file.", text)
+	require.Equal(s.T(), "/home/test/.loop/pr-events/conflict.md", read)
+
+	// Without an injected reader, the disk.
+	s.srv.readFile = nil
+	s.srv.loopDir = s.T().TempDir()
+	_, err = s.srv.PREventPrompt("conflict", config.PREventConfig{PromptPath: "missing.md"})
+	require.Error(s.T(), err)
 }
 
 func (s *ServerSuite) TestPRTargetGitLab() {

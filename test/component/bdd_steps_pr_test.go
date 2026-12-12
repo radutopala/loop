@@ -21,6 +21,43 @@ func registerPRSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^(gh|glab) should have been called with "([^"]*)"$`, tc.assertFakeCLICall)
 	ctx.Step(`^a GET to "([^"]*)" should soon have JSON "([^"]*)" equal to "([^"]*)"$`, tc.pollGETJSON)
 	ctx.Step(`^the channel list should soon show the current channel's "([^"]*)" as "([^"]*)"$`, tc.pollChannelListField)
+	ctx.Step(`^I set the global PR config to:$`, func(settings *godog.DocString) error { return tc.setGlobalConfigBlock("pr", settings.Content) })
+	ctx.Step(`^I remove the global PR config$`, func() error { return tc.removeGlobalConfigBlock("pr") })
+	ctx.Step(`^the channel should soon have a message from "([^"]*)" that reads:$`, tc.pollMessageFrom)
+}
+
+// pollMessageFrom lists the current channel's messages until one by
+// author reads want, trailing whitespace aside.
+func (tc *TestContext) pollMessageFrom(author string, want *godog.DocString) error {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if err := tc.doRequest(http.MethodGet, "/api/channels/"+tc.ChannelID+"/messages", ""); err != nil {
+			return err
+		}
+		var page struct {
+			Messages []struct {
+				AuthorID string `json:"author_id"`
+				Content  string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(tc.LastBody, &page); err != nil {
+			return fmt.Errorf("parsing the messages: %w: %s", err, string(tc.LastBody))
+		}
+		var got []string
+		for _, m := range page.Messages {
+			if m.AuthorID != author {
+				continue
+			}
+			if strings.TrimSpace(m.Content) == strings.TrimSpace(want.Content) {
+				return nil
+			}
+			got = append(got, m.Content)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("no message from %s reads %q; theirs: %q", author, want.Content, got)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // prHeadSHA is the head commit the fake forges report.

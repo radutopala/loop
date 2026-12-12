@@ -1,21 +1,24 @@
 import { useState } from "react";
-import { cancelMerge, fixPR, getPRCheckLog, mergePR, type PRFailedCheck, type PRStatus, rerunPRChecks, setPRAutoFix } from "../../api/pr";
+import { cancelMerge, fixPR, getPRCheckLog, mergePR, PR_EVENTS, type PRFailedCheck, type PRStatus, rerunPRChecks, setPREvent } from "../../api/pr";
 import type { ColorPalette } from "../../theme";
 import { fonts } from "../../theme";
 import {
   type PRTone,
-  prAutoFixLabel,
-  prAutoFixToggle,
   prCanFix,
   prCanRerun,
   prChip,
   prConflictText,
+  prEventHint,
+  prEventLabel,
+  prEventSwitch,
+  prEventToggle,
   prLabel,
   prMergeActions,
   prMergeMethod,
   prReasonText,
   prStaleCheckout,
 } from "../../utils/prStatus";
+import { HoverTip } from "../chat/HoverTip";
 
 export function prToneColor(tone: PRTone, colors: ColorPalette): string {
   switch (tone) {
@@ -43,10 +46,10 @@ function openLink(e: React.MouseEvent, url?: string) {
 type LogView = { loading: true } | { loading: false; text: string; error?: boolean };
 
 /**
- * The Git panel's PR/MR tab for the thread's PR/MR: its checks, why auto-fix
- * did what it did, the failed checks linking to the forge with their logs on
- * demand, the auto-fix toggle, "Fix it", "Re-run failed", and the merge
- * buttons. onChanged refetches the status after an action.
+ * The Git panel's PR/MR tab for the thread's PR/MR: its checks, why the
+ * watcher did what it did, the failed checks linking to the forge with their
+ * logs on demand, a toggle per PR event, "Fix it", "Re-run failed", and the
+ * merge buttons. onChanged refetches the status after an action.
  */
 export function PRPanel({ channelId, status, colors, onChanged }: { channelId: string; status: PRStatus; colors: ColorPalette; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -133,20 +136,21 @@ export function PRPanel({ channelId, status, colors, onChanged }: { channelId: s
         )}
         {status.attempts > 0 && (
           <span style={{ color: colors.textDim, fontSize: 11 }}>
-            Auto-fix attempts: {status.attempts}/{status.max_attempts}
+            Fix attempts: {status.attempts}/{status.max_attempts}
           </span>
         )}
       </div>
 
       {open && (
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <label
-            title="Send failed checks on the agent's own commits back to it to fix. Merge conflicts and review threads are left to you."
-            style={{ display: "inline-flex", alignItems: "center", gap: 4, color: colors.textDim, cursor: "pointer", fontSize: 11, marginRight: 4 }}
-          >
-            <input type="checkbox" checked={status.auto_fix} disabled={busy} onChange={() => run(() => setPRAutoFix(channelId, prAutoFixToggle(status)))} />
-            {prAutoFixLabel(status)}
-          </label>
+          {PR_EVENTS.map((ev) => (
+            <HoverTip key={ev} text={prEventHint(ev)}>
+              <label data-testid={`git-panel-pr-event-${ev}`} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: colors.textDim, cursor: "pointer", fontSize: 11, marginRight: 4 }}>
+                <input type="checkbox" checked={prEventSwitch(status, ev).enabled} disabled={busy} onChange={() => run(() => setPREvent(channelId, ev, prEventToggle(status, ev)))} />
+                {prEventLabel(status, ev)}
+              </label>
+            </HoverTip>
+          ))}
           {prCanFix(status) && (
             <button style={btn} disabled={busy} onClick={() => run(() => fixPR(channelId))} title="Send the failure to the agent now">
               Fix it

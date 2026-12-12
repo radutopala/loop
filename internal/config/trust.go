@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -646,10 +647,12 @@ func (s *TrustStore) AdoptContainerImage(dir string) error {
 		})
 }
 
-// RenameField renames the trusted field from to to in every project's
-// trusted version, for a config key Loop renames: the project config's key
-// is renamed too, and the trust it had carries over. A trusted version that
-// has both keeps to's. The trust file is untouched when none has from.
+// RenameField moves the trusted field from to to in every project's
+// trusted version, for a config key Loop renames or moves: the project
+// config's key is moved too, and the trust it had carries over. Both are
+// dotted paths ("pr.auto_fix"); an object left empty by the move goes
+// with it. A trusted version that has both keeps to's. The trust file is
+// untouched when none has from.
 func (s *TrustStore) RenameField(from, to string) error {
 	trustMu.Lock()
 	defer trustMu.Unlock()
@@ -663,14 +666,16 @@ func (s *TrustStore) RenameField(from, to string) error {
 		if err := json.Unmarshal(e.Fields, &fields); err != nil {
 			return fmt.Errorf("parsing the trusted config of %s: %w", dir, err)
 		}
-		v, ok := fields[from]
+		v, ok, err := takeJSONPath(fields, strings.Split(from, "."))
+		if err != nil {
+			return fmt.Errorf("moving %s in the trusted config of %s: %w", from, dir, err)
+		}
 		if !ok {
 			continue
 		}
-		if _, ok := fields[to]; !ok {
-			fields[to] = v
+		if err := putJSONPath(fields, strings.Split(to, "."), v); err != nil {
+			return fmt.Errorf("moving %s in the trusted config of %s: %w", from, dir, err)
 		}
-		delete(fields, from)
 		e.Fields, _ = json.Marshal(fields) // a map of raw JSON always encodes
 		all[dir] = e
 		changed = true
@@ -679,6 +684,57 @@ func (s *TrustStore) RenameField(from, to string) error {
 		return nil
 	}
 	return s.writeAll(all)
+}
+
+// takeJSONPath removes the value at path from m and returns it, dropping
+// the objects on the way that it leaves empty. Not found is not an error,
+// a value on the way that isn't an object is.
+func takeJSONPath(m map[string]json.RawMessage, path []string) (json.RawMessage, bool, error) {
+	raw, ok := m[path[0]]
+	if !ok {
+		return nil, false, nil
+	}
+	if len(path) == 1 {
+		delete(m, path[0])
+		return raw, true, nil
+	}
+	var sub map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &sub); err != nil {
+		return nil, false, fmt.Errorf("%s is not an object", path[0])
+	}
+	v, ok, err := takeJSONPath(sub, path[1:])
+	if !ok || err != nil {
+		return nil, false, err
+	}
+	if len(sub) == 0 {
+		delete(m, path[0])
+	} else {
+		m[path[0]], _ = json.Marshal(sub) // a map of raw JSON always encodes
+	}
+	return v, true, nil
+}
+
+// putJSONPath sets path in m to v, making the objects on the way, unless
+// m has a value there already.
+func putJSONPath(m map[string]json.RawMessage, path []string, v json.RawMessage) error {
+	raw, ok := m[path[0]]
+	if len(path) == 1 {
+		if !ok {
+			m[path[0]] = v
+		}
+		return nil
+	}
+	sub := map[string]json.RawMessage{}
+	if ok {
+		if err := json.Unmarshal(raw, &sub); err != nil {
+			return fmt.Errorf("%s is not an object", path[0])
+		}
+	}
+	if err := putJSONPath(sub, path[1:], v); err != nil {
+		return err
+	}
+	m[path[0]], _ = json.Marshal(sub) // a map of raw JSON always encodes
+	return nil
 }
 
 // TrustedBuild returns the build context of the project in dir as the

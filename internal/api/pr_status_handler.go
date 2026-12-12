@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/radutopala/loop/internal/config"
@@ -24,7 +25,7 @@ type PRWatcher interface {
 	Watch(channelID string)
 	Status(ctx context.Context, channelID string) *events.PREventData
 	Flags(ctx context.Context) (map[string]events.PRFlags, error)
-	SetAutoFix(ctx context.Context, channelID string, on *bool) error
+	SetEvent(ctx context.Context, channelID, event string, on *bool) error
 	FixNow(ctx context.Context, channelID string) error
 	Rerun(ctx context.Context, channelID string) error
 	Log(ctx context.Context, channelID, checkID string) (string, error)
@@ -79,11 +80,12 @@ func (s *Server) PRTarget(ctx context.Context, channelID string) (*prwatch.Targe
 	}
 	cfg := s.configs.merged(dir, parent)
 	t := &prwatch.Target{
-		Kind:  forge.KindPR,
-		Ref:   forge.Ref{Dir: dir, Account: ghUserOf(cfg), Number: resp.PR.Number},
-		URL:   resp.PR.URL,
-		Title: resp.PR.Title,
-		PR:    config.DefaultPRConfig(),
+		Kind:   forge.KindPR,
+		Ref:    forge.Ref{Dir: dir, Account: ghUserOf(cfg), Number: resp.PR.Number, URL: resp.PR.URL},
+		URL:    resp.PR.URL,
+		Title:  resp.PR.Title,
+		Branch: branch,
+		PR:     config.DefaultPRConfig(),
 	}
 	if resp.PR.Kind == forge.KindMR {
 		t.Kind = forge.KindMR
@@ -93,6 +95,16 @@ func (s *Server) PRTarget(ctx context.Context, channelID string) (*prwatch.Targe
 		t.PR = cfg.PR
 	}
 	return t, nil
+}
+
+// PREventPrompt returns the PR event's own text: its prompt, or the file
+// its prompt_path names under {loopDir}/pr-events/.
+func (s *Server) PREventPrompt(event string, c config.PREventConfig) (string, error) {
+	rf := s.readFile
+	if rf == nil {
+		rf = os.ReadFile
+	}
+	return c.ResolvePrompt(event, s.loopDir, rf)
 }
 
 // ChannelHead returns the commit the channel's checkout is on, or "".
@@ -125,10 +137,10 @@ type prLogResponse struct {
 	Log string `json:"log"`
 }
 
-type prAutoFixRequest struct {
-	// AutoFix overrides the config's ci.auto_fix for the thread; null goes
-	// back to the config's.
-	AutoFix *bool `json:"auto_fix"`
+type prEventRequest struct {
+	// Enabled overrides the config's pr.events.<event>.enabled for the
+	// thread; null goes back to the config's.
+	Enabled *bool `json:"enabled"`
 }
 
 type prMergeRequest struct {
@@ -179,16 +191,16 @@ func (s *Server) handleChannelPRLog(w http.ResponseWriter, r *http.Request) {
 	writeHTTPJSON(w, http.StatusOK, prLogResponse{Log: log}, s.logger)
 }
 
-// handleChannelPRAutoFix serves PUT /api/channels/{id}/pr/auto-fix.
-func (s *Server) handleChannelPRAutoFix(w http.ResponseWriter, r *http.Request) {
+// handleChannelPREvent serves PUT /api/channels/{id}/pr/events/{event}.
+func (s *Server) handleChannelPREvent(w http.ResponseWriter, r *http.Request) {
 	if !requireConfigured(w, s.prWatch, prNotConfiguredMsg) {
 		return
 	}
-	var req prAutoFixRequest
+	var req prEventRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	s.prResult(w, s.prWatch.SetAutoFix(r.Context(), r.PathValue("id"), req.AutoFix))
+	s.prResult(w, s.prWatch.SetEvent(r.Context(), r.PathValue("id"), r.PathValue("event"), req.Enabled))
 }
 
 // handlePRMerge serves POST /api/channels/{id}/pr/merge: merges the PR/MR
@@ -224,7 +236,7 @@ func (s *Server) prResult(w http.ResponseWriter, err error) {
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
-	case errors.Is(err, prwatch.ErrNoPR), errors.Is(err, prwatch.ErrNoCheck):
+	case errors.Is(err, prwatch.ErrNoPR), errors.Is(err, prwatch.ErrNoCheck), errors.Is(err, prwatch.ErrUnknownEvent):
 		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, prwatch.ErrNoFailure):
 		http.Error(w, err.Error(), http.StatusConflict)

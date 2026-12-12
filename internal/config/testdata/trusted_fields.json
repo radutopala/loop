@@ -140,7 +140,11 @@
   {
     "path": "pr",
     "sample": {
-      "auto_fix": false
+      "events": {
+        "checks_failed": {
+          "enabled": false
+        }
+      }
     }
   },
   {

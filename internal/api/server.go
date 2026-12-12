@@ -546,7 +546,7 @@ func (s *Server) registerGitRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/channels/{id}/pr/fix", s.handleChannelPRFix)
 	mux.HandleFunc("POST /api/channels/{id}/pr/rerun", s.handleChannelPRRerun)
 	mux.HandleFunc("GET /api/channels/{id}/pr/log", s.handleChannelPRLog)
-	mux.HandleFunc("PUT /api/channels/{id}/pr/auto-fix", s.handleChannelPRAutoFix)
+	mux.HandleFunc("PUT /api/channels/{id}/pr/events/{event}", s.handleChannelPREvent)
 	mux.HandleFunc("GET /api/channels/{id}/branches", s.handleListBranches)
 	mux.HandleFunc("GET /api/channels/{id}/commits", s.handleListCommits)
 	mux.HandleFunc("POST /api/channels/{id}/branches/switch", s.handleSwitchBranch)

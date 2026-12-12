@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/radutopala/loop/internal/forge"
@@ -205,13 +207,20 @@ func (c *Client) Rerun(ctx context.Context, ref forge.Ref, fc forge.FailedCheck)
 
 const unresolvedThreadsQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { reviewThreads(first: 100) { nodes { id isResolved } } }
+    pullRequest(number: $number) {
+      reviewThreads(first: 100) {
+        nodes {
+          id isResolved path line
+          comments(first: 100) { nodes { databaseId author { login } body url createdAt } }
+        }
+      }
+    }
   }
 }`
 
-// UnresolvedThreads returns the ids of the PR's unresolved review threads,
-// among its first 100.
-func (c *Client) UnresolvedThreads(ctx context.Context, ref forge.Ref) ([]string, error) {
+// UnresolvedThreads returns the PR's unresolved review threads, among its
+// first 100, each with its first 100 comments.
+func (c *Client) UnresolvedThreads(ctx context.Context, ref forge.Ref) ([]forge.ReviewThread, error) {
 	env, err := c.TokenEnv(ctx, ref.Dir, ref.Account)
 	if err != nil {
 		return nil, err
@@ -227,17 +236,65 @@ func (c *Client) UnresolvedThreads(ctx context.Context, ref forge.Ref) ([]string
 	var raw []struct {
 		ID         string `json:"id"`
 		IsResolved bool   `json:"isResolved"`
+		Path       string `json:"path"`
+		Line       int    `json:"line"`
+		Comments   struct {
+			Nodes []struct {
+				DatabaseID int64 `json:"databaseId"`
+				Author     *struct {
+					Login string `json:"login"`
+				} `json:"author"`
+				Body      string    `json:"body"`
+				URL       string    `json:"url"`
+				CreatedAt time.Time `json:"createdAt"`
+			} `json:"nodes"`
+		} `json:"comments"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, fmt.Errorf("parsing gh review threads: %w", err)
 	}
-	var ids []string
+	var threads []forge.ReviewThread
 	for _, t := range raw {
-		if !t.IsResolved {
-			ids = append(ids, t.ID)
+		if t.IsResolved {
+			continue
 		}
+		th := forge.ReviewThread{ID: t.ID, Path: t.Path, Line: t.Line}
+		for _, cm := range t.Comments.Nodes {
+			rc := forge.ReviewComment{ID: strconv.FormatInt(cm.DatabaseID, 10), Body: cm.Body, URL: cm.URL, CreatedAt: cm.CreatedAt}
+			if cm.Author != nil { // nil for a deleted account
+				rc.Author, rc.AuthorID = cm.Author.Login, cm.Author.Login
+			}
+			th.Comments = append(th.Comments, rc)
+		}
+		threads = append(threads, th)
 	}
-	return ids, nil
+	return threads, nil
+}
+
+// CanWrite reports whether the user can push to the repo, reused for ten
+// minutes. A login GitHub doesn't know, such as a deleted account's empty
+// one, can't.
+func (c *Client) CanWrite(ctx context.Context, ref forge.Ref, login string) (bool, error) {
+	if login == "" {
+		return false, nil
+	}
+	return c.perms.Get(ref.Dir+"\x00"+ref.Account+"\x00"+login, c.clock(), func() (bool, error) {
+		env, err := c.TokenEnv(ctx, ref.Dir, ref.Account)
+		if err != nil {
+			return false, err
+		}
+		out, err := c.runner.Run(ctx, ref.Dir, env,
+			"api", "repos/{owner}/{repo}/collaborators/"+url.PathEscape(login)+"/permission", "--jq", ".permission")
+		if err != nil {
+			if strings.Contains(err.Error(), "Not Found") || strings.Contains(err.Error(), "HTTP 404") {
+				return false, nil
+			}
+			return false, err
+		}
+		// maintain reads as write here, triage as read.
+		p := strings.TrimSpace(string(out))
+		return p == "admin" || p == "write", nil
+	})
 }
 
 const mergeSettingsQuery = `query($owner: String!, $name: String!) {

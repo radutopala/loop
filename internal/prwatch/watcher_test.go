@@ -22,11 +22,14 @@ import (
 )
 
 // mockForge is a testify mock, but for its unresolved review threads,
-// which are threads and threadsErr.
+// which are threads and threadsErr, and who can push, which is writers:
+// asking of anyone else fails.
 type mockForge struct {
 	mock.Mock
-	threads    []string
+	threads    []forge.ReviewThread
 	threadsErr error
+	writers    map[string]bool
+	asked      []string
 }
 
 func (m *mockForge) Status(ctx context.Context, ref forge.Ref) (*forge.Status, error) {
@@ -50,8 +53,26 @@ func (m *mockForge) Rerun(ctx context.Context, ref forge.Ref, c forge.FailedChec
 	return m.Called(ctx, ref, c).Error(0)
 }
 
-func (m *mockForge) UnresolvedThreads(context.Context, forge.Ref) ([]string, error) {
+func (m *mockForge) UnresolvedThreads(context.Context, forge.Ref) ([]forge.ReviewThread, error) {
 	return m.threads, m.threadsErr
+}
+
+func (m *mockForge) CanWrite(_ context.Context, _ forge.Ref, author string) (bool, error) {
+	m.asked = append(m.asked, author)
+	ok, known := m.writers[author]
+	if !known {
+		return false, errors.New("no such user")
+	}
+	return ok, nil
+}
+
+// threadsOf are review threads with ids, without comments.
+func threadsOf(ids ...string) []forge.ReviewThread {
+	out := make([]forge.ReviewThread, len(ids))
+	for i, id := range ids {
+		out[i] = forge.ReviewThread{ID: id}
+	}
+	return out
 }
 
 func (m *mockForge) MergeSettings(ctx context.Context, ref forge.Ref) (forge.MergeSettings, error) {
@@ -139,6 +160,8 @@ type WatcherSuite struct {
 	target     *Target
 	resolveErr error
 	head       string
+	prompts    map[string]string
+	promptErr  error
 
 	mu         sync.Mutex
 	enqueued   []string
@@ -164,12 +187,16 @@ func (s *WatcherSuite) setup(kind string) {
 	s.target = &Target{Kind: kind, Ref: forge.Ref{Dir: "/w", Number: 12}, URL: "https://example.com/pr/12", PR: config.DefaultPRConfig()}
 	s.resolveErr = nil
 	s.head = ""
+	s.prompts, s.promptErr = map[string]string{}, nil
 	s.enqueued, s.notices, s.broadcasts = nil, nil, nil
 	s.w = New(Deps{
 		Resolve: func(context.Context, string) (*Target, error) { return s.target, s.resolveErr },
 		Head:    func(context.Context, string) string { return s.head },
-		Forges:  map[string]forge.Forge{kind: s.forge},
-		Store:   s.store,
+		ReadPrompt: func(event string, _ config.PREventConfig) (string, error) {
+			return s.prompts[event], s.promptErr
+		},
+		Forges: map[string]forge.Forge{kind: s.forge},
+		Store:  s.store,
 		Enqueue: func(_ context.Context, _, content string) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -292,7 +319,7 @@ func (s *WatcherSuite) TestUnresolvedThreads() {
 			s.setup(kind)
 			s.settings()
 			s.store.put(db.PRState{ChannelID: ch, Forge: kind, Number: 12})
-			s.forge.threads = []string{"T1"}
+			s.forge.threads = threadsOf("T1")
 			s.ci("h1", green).Once()
 			s.poll()
 			require.Empty(s.T(), s.lastBroadcast().Alert)
@@ -301,14 +328,14 @@ func (s *WatcherSuite) TestUnresolvedThreads() {
 			require.Empty(s.T(), s.store.get(ch).Attention, "threads don't flag the thread")
 
 			// A new thread: the count follows, still no alert.
-			s.forge.threads = []string{"T1", "T2"}
+			s.forge.threads = threadsOf("T1", "T2")
 			s.ci("h1", green).Once()
 			s.poll()
 			require.Empty(s.T(), s.lastBroadcast().Alert)
 			require.Equal(s.T(), 2, s.lastBroadcast().UnresolvedThreads)
 
 			// One resolved.
-			s.forge.threads = []string{"T2"}
+			s.forge.threads = threadsOf("T2")
 			s.ci("h1", green).Once()
 			s.poll()
 			require.Equal(s.T(), 1, s.lastBroadcast().UnresolvedThreads)
@@ -334,7 +361,7 @@ func (s *WatcherSuite) TestUnresolvedThreads() {
 func (s *WatcherSuite) TestUnresolvedThreadsWithFailure() {
 	s.settings()
 	s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12})
-	s.forge.threads = []string{"T1"}
+	s.forge.threads = threadsOf("T1")
 	s.ci("h1", failing).Once()
 	s.forge.On("FailedChecks", mock.Anything, s.target.Ref).Return([]forge.FailedCheck{lint}, nil).Once()
 	s.poll()
@@ -471,8 +498,8 @@ func (s *WatcherSuite) TestGuards() {
 		noCheck bool
 	}{
 		{name: "someone else's commit", state: db.PRState{AgentSHAs: []string{"other"}}, reason: events.PRReasonNotAgent},
-		{name: "auto-fix off in config", state: db.PRState{AgentSHAs: []string{"h1"}}, cfg: func(c *config.PRConfig) { c.AutoFix = false }, reason: events.PRReasonAutoFixOff},
-		{name: "auto-fix off for the thread", state: db.PRState{AgentSHAs: []string{"h1"}, AutoFix: &off}, reason: events.PRReasonAutoFixOff},
+		{name: "auto-fix off in config", state: db.PRState{AgentSHAs: []string{"h1"}}, cfg: func(c *config.PRConfig) { c.Events.ChecksFailed.Enabled = false }, reason: events.PRReasonAutoFixOff},
+		{name: "auto-fix off for the thread", state: db.PRState{AgentSHAs: []string{"h1"}, EventOverrides: map[string]bool{config.PREventChecksFailed: off}}, reason: events.PRReasonAutoFixOff},
 		{name: "attempts used up", state: db.PRState{AgentSHAs: []string{"h1"}, Attempts: 3, LastFailedSHA: "h0"}, notice: "after 3 attempts", reason: events.PRReasonMaxAttempts},
 		{name: "same failure again", state: db.PRState{AgentSHAs: []string{"h1"}, Attempts: 1, LastFailedSHA: "h0", LastLogHash: forge.LogHash("ci / lint\nFAIL\n")}, log: "FAIL", notice: "same failure came back", reason: events.PRReasonSameFailure},
 		{name: "the fix pushed nothing", state: db.PRState{AgentSHAs: []string{"h1"}, Attempts: 1, LastFailedSHA: "h1"}, notice: "pushed no new commit", reason: events.PRReasonNoNewCommit},
@@ -653,10 +680,10 @@ func (s *WatcherSuite) TestPollErrors() {
 func (s *WatcherSuite) TestNewPRStartsOver() {
 	s.settings()
 	on := true
-	s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 3, AgentSHAs: []string{"h1"}, Attempts: 3, Attention: "failed", AutoFix: &on, MergeArmed: "merge"})
+	s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 3, AgentSHAs: []string{"h1"}, Attempts: 3, Attention: "failed", EventOverrides: map[string]bool{config.PREventConflict: on}, MergeArmed: "merge"})
 	s.ci("h1", pending).Once()
 	s.poll()
-	require.Equal(s.T(), db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, AgentSHAs: []string{"h1"}, AutoFix: &on, Watching: true, Open: true}, s.store.get(ch))
+	require.Equal(s.T(), db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, AgentSHAs: []string{"h1"}, EventOverrides: map[string]bool{config.PREventConflict: on}, Watching: true, Open: true}, s.store.get(ch))
 }
 
 func (s *WatcherSuite) TestLoopMerge() {
@@ -781,7 +808,11 @@ func (s *WatcherSuite) TestStatus() {
 	require.Equal(s.T(), "h1", got.HeadSHA)
 	require.Equal(s.T(), []string{"squash", "merge"}, got.MergeMethods)
 	require.Equal(s.T(), "squash", got.MergeMethod)
-	require.True(s.T(), got.AutoFix)
+	require.Equal(s.T(), map[string]events.PREventSwitch{
+		config.PREventChecksFailed: {Enabled: true, Default: true},
+		config.PREventConflict:     {},
+		config.PREventComments:     {},
+	}, got.Events)
 	require.Equal(s.T(), 3, got.MaxAttempts)
 	got.HeadSHA = "changed"
 	require.Equal(s.T(), "h1", s.w.Status(s.ctx, ch).HeadSHA, "served from memory, a copy")
@@ -813,16 +844,21 @@ func (s *WatcherSuite) TestFlags() {
 	require.Error(s.T(), err)
 }
 
-func (s *WatcherSuite) TestSetAutoFix() {
-	off := false
-	require.NoError(s.T(), s.w.SetAutoFix(s.ctx, ch, &off))
-	require.Equal(s.T(), &off, s.store.get(ch).AutoFix)
+func (s *WatcherSuite) TestSetEvent() {
+	on, off := true, false
+	require.NoError(s.T(), s.w.SetEvent(s.ctx, ch, config.PREventChecksFailed, &off))
+	require.NoError(s.T(), s.w.SetEvent(s.ctx, ch, config.PREventConflict, &on))
+	require.Equal(s.T(), map[string]bool{config.PREventChecksFailed: false, config.PREventConflict: true}, s.store.get(ch).EventOverrides)
 	require.Equal(s.T(), s.now, s.w.entry(ch).due)
 
+	require.NoError(s.T(), s.w.SetEvent(s.ctx, ch, config.PREventChecksFailed, nil))
+	require.Equal(s.T(), map[string]bool{config.PREventConflict: true}, s.store.get(ch).EventOverrides)
+
+	require.ErrorIs(s.T(), s.w.SetEvent(s.ctx, ch, "merged", &on), ErrUnknownEvent)
 	s.store.saveErr = errors.New("db")
-	require.Error(s.T(), s.w.SetAutoFix(s.ctx, ch, nil))
+	require.Error(s.T(), s.w.SetEvent(s.ctx, ch, config.PREventConflict, nil))
 	s.store.saveErr, s.store.getErr = nil, errors.New("db")
-	require.Error(s.T(), s.w.SetAutoFix(s.ctx, ch, nil))
+	require.Error(s.T(), s.w.SetEvent(s.ctx, ch, config.PREventConflict, nil))
 }
 
 func (s *WatcherSuite) TestFixNow() {
@@ -1134,7 +1170,7 @@ func (s *WatcherSuite) TestPrompt() {
 		fcs = append(fcs, forge.FailedCheck{Name: fmt.Sprintf("c%d", i)})
 	}
 	s.forge.On("Log", mock.Anything, mock.Anything, mock.Anything).Return("log", nil)
-	got, hash := s.w.prompt(s.ctx, s.forge, s.target, "abc", fcs)
+	got, hash := s.w.prompt(s.ctx, s.forge, s.target, &db.PRState{ChannelID: ch}, &forge.Status{HeadSHA: "abc"}, fcs)
 	require.Equal(s.T(), 2, strings.Count(got, "(log not included)"))
 	require.Contains(s.T(), got, "c0:\n```\nlog\n```")
 	require.Contains(s.T(), got, "`gh run rerun <run-id> --failed`")
@@ -1174,7 +1210,7 @@ func (s *WatcherSuite) TestOneAlertPerFailure() {
 		s.Run(tc.name, func() {
 			s.setup(forge.KindPR)
 			s.settings()
-			s.target.PR.AutoFix = false
+			s.target.PR.Events.ChecksFailed.Enabled = false
 			s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12})
 			if tc.other != nil {
 				o := *tc.other
@@ -1209,7 +1245,7 @@ func (s *WatcherSuite) TestOneAlertPerFailure() {
 func (s *WatcherSuite) TestNewHeadAlertsAgain() {
 	const sibling = "th2"
 	s.settings()
-	s.target.PR.AutoFix = false
+	s.target.PR.Events.ChecksFailed.Enabled = false
 	alert := func(id, head string) string {
 		s.ci(head, failing).Once()
 		s.forge.On("FailedChecks", mock.Anything, s.target.Ref).Return([]forge.FailedCheck{lint}, nil).Once()
@@ -1246,7 +1282,7 @@ func (s *WatcherSuite) TestAlertedElsewhere() {
 		s.Run(tc.name, func() {
 			s.setup(forge.KindPR)
 			s.settings()
-			s.target.PR.AutoFix = false
+			s.target.PR.Events.ChecksFailed.Enabled = false
 			s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, Open: true, LastFailedSHA: "h1", Reason: events.PRReasonElsewhere, Failed: []forge.FailedCheck{lint}})
 			if tc.other != nil {
 				s.store.put(*tc.other)

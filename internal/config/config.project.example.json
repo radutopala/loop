@@ -200,10 +200,10 @@
   //  }
   //],
 
-  // PR auto-fix and merge when ready for this project (each field overrides
+  // PR events and merge when ready for this project (each field overrides
   // global when set; needs trust; see docs/pr.md)
   //"pr": {
-  //  "auto_fix": false,
+  //  "events": {"checks_failed": {"enabled": false}, "conflict": {"enabled": true}},
   //  "merge_method": "rebase"
   //},
 

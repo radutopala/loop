@@ -1,50 +1,122 @@
 package config
 
-import "slices"
+import (
+	"path/filepath"
+	"slices"
+)
 
-// Defaults for the ci block.
+// Defaults for the pr block.
 const (
 	DefaultPRMaxAttempts = 3
 	DefaultPRPollSec     = 30
 	DefaultPRIdlePollSec = 300
 )
 
-// PRMergeMethods are the merge methods ci.merge_method accepts.
+// PRMergeMethods are the merge methods pr.merge_method accepts.
 var PRMergeMethods = []string{"squash", "merge", "rebase"}
 
-// PRConfig is how Loop watches a thread's PR/MR checks: whether a failure
-// on the agent's own commit goes back to the agent to fix, how many fixes
-// a PR/MR gets, the method "merge when ready" uses (empty: the first the
-// repo allows, squash first), how often checks are polled while they run
-// and an open PR/MR otherwise. Layered per global/project the same way as
-// ReviewConfig.
+// PR events: what the watcher sees on a thread's PR/MR that sends the
+// thread's agent a prompt.
+const (
+	// PREventChecksFailed: checks failed on the agent's own commit.
+	PREventChecksFailed = "checks_failed"
+	// PREventConflict: the PR/MR conflicts with its base.
+	PREventConflict = "conflict"
+	// PREventComments: new review comments.
+	PREventComments = "comments"
+)
+
+// PREvents are the PR events, in the order they're shown.
+var PREvents = []string{PREventChecksFailed, PREventConflict, PREventComments}
+
+// PRConfig is how Loop watches a thread's PR/MR: which events send the
+// thread's agent a prompt and with what text, how many fixes a PR/MR gets,
+// the method "merge when ready" uses (empty: the first the repo allows,
+// squash first), and how often checks are polled while they run and an open
+// PR/MR otherwise. Layered per global/project the same way as ReviewConfig.
 type PRConfig struct {
-	AutoFix     bool   `json:"auto_fix"`
-	MaxAttempts int    `json:"max_attempts"`
-	MergeMethod string `json:"merge_method"`
-	PollSec     int    `json:"poll_sec"`
-	IdlePollSec int    `json:"idle_poll_sec"`
+	Events      PREventsConfig `json:"events"`
+	MaxAttempts int            `json:"max_attempts"`
+	MergeMethod string         `json:"merge_method"`
+	PollSec     int            `json:"poll_sec"`
+	IdlePollSec int            `json:"idle_poll_sec"`
 }
 
-// jsonPRConfig is the JSON representation, with an AutoFix pointer so an
-// unset value inherits the outer layer.
+// PREventsConfig is the config of each PR event.
+type PREventsConfig struct {
+	ChecksFailed PREventConfig `json:"checks_failed"`
+	Conflict     PREventConfig `json:"conflict"`
+	Comments     PREventConfig `json:"comments"`
+}
+
+// Event returns the config of the event name, the zero value for an
+// unknown one.
+func (c PREventsConfig) Event(name string) PREventConfig {
+	switch name {
+	case PREventChecksFailed:
+		return c.ChecksFailed
+	case PREventConflict:
+		return c.Conflict
+	case PREventComments:
+		return c.Comments
+	}
+	return PREventConfig{}
+}
+
+// PREventConfig is whether a PR event sends the agent a prompt, and the
+// prompt's text: Prompt, or the file PromptPath names under
+// ~/.loop/pr-events/; neither is the built-in text.
+type PREventConfig struct {
+	Enabled    bool   `json:"enabled"`
+	Prompt     string `json:"prompt"`
+	PromptPath string `json:"prompt_path"`
+}
+
+// Custom reports whether the event has text of its own.
+func (c PREventConfig) Custom() bool {
+	return c.Prompt != "" || c.PromptPath != ""
+}
+
+// ResolvePrompt returns the event's own text: Prompt, or the file
+// PromptPath names under {loopDir}/pr-events/.
+func (c PREventConfig) ResolvePrompt(name, loopDir string, readFile func(string) ([]byte, error)) (string, error) {
+	return resolvePromptField(name, c.Prompt, c.PromptPath, filepath.Join(loopDir, "pr-events"), readFile)
+}
+
+// jsonPRConfig is the JSON representation, with pointers so an unset value
+// inherits the outer layer. It stays comparable: trustedFieldsOf compares
+// it with the empty one.
 type jsonPRConfig struct {
-	AutoFix     *bool  `json:"auto_fix,omitempty"`
-	MaxAttempts int    `json:"max_attempts,omitempty"`
-	MergeMethod string `json:"merge_method,omitempty"`
-	PollSec     int    `json:"poll_sec,omitempty"`
-	IdlePollSec int    `json:"idle_poll_sec,omitempty"`
+	Events      *jsonPREventsConfig `json:"events,omitempty"`
+	MaxAttempts int                 `json:"max_attempts,omitempty"`
+	MergeMethod string              `json:"merge_method,omitempty"`
+	PollSec     int                 `json:"poll_sec,omitempty"`
+	IdlePollSec int                 `json:"idle_poll_sec,omitempty"`
 }
 
-// DefaultPRConfig is the ci block when no config sets it.
+type jsonPREventsConfig struct {
+	ChecksFailed *jsonPREventConfig `json:"checks_failed,omitempty"`
+	Conflict     *jsonPREventConfig `json:"conflict,omitempty"`
+	Comments     *jsonPREventConfig `json:"comments,omitempty"`
+}
+
+type jsonPREventConfig struct {
+	Enabled    *bool  `json:"enabled,omitempty"`
+	Prompt     string `json:"prompt,omitempty"`
+	PromptPath string `json:"prompt_path,omitempty"`
+}
+
+// DefaultPRConfig is the pr block when no config sets it: only failed
+// checks send the agent a prompt.
 func DefaultPRConfig() PRConfig {
 	return PRConfig{
-		AutoFix: true, MaxAttempts: DefaultPRMaxAttempts, PollSec: DefaultPRPollSec,
+		Events:      PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}},
+		MaxAttempts: DefaultPRMaxAttempts, PollSec: DefaultPRPollSec,
 		IdlePollSec: DefaultPRIdlePollSec,
 	}
 }
 
-// prConfigOf returns the global ci block with its defaults filled in.
+// prConfigOf returns the global pr block with its defaults filled in.
 func prConfigOf(jc *jsonPRConfig) PRConfig {
 	return DefaultPRConfig().overlay(jc)
 }
@@ -55,8 +127,10 @@ func (c PRConfig) overlay(jc *jsonPRConfig) PRConfig {
 	if jc == nil {
 		return c
 	}
-	if jc.AutoFix != nil {
-		c.AutoFix = *jc.AutoFix
+	if e := jc.Events; e != nil {
+		c.Events.ChecksFailed = c.Events.ChecksFailed.overlay(e.ChecksFailed)
+		c.Events.Conflict = c.Events.Conflict.overlay(e.Conflict)
+		c.Events.Comments = c.Events.Comments.overlay(e.Comments)
 	}
 	if jc.MaxAttempts > 0 {
 		c.MaxAttempts = jc.MaxAttempts
@@ -69,6 +143,21 @@ func (c PRConfig) overlay(jc *jsonPRConfig) PRConfig {
 	}
 	if jc.IdlePollSec > 0 {
 		c.IdlePollSec = jc.IdlePollSec
+	}
+	return c
+}
+
+// overlay returns c with what jc sets on top. Text replaces text whichever
+// kind each layer used.
+func (c PREventConfig) overlay(jc *jsonPREventConfig) PREventConfig {
+	if jc == nil {
+		return c
+	}
+	if jc.Enabled != nil {
+		c.Enabled = *jc.Enabled
+	}
+	if jc.Prompt != "" || jc.PromptPath != "" {
+		c.Prompt, c.PromptPath = jc.Prompt, jc.PromptPath
 	}
 	return c
 }

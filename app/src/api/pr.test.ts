@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cancelMerge, fixPR, getPRCheckLog, getPRStatus, mergePR, rerunPRChecks, setPRAutoFix } from "./pr";
+import { cancelMerge, fixPR, getPRCheckLog, getPRStatus, mergePR, rerunPRChecks, setPREvent } from "./pr";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -42,8 +42,8 @@ describe("CI actions", () => {
   it.each([
     { name: "fix", call: () => fixPR("ch1"), path: "/pr/fix", method: "POST", body: undefined },
     { name: "re-run", call: () => rerunPRChecks("ch1"), path: "/pr/rerun", method: "POST", body: undefined },
-    { name: "auto-fix off", call: () => setPRAutoFix("ch1", false), path: "/pr/auto-fix", method: "PUT", body: '{"auto_fix":false}' },
-    { name: "auto-fix back to the config's", call: () => setPRAutoFix("ch1", null), path: "/pr/auto-fix", method: "PUT", body: '{"auto_fix":null}' },
+    { name: "an event off", call: () => setPREvent("ch1", "comments", false), path: "/pr/events/comments", method: "PUT", body: '{"enabled":false}' },
+    { name: "an event back to the config's", call: () => setPREvent("ch1", "conflict", null), path: "/pr/events/conflict", method: "PUT", body: '{"enabled":null}' },
     { name: "merge when ready", call: () => mergePR("ch1", true), path: "/pr/merge", method: "POST", body: '{"when_ready":true}' },
     { name: "merge now with a method", call: () => mergePR("ch1", false, "rebase"), path: "/pr/merge", method: "POST", body: '{"when_ready":false,"method":"rebase"}' },
     { name: "cancel the merge", call: () => cancelMerge("ch1"), path: "/pr/merge", method: "DELETE", body: undefined },

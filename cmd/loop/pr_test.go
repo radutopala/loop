@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/radutopala/loop/internal/api"
+	"github.com/radutopala/loop/internal/config"
 	"github.com/radutopala/loop/internal/db"
 	"github.com/radutopala/loop/internal/prwatch"
 	"github.com/radutopala/loop/internal/testutil"
@@ -65,6 +66,10 @@ func (s *PRWatcherSuite) TestPRDeps() {
 	d := prDeps(s.srv, s.store, s.store, s.hub, msgs, nil, s.logger)
 	d.Enqueue(context.Background(), "th-1", "fix it")
 	msgs.AssertExpectations(s.T())
+
+	text, err := d.ReadPrompt("conflict", config.PREventConfig{Prompt: "merge it"})
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), "merge it", text)
 
 	var seen []api.Event
 	s.hub.Observe(func(e api.Event) { seen = append(seen, e) })

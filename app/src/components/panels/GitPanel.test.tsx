@@ -112,8 +112,6 @@ const prStatus: PRStatus = {
   merge_state: "clean",
   auto_merge: false,
   pr_attention: "",
-  auto_fix: false,
-  auto_fix_default: false,
   attempts: 0,
   max_attempts: 3,
 };
