@@ -5,6 +5,11 @@ Feature: Composer send modes
   The choice is kept across reloads, and a lone ⌘ (Ctrl) tap in the
   composer cycles through the modes.
 
+  # The mode is kept in the global config, which every scenario's daemon
+  # shares; each scenario starts from Queue.
+  Background:
+    Given the composer's send mode is unset
+
   Scenario: Pick the Add send mode
     Given I set up a test channel via API for git repo "bdd-send-mode"
     And I open the app in a browser
