@@ -29,6 +29,27 @@ const (
 // PREvents are the PR events, in the order they're shown.
 var PREvents = []string{PREventChecksFailed, PREventConflict, PREventComments}
 
+// prEventBuiltinPrompts are each event's text when the config has none:
+// Go templates on prwatch.PromptData.
+// One line per paragraph: the chat renders each newline as a line break.
+var prEventBuiltinPrompts = map[string]string{
+	PREventChecksFailed: "CI failed on {{short .HeadSHA}} for {{.Label}}.\n{{.Failures}}\n" +
+		"Fix the cause, commit and push. If the failure is unrelated to this branch " +
+		"(flaky test, infra, base branch), don't change code — re-run it with {{.RerunCommand}} and say why.\n",
+	PREventConflict: "{{.Label}} conflicts with {{.Base}}.\n\n" +
+		"Merge the latest {{.Base}} into {{.Branch}}, resolve the conflicts, run the tests, commit and push. " +
+		"If both sides changed the same behaviour and the right result isn't clear, don't guess: stop and say what needs deciding.\n",
+	PREventComments: "New review comments on {{.Label}}:\n{{.Comments}}\n" +
+		"Address each: where it's right, change the code, commit and push. " +
+		"Reply on its thread with what you did, or why you didn't.\n",
+}
+
+// PREventBuiltinPrompt returns the event's built-in prompt, "" for an
+// unknown event.
+func PREventBuiltinPrompt(event string) string {
+	return prEventBuiltinPrompts[event]
+}
+
 // PRConfig is how Loop watches a thread's PR/MR: which events send the
 // thread's agent a prompt and with what text, how many fixes a PR/MR gets,
 // the method "merge when ready" uses (empty: the first the repo allows,

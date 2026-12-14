@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfigResponse, ConfigSchema } from "../../api/configApi";
 import { ThemeProvider } from "../../ThemeContext";
 import { darkColors, lightColors } from "../../theme";
+import { openExternalUrl } from "../../utils/openExternal";
 import { ConfigForm, type ConfigFormHandle, type ConfigFormProps, getSections, schemaToFields } from "./ConfigForm";
+
+vi.mock("../../utils/openExternal", () => ({ openExternalUrl: vi.fn() }));
 
 const colors = darkColors;
 
@@ -441,6 +444,58 @@ describe("ConfigForm", () => {
       expect(input.placeholder).toBe("type here");
       await user.type(input, "hi");
       expect(await saveAndRead(ref, onSave)).toEqual({ f: "hi" });
+    });
+
+    it("links a docs page its description names to the published page", async () => {
+      const { user } = single({ type: "string", description: "A template (see docs/pr.md#your-own-prompts)." });
+      const link = row("f").querySelector("a")!;
+      expect(link.textContent).toBe("docs/pr.md#your-own-prompts");
+      expect(row("f").textContent).toContain("A template (see docs/pr.md#your-own-prompts).");
+      await user.click(link);
+      expect(vi.mocked(openExternalUrl)).toHaveBeenCalledWith("https://radutopala.github.io/loop/pr/#your-own-prompts");
+    });
+
+    it("textarea: edits a multi-line value, with the schema placeholder and no start button without a fallback", async () => {
+      const { user, ref, onSave } = single({ type: "string", "x-widget": "textarea", "x-placeholder": "type here" }, { f: "a" });
+      const area = row("f").querySelector("textarea")!;
+      expect(area.value).toBe("a");
+      expect(area.rows).toBe(3);
+      await user.clear(area);
+      expect(area.placeholder).toBe("type here");
+      expect(screen.queryByTestId("textarea-start-from")).toBeNull();
+      await user.type(area, "x{Enter}y");
+      expect(await saveAndRead(ref, onSave)).toEqual({ f: "x\ny" });
+    });
+
+    it("textarea: shows the built-in text while empty and starts from it", async () => {
+      const builtin = "line 1\nline 2";
+      const { user, ref, onSave } = single({ type: "string", "x-widget": "textarea", "x-builtin": builtin });
+      const area = row("f").querySelector("textarea")!;
+      expect(area.value).toBe("");
+      expect(area.placeholder).toBe(builtin);
+      expect(area.rows).toBe(3);
+      await user.click(screen.getByTestId("textarea-start-from"));
+      expect(area.value).toBe(builtin);
+      expect(screen.queryByTestId("textarea-start-from")).toBeNull();
+      expect(await saveAndRead(ref, onSave)).toEqual({ f: builtin });
+    });
+
+    it("textarea: in a project, shows the inherited global text over the built-in one", async () => {
+      const global = Array.from({ length: 12 }, (_, i) => `g${i}`).join("\n");
+      const { user, ref, onSave } = single({ type: "string", "x-widget": "textarea", "x-builtin": "built-in" }, {}, { isGlobal: false, inheritedConfig: { f: global } });
+      const area = row("f").querySelector("textarea")!;
+      expect(area.placeholder).toBe(global);
+      expect(area.rows).toBe(10);
+      const start = screen.getByTestId("textarea-start-from");
+      expect(start.textContent).toBe("Start from the global one");
+      await user.click(start);
+      expect(await saveAndRead(ref, onSave)).toEqual({ f: global });
+    });
+
+    it("textarea: ignores an inherited value that isn't text", () => {
+      single({ type: "string", "x-widget": "textarea", "x-builtin": "built-in" }, {}, { isGlobal: false, inheritedConfig: { f: 3 } });
+      expect(row("f").querySelector("textarea")!.placeholder).toBe("built-in");
+      expect(screen.getByTestId("textarea-start-from").textContent).toBe("Start from the built-in one");
     });
 
     it("password: hides the value until shown", async () => {

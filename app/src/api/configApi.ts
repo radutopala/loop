@@ -30,6 +30,8 @@ export interface SchemaProperty {
   "x-step"?: number;
   "x-placeholder"?: string;
   "x-widget"?: string;
+  /** The text Loop uses when the field is empty. */
+  "x-builtin"?: string;
   "x-auto-save"?: boolean;
   "x-mount"?: string;
   "x-mount-source"?: string;
