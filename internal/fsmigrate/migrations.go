@@ -391,14 +391,6 @@ var migrations = []Migration{
 		Description: "move pr.auto_fix to pr.events.checks_failed.enabled",
 		Apply:       movePRAutoFix,
 	},
-	{
-		// The agent image downloads loop and sets its version labels last,
-		// so a Loop release rebuilds only that step: before, it reinstalled
-		// Claude and re-ran setup.sh too. Until this refresh lands an
-		// install keeps the old order.
-		Description: "refresh container/ files: loop's binaries last in the agent image",
-		Apply:       refreshContainerFiles,
-	},
 }
 
 // adoptProjectConfigs trusts the project config of every project checkout

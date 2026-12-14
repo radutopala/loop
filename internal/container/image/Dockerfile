@@ -68,28 +68,6 @@ RUN ln -s /usr/local/aws-cli/v2/current/bin/aws /usr/local/bin/aws \
     && aws --version
 ENV AWS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 ENV USE_BUILTIN_RIPGREP=0
-ARG CLAUDE_VERSION=latest
-# The installer downloads Claude without retrying, and the download fails
-# now and then mid-transfer, so the whole install retries. The script is
-# saved first: piped to bash, a failed fetch would run nothing and succeed.
-RUN for attempt in 1 2 3; do \
-        curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o /tmp/claude-install.sh https://claude.ai/install.sh \
-        && bash /tmp/claude-install.sh && break; \
-        [ "$attempt" = 3 ] && exit 1; \
-        sleep $((attempt * 10)); \
-    done \
-    && rm /tmp/claude-install.sh \
-    && cp -L ~/.local/bin/claude /usr/local/bin/claude && rm -rf ~/.local/share/claude ~/.local/bin/claude
-COPY --from=builder /go/bin/gopls /usr/local/bin/gopls
-COPY setup.sh /usr/local/bin/setup.sh
-RUN --mount=type=secret,id=gitconfig,target=/root/.gitconfig chmod +x /usr/local/bin/setup.sh && /usr/local/bin/setup.sh
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-COPY agent-bashrc /etc/loop/bashrc
-RUN chmod +x /usr/local/bin/entrypoint.sh
-# Loop's own binaries and the version labels come last: a Loop release
-# changes LOOP_VERSION, and every step after it is built again, so ahead
-# of here it would reinstall Claude and re-run setup.sh on each release.
-#
 # A release's latest tag comes from the release page's redirect, which has no
 # rate limit, and its tarball from the download page. GitHub's pages return a
 # 504 or an empty reply now and then, so every request retries on any error,
@@ -118,7 +96,25 @@ RUN ARCH=$(uname -m | sed 's/aarch64/arm64/' | sed 's/x86_64/amd64/') && \
     TAG=$(latest_tag radutopala/ticket) && \
     release_asset radutopala/ticket "$TAG" "tk_${TAG#v}_linux_${ARCH}.tar.gz" /tmp/tk.tar.gz && \
     tar -xzf /tmp/tk.tar.gz -C /usr/local/bin tk && rm /tmp/tk.tar.gz
+ARG CLAUDE_VERSION=latest
 LABEL loop.version="${LOOP_VERSION}" \
     loop.claude_version="${CLAUDE_VERSION}"
+# The installer downloads Claude without retrying, and the download fails
+# now and then mid-transfer, so the whole install retries. The script is
+# saved first: piped to bash, a failed fetch would run nothing and succeed.
+RUN for attempt in 1 2 3; do \
+        curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o /tmp/claude-install.sh https://claude.ai/install.sh \
+        && bash /tmp/claude-install.sh && break; \
+        [ "$attempt" = 3 ] && exit 1; \
+        sleep $((attempt * 10)); \
+    done \
+    && rm /tmp/claude-install.sh \
+    && cp -L ~/.local/bin/claude /usr/local/bin/claude && rm -rf ~/.local/share/claude ~/.local/bin/claude
+COPY --from=builder /go/bin/gopls /usr/local/bin/gopls
+COPY setup.sh /usr/local/bin/setup.sh
+RUN --mount=type=secret,id=gitconfig,target=/root/.gitconfig chmod +x /usr/local/bin/setup.sh && /usr/local/bin/setup.sh
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY agent-bashrc /etc/loop/bashrc
+RUN chmod +x /usr/local/bin/entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["claude"]
