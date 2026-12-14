@@ -4,7 +4,9 @@ name: whisper-server
 # app ships, smoke-tests each build on a native runner, and uploads one
 # artifact per target, whisper-server-<os>-<arch> (a .tar.gz of the files that
 # go next to loop in app/resources/<os>/<arch>/). The build script pins the
-# whisper.cpp version; builds are cached by the script's hash.
+# whisper.cpp version; builds are cached by the script's hash. With
+# skip_cached_smoke, only fresh builds are smoke-tested: a cached one is the
+# build the run that saved it already tested.
 
 on:
   workflow_call:
@@ -14,7 +16,18 @@ on:
         type: string
         required: false
         default: ""
+      skip_cached_smoke:
+        description: "Smoke-test only the builds that weren't restored from the cache"
+        type: boolean
+        required: false
+        default: false
   workflow_dispatch:
+    inputs:
+      skip_cached_smoke:
+        description: "Smoke-test only the builds that weren't restored from the cache"
+        type: boolean
+        required: false
+        default: false
   pull_request:
     paths:
       - scripts/build-whisper-server.sh
@@ -115,21 +128,58 @@ jobs:
           path: whisper-server-${{ matrix.os }}-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
 
+      # The target, its runner and whether it was built here or restored
+      # from the cache, for the smoke plan.
+      - name: Record the build
+        run: |
+          mkdir -p built
+          printf '{"os":"%s","arch":"%s","runner":"%s","fresh":%s}\n' \
+            "${{ matrix.os }}" "${{ matrix.arch }}" "${{ matrix.runner }}" "${{ steps.cache.outputs.cache-hit != 'true' }}" \
+            > built/${{ matrix.os }}-${{ matrix.arch }}.json
+          cat built/${{ matrix.os }}-${{ matrix.arch }}.json
+
+      - name: Upload the build record
+        uses: actions/upload-artifact@v7
+        with:
+          name: whisper-built-${{ matrix.os }}-${{ matrix.arch }}
+          path: built/${{ matrix.os }}-${{ matrix.arch }}.json
+          if-no-files-found: error
+
+  # The targets to smoke-test: every build, or with skip_cached_smoke only
+  # those that weren't restored from the cache.
+  smoke-plan:
+    name: plan smoke tests
+    needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.plan.outputs.targets }}
+    steps:
+      - name: Download the build records
+        uses: actions/download-artifact@v8
+        with:
+          pattern: whisper-built-*
+          path: built
+          merge-multiple: true
+
+      - name: Plan
+        id: plan
+        env:
+          SKIP_CACHED: ${{ inputs.skip_cached_smoke && 'true' || 'false' }}
+        run: |
+          targets="$(jq -sc --argjson skip "$SKIP_CACHED" '[.[] | select(.fresh or ($skip | not)) | {os, arch, runner}]' built/*.json)"
+          echo "smoke-testing: $targets"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+
   smoke:
     name: smoke ${{ matrix.os }}-${{ matrix.arch }}
-    needs: build
+    needs: smoke-plan
+    if: needs.smoke-plan.outputs.targets != '[]'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
+      # mac x64 runs under Rosetta 2 on the arm64 runner.
       matrix:
-        include:
-          - { os: mac, arch: arm64, runner: macos-26 }
-          # Runs under Rosetta 2.
-          - { os: mac, arch: x64, runner: macos-26 }
-          - { os: linux, arch: x64, runner: ubuntu-24.04 }
-          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
-          - { os: win, arch: x64, runner: windows-2025 }
-          - { os: win, arch: arm64, runner: windows-11-arm }
+        include: ${{ fromJSON(needs.smoke-plan.outputs.targets) }}
     defaults:
       run:
         shell: bash

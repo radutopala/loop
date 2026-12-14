@@ -45,12 +45,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
 
-  # whisper-server (dictation engine) for every app target, smoke-tested;
-  # bundled next to loop in each app's Resources/bin.
+  # whisper-server (dictation engine) for every app target, bundled next to
+  # loop in each app's Resources/bin. A build restored from the cache was
+  # smoke-tested by the main run that saved it, so only fresh ones are.
   whisper:
     uses: ./.github/workflows/whisper.yaml
     with:
       ref: ${{ inputs.tag || github.ref_name }}
+      skip_cached_smoke: true
 
   electron-darwin:
     needs: [goreleaser, whisper]
