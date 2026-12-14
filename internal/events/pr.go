@@ -67,6 +67,8 @@ type PREventSwitch struct {
 // UnresolvedThreads counts the PR/MR's unresolved review threads. Alert,
 // when set, is a new failure the owner is told of in a notification; a
 // merge conflict and review threads show in the sidebar and PR/MR tab only.
+// LogID is the newest entry of the thread's PR log, so the PR/MR tab sees
+// the log grow.
 type PREventData struct {
 	ChannelID         string                   `json:"channel_id"`
 	Kind              string                   `json:"kind"`
@@ -92,4 +94,5 @@ type PREventData struct {
 	CheckoutSHA       string                   `json:"checkout_sha,omitempty"`
 	UnresolvedThreads int                      `json:"unresolved_threads,omitempty"`
 	Alert             string                   `json:"alert,omitempty"`
+	LogID             int64                    `json:"log_id,omitempty"`
 }

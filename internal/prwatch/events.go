@@ -103,15 +103,15 @@ func (w *Watcher) busy(e *entry) bool {
 	return e.running || e.fix == fixQueued
 }
 
-// sendPrompt sends an event's prompt to the agent, for reason: the thread
-// shows a fix in flight until its run ends, and it counts toward
-// max_attempts.
-func (w *Watcher) sendPrompt(ctx context.Context, e *entry, st *db.PRState, prompt, reason string) {
+// sendPrompt sends event's prompt on head sha to the agent, for reason,
+// and logs it as text: the thread shows a fix in flight until its run
+// ends, and it counts toward max_attempts.
+func (w *Watcher) sendPrompt(ctx context.Context, e *entry, st *db.PRState, event, sha, prompt, reason, text string) {
 	st.Attempts++
 	st.Attention, st.Reason = events.PRAttentionFixing, reason
 	st.Watching = true
 	w.queued(e)
-	w.Enqueue(ctx, st.ChannelID, prompt)
+	w.record(ctx, st, event, sha, text, w.Enqueue(ctx, st.ChannelID, prompt))
 }
 
 // queued marks the thread's prompt as queued.
@@ -131,7 +131,8 @@ func (w *Watcher) conflict(ctx context.Context, e *entry, t *Target, ci *forge.S
 	}
 	st.ConflictSentSHA = ci.HeadSHA
 	st.Failed = nil
-	w.sendPrompt(ctx, e, st, w.promptText(ctx, t, st.ChannelID, config.PREventConflict, promptData(t, ci)), events.PRReasonConflictSent)
+	w.sendPrompt(ctx, e, st, config.PREventConflict, ci.HeadSHA, w.promptText(ctx, t, st.ChannelID, config.PREventConflict, promptData(t, ci)), events.PRReasonConflictSent,
+		fmt.Sprintf("Sent the merge conflict with %s to the agent.", ci.BaseRef))
 	return true
 }
 
@@ -157,12 +158,12 @@ func (w *Watcher) update(ctx context.Context, e *entry, t *Target, f forge.Forge
 	st.UpdateSentSHA = ci.HeadSHA
 	if err := f.UpdateBranch(ctx, t.Ref, ci.HeadSHA); err != nil {
 		w.Logger.Warn("pr: updating the branch", "channel_id", st.ChannelID, "error", err)
-		w.Notice(ctx, st.ChannelID, fmt.Sprintf("Updating %s with %s failed: %v", label(t), ci.BaseRef, err))
+		w.notice(ctx, st, config.PREventBehind, ci.HeadSHA, fmt.Sprintf("Updating %s with %s failed: %v", label(t), ci.BaseRef, err))
 		return
 	}
 	st.UpdatedFromSHA = ci.HeadSHA
 	st.Watching = true
-	w.Notice(ctx, st.ChannelID, fmt.Sprintf("Loop updated %s with the latest %s.", label(t), ci.BaseRef))
+	w.notice(ctx, st, config.PREventBehind, ci.HeadSHA, fmt.Sprintf("Loop updated %s with the latest %s.", label(t), ci.BaseRef))
 }
 
 // adoptUpdate counts the head an update by Loop made as the agent's, on the
@@ -214,7 +215,7 @@ func (w *Watcher) comments(ctx context.Context, e *entry, t *Target, f forge.For
 	prompt := w.promptText(ctx, t, st.ChannelID, config.PREventComments, data) +
 		fmt.Sprintf("\nEnd each reply you post on %s with %s, so it isn't sent back to you.\n", label(t), ReplyMark)
 	w.queued(e)
-	w.Enqueue(ctx, st.ChannelID, prompt)
+	w.record(ctx, st, config.PREventComments, ci.HeadSHA, fmt.Sprintf("Sent %s to the agent.", plural(len(fresh), "review thread")), w.Enqueue(ctx, st.ChannelID, prompt))
 }
 
 // freshThreads returns the threads with comments newer than the last sent,

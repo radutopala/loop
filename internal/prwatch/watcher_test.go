@@ -105,7 +105,31 @@ func (m *mockForge) Merge(ctx context.Context, ref forge.Ref, method string) err
 type memStore struct {
 	mu                       sync.Mutex
 	rows                     map[string]db.PRState
+	log                      []db.PRLogEntry
 	getErr, saveErr, listErr error
+	logErr                   error
+}
+
+func (m *memStore) AddPRLog(_ context.Context, e *db.PRLogEntry) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.logErr != nil {
+		return m.logErr
+	}
+	e.ID = int64(len(m.log) + 1)
+	m.log = append(m.log, *e)
+	return nil
+}
+
+// logged is the PR log, as kind: text (msg_id).
+func (m *memStore) logged() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for _, e := range m.log {
+		out = append(out, e.Kind+": "+e.Text+" ("+e.MsgID+")")
+	}
+	return out
 }
 
 func (m *memStore) GetPRState(_ context.Context, channelID string) (*db.PRState, error) {
@@ -207,15 +231,17 @@ func (s *WatcherSuite) setup(kind string) {
 		},
 		Forges: map[string]forge.Forge{kind: s.forge},
 		Store:  s.store,
-		Enqueue: func(_ context.Context, _, content string) {
+		Enqueue: func(_ context.Context, _, content string) string {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.enqueued = append(s.enqueued, content)
+			return fmt.Sprintf("p%d", len(s.enqueued))
 		},
-		Notice: func(_ context.Context, _, content string) {
+		Notice: func(_ context.Context, _, content string) string {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.notices = append(s.notices, content)
+			return fmt.Sprintf("n%d", len(s.notices))
 		},
 		Broadcast: func(d events.PREventData) {
 			s.mu.Lock()
@@ -458,6 +484,7 @@ func (s *WatcherSuite) TestFixLoop() {
 			require.Len(s.T(), s.enqueued, 1)
 			require.Contains(s.T(), s.enqueued[0], "CI failed on aaaaaaa for "+label(s.target))
 			require.Contains(s.T(), s.enqueued[0], "FAIL lint")
+			require.Equal(s.T(), []string{"checks_failed: Sent the failed checks on aaaaaaa to the agent. (p1)"}, s.store.logged())
 			// The closing paragraph is one line: the chat breaks at each newline.
 			require.Contains(s.T(), s.enqueued[0], "unrelated to this branch (flaky test, infra, base branch), don't change code — re-run it with `")
 			if kind == forge.KindMR {
@@ -547,9 +574,11 @@ func (s *WatcherSuite) TestGuards() {
 				require.Equal(s.T(), tc.reason, b.Reason)
 				if tc.notice == "" {
 					require.Empty(s.T(), s.notices)
+					require.Empty(s.T(), s.store.logged())
 				} else {
 					require.Len(s.T(), s.notices, 1)
 					require.Contains(s.T(), s.notices[0], tc.notice)
+					require.Equal(s.T(), []string{"stopped: " + s.notices[0] + " (n1)"}, s.store.logged())
 				}
 
 				// Flagged once: the next poll leaves it be.
@@ -609,6 +638,7 @@ func (s *WatcherSuite) TestInfraRerun() {
 	require.Equal(s.T(), "h1", st.InfraRetriedSHA)
 	require.Empty(s.T(), st.Attention)
 	require.Contains(s.T(), s.notices[0], "re-running it once")
+	require.Equal(s.T(), []string{"rerun: " + s.notices[0] + " (n1)"}, s.store.logged())
 
 	// A failed re-run flags it.
 	s.setup(forge.KindMR)
@@ -732,6 +762,11 @@ func (s *WatcherSuite) TestLoopMerge() {
 	require.False(s.T(), s.poll())
 	require.Empty(s.T(), s.store.get(ch).MergeArmed)
 	require.Contains(s.T(), s.notices[1], "Merge when ready was cancelled: h9")
+	require.Equal(s.T(), []string{
+		"merge: Merged PR #12 (merge) once the checks passed. ()",
+		"merge: Merge when ready failed: blocked (n1)",
+		"merge: " + s.notices[1] + " (n2)",
+	}, s.store.logged())
 	s.forge.AssertExpectations(s.T())
 }
 
@@ -883,6 +918,7 @@ func (s *WatcherSuite) TestFixNow() {
 	require.Equal(s.T(), events.PRAttentionFixing, s.store.get(ch).Attention)
 	require.Equal(s.T(), events.PRReasonFixAsked, s.store.get(ch).Reason)
 	require.Equal(s.T(), events.PRAttentionFixing, s.lastBroadcast().Attention)
+	require.Equal(s.T(), []string{"checks_failed: Sent the failed checks on h1 to the agent, as asked. (p1)"}, s.store.logged())
 
 	s.ci("h1", green).Once()
 	require.ErrorIs(s.T(), s.w.FixNow(s.ctx, ch), ErrNoFailure)
@@ -1334,4 +1370,22 @@ func (s *WatcherSuite) TestAlertedElsewhereNewHead() {
 // leaves it out.
 func (s *WatcherSuite) TestAuthorIsALoopPrompt() {
 	require.Contains(s.T(), db.LoopPromptAuthors, AuthorID)
+}
+
+// TestRecordFails leaves the log, and the id the PR/MR tab sees, as they
+// were when an entry can't be added.
+func (s *WatcherSuite) TestRecordFails() {
+	st := &db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12}
+	s.w.record(s.ctx, st, LogMerge, "h1", "merged", "")
+	s.store.logErr = errors.New("disk full")
+	s.w.notice(s.ctx, st, LogRerun, "h1", "re-running")
+	require.Equal(s.T(), []string{"re-running"}, s.notices, "the notice is posted all the same")
+	require.Equal(s.T(), []string{"merge: merged ()"}, s.store.logged())
+	s.w.publish(s.w.entry(ch), events.PREventData{ChannelID: ch})
+	require.Equal(s.T(), int64(1), s.lastBroadcast().LogID)
+}
+
+func TestPlural(t *testing.T) {
+	require.Equal(t, "1 review thread", plural(1, "review thread"))
+	require.Equal(t, "3 review threads", plural(3, "review thread"))
 }

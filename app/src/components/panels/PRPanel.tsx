@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { cancelMerge, fixPR, getPRCheckLog, mergePR, PR_EVENTS, type PRFailedCheck, type PRStatus, rerunPRChecks, setPREvent } from "../../api/pr";
+import { useEffect, useState } from "react";
+import { cancelMerge, fixPR, getPRCheckLog, getPRHistory, mergePR, PR_EVENTS, type PRFailedCheck, type PRLogEntry, type PRStatus, rerunPRChecks, setPREvent } from "../../api/pr";
 import type { ColorPalette } from "../../theme";
 import { fonts } from "../../theme";
+import { inAppHref, messageLink } from "../../utils/messageLinks";
 import {
   type PRTone,
   prCanFix,
@@ -13,6 +14,7 @@ import {
   prEventSwitch,
   prEventToggle,
   prLabel,
+  prLogKindLabel,
   prMergeActions,
   prMergeMethod,
   prReasonText,
@@ -42,6 +44,57 @@ function openLink(e: React.MouseEvent, url?: string) {
   if (url) window.open(url, "_blank", "noopener,noreferrer");
 }
 
+const historyTime = (at: string) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+/**
+ * What Loop did on the PR/MR, newest first: each entry that posted a chat
+ * message links to it, as a search match does. It refetches when the
+ * watcher reports a new entry (log_id), and shows nothing while empty.
+ */
+function PRHistory({ channelId, number, logId, colors, heading }: { channelId: string; number: number; logId?: number; colors: ColorPalette; heading: React.CSSProperties }) {
+  const [entries, setEntries] = useState<PRLogEntry[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let current = true;
+    getPRHistory(channelId, number)
+      .then((es) => {
+        if (!current) return;
+        setEntries(es);
+        setError("");
+      })
+      .catch((err: unknown) => {
+        if (current) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      current = false;
+    };
+  }, [channelId, number, logId]);
+  if (!entries.length && !error) return null;
+  return (
+    <div data-testid="git-panel-pr-history" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span style={heading}>History</span>
+      {error && <span style={{ color: colors.error, fontSize: 11 }}>{error}</span>}
+      {entries.map((e) => {
+        const href = e.message_id ? inAppHref(messageLink(channelId, e.message_id)) : null;
+        return (
+          <div key={e.id} data-testid="git-panel-pr-history-entry" style={{ display: "flex", alignItems: "baseline", gap: 6, fontSize: 11 }}>
+            <span style={{ color: colors.textDim, whiteSpace: "nowrap" }}>{historyTime(e.created_at)}</span>
+            <span style={{ color: colors.textLight, whiteSpace: "nowrap" }}>{prLogKindLabel(e.kind)}</span>
+            {e.head_sha && <span style={{ fontFamily: fonts.mono, color: colors.textDim }}>{e.head_sha.slice(0, 7)}</span>}
+            {href ? (
+              <a href={href} data-testid="git-panel-pr-history-link" style={{ color: colors.active, textDecoration: "none", minWidth: 0 }}>
+                {e.text}
+              </a>
+            ) : (
+              <span style={{ color: colors.text, minWidth: 0 }}>{e.text}</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** A failed check's log as the panel holds it: loading, its tail, or why not. */
 type LogView = { loading: true } | { loading: false; text: string; error?: boolean };
 
@@ -49,7 +102,7 @@ type LogView = { loading: true } | { loading: false; text: string; error?: boole
  * The Git panel's PR/MR tab for the thread's PR/MR: its checks, why the
  * watcher did what it did, the failed checks linking to the forge with their
  * logs on demand, a toggle per PR event, "Fix it", "Re-run failed", and the
- * merge buttons. onChanged refetches the status after an action.
+ * merge buttons, then the PR history. onChanged refetches the status after an action.
  */
 export function PRPanel({ channelId, status, colors, onChanged }: { channelId: string; status: PRStatus; colors: ColorPalette; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -229,6 +282,8 @@ export function PRPanel({ channelId, status, colors, onChanged }: { channelId: s
           })}
         </div>
       )}
+
+      <PRHistory channelId={channelId} number={status.number} logId={status.log_id} colors={colors} heading={heading} />
     </div>
   );
 }

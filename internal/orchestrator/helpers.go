@@ -15,14 +15,15 @@ import (
 // and broadcasts a message.created event. Either store or broadcaster may be nil.
 // triggerMsgID is the msg_id of the user message that triggered the run that
 // produced this bot reply; pass "" for bot rows that aren't run-emitted.
-func storeBotMessage(ctx context.Context, store db.Store, broadcaster events.Broadcaster, channelID, content, triggerMsgID string) {
-	storeBotTurn(ctx, store, broadcaster, channelID, content, triggerMsgID, agent.TurnRef{}, "")
+// It returns the message's msg_id.
+func storeBotMessage(ctx context.Context, store db.Store, broadcaster events.Broadcaster, channelID, content, triggerMsgID string) string {
+	return storeBotTurn(ctx, store, broadcaster, channelID, content, triggerMsgID, agent.TurnRef{}, "")
 }
 
 // storeBotTurn is storeBotMessage for a streamed text turn: the row also
 // records ref, where the text sits in the session's transcript, and
 // containerID, the container the run's agent runs in.
-func storeBotTurn(ctx context.Context, store db.Store, broadcaster events.Broadcaster, channelID, content, triggerMsgID string, ref agent.TurnRef, containerID string) {
+func storeBotTurn(ctx context.Context, store db.Store, broadcaster events.Broadcaster, channelID, content, triggerMsgID string, ref agent.TurnRef, containerID string) string {
 	msgID := generateMessageID()
 	var rowID int64
 	if store != nil {
@@ -59,14 +60,15 @@ func storeBotTurn(ctx context.Context, store db.Store, broadcaster events.Broadc
 			ContainerID:  containerID,
 		})
 	}
+	return msgID
 }
 
 // StoreSystemNotice persists and broadcasts a system-generated notice (not
 // tied to any triggering user message) in a channel, e.g. an OOM-kill
 // notification from container.OOMWatcher. Either store or broadcaster may be
-// nil.
-func StoreSystemNotice(ctx context.Context, store db.Store, broadcaster events.Broadcaster, channelID, content string) {
-	storeBotMessage(ctx, store, broadcaster, channelID, content, "")
+// nil. It returns the notice's msg_id.
+func StoreSystemNotice(ctx context.Context, store db.Store, broadcaster events.Broadcaster, channelID, content string) string {
+	return storeBotMessage(ctx, store, broadcaster, channelID, content, "")
 }
 
 // storeUserTaskPrompt inserts a scheduled task's prompt as a visible user

@@ -81,6 +81,7 @@ func (s *ServerSuite) prMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/channels/{id}/pr/fix", s.srv.handleChannelPRFix)
 	mux.HandleFunc("POST /api/channels/{id}/pr/rerun", s.srv.handleChannelPRRerun)
 	mux.HandleFunc("GET /api/channels/{id}/pr/log", s.srv.handleChannelPRLog)
+	mux.HandleFunc("GET /api/channels/{id}/pr/history", s.srv.handleChannelPRHistory)
 	mux.HandleFunc("PUT /api/channels/{id}/pr/events/{event}", s.srv.handleChannelPREvent)
 	mux.HandleFunc("POST /api/channels/{id}/pr/merge", s.srv.handlePRMerge)
 	mux.HandleFunc("DELETE /api/channels/{id}/pr/merge", s.srv.handlePRMergeCancel)
@@ -191,6 +192,48 @@ func (s *ServerSuite) TestChannelPRLog() {
 	require.Equal(s.T(), http.StatusOK, w.Code)
 	require.JSONEq(s.T(), `{"log":"FAIL: TestX"}`, w.Body.String())
 	ci.AssertExpectations(s.T())
+}
+
+func (s *ServerSuite) TestChannelPRHistory() {
+	at := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name  string
+		path  string
+		setup func()
+		code  int
+		body  string
+	}{
+		{name: "listed", path: "/api/channels/th-1/pr/history?number=12",
+			setup: func() {
+				s.store.On("ListPRLog", mock.Anything, "th-1", 12).Return([]*db.PRLogEntry{
+					{ID: 2, ChannelID: "th-1", Forge: "pr", Number: 12, Kind: "merge", Text: "Merged", MsgID: "n1", CreatedAt: at},
+					{ID: 1, ChannelID: "th-1", Forge: "pr", Number: 12, Kind: "conflict", HeadSHA: "h1", Text: "Sent", MsgID: "p1", MessageID: 40, CreatedAt: at},
+				}, nil).Once()
+			}, code: http.StatusOK,
+			body: `[{"id":2,"channel_id":"th-1","forge":"pr","number":12,"kind":"merge","text":"Merged","created_at":"2026-12-14T09:00:00Z"},
+				{"id":1,"channel_id":"th-1","forge":"pr","number":12,"kind":"conflict","head_sha":"h1","text":"Sent","message_id":40,"created_at":"2026-12-14T09:00:00Z"}]`},
+		{name: "none", path: "/api/channels/th-1/pr/history?number=3",
+			setup: func() { s.store.On("ListPRLog", mock.Anything, "th-1", 3).Return([]*db.PRLogEntry{}, nil).Once() },
+			code:  http.StatusOK, body: `[]`},
+		{name: "no number", path: "/api/channels/th-1/pr/history", code: http.StatusBadRequest},
+		{name: "store fails", path: "/api/channels/th-1/pr/history?number=12",
+			setup: func() {
+				s.store.On("ListPRLog", mock.Anything, "th-1", 12).Return(nil, errors.New("boom")).Once()
+			}, code: http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			if tt.setup != nil {
+				tt.setup()
+			}
+			w := s.servePR("GET", tt.path, "")
+			require.Equal(s.T(), tt.code, w.Code, w.Body.String())
+			if tt.body != "" {
+				require.JSONEq(s.T(), tt.body, w.Body.String())
+			}
+		})
+	}
+	s.store.AssertExpectations(s.T())
 }
 
 func (s *ServerSuite) TestObservePR() {

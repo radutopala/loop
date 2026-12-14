@@ -2579,6 +2579,22 @@ The tail of the log of a failed check, one of the `failed` the status last repor
 
 **Errors:** `404` when the branch has no PR/MR or `check` isn't one of the failed checks, `502` when the forge can't be read.
 
+### `GET /api/channels/{id}/pr/history?number={n}`
+
+What Loop did on the thread's PR/MR number `n`, newest first: each prompt it sent the agent (`checks_failed`, `conflict`, `comments`), each update of a branch behind its base (`behind`), and each re-run (`rerun`), stop (`stopped`) and merge (`merge`). A thread keeps its newest 200 entries.
+
+**Response (200):**
+```json
+[
+  {"id": 8, "channel_id": "thread-id", "forge": "pr", "number": 57, "kind": "behind", "head_sha": "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e", "text": "Loop updated PR #57 with the latest main.", "message_id": 912, "created_at": "2026-12-14T09:00:00Z"},
+  {"id": 7, "channel_id": "thread-id", "forge": "pr", "number": 57, "kind": "conflict", "head_sha": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", "text": "Sent the merge conflict with main to the agent.", "message_id": 880, "created_at": "2026-12-14T08:40:00Z"}
+]
+```
+
+`message_id` is the row id of the chat message the entry posted, for its message link, `loop://channel/<channel-id>/<message-id>` (see [chat.md](chat.md)); it's omitted once that message is gone, and for a merge, which posts none.
+
+**Errors:** `400` when `number` is missing or not a number.
+
 ### `PUT /api/channels/{id}/pr/events/{event}`
 
 Turns a [PR event](pr.md#events) on or off for the thread, overriding `pr.events.{event}.enabled`. `event` is `checks_failed`, `conflict` or `comments`. Returns `204`.

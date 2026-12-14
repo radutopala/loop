@@ -120,6 +120,10 @@ func (s *WatcherSuite) TestConflictSent() {
 	require.Equal(s.T(), "h1", st.ConflictSentSHA)
 	require.Equal(s.T(), []string{"#conflict\nPR #12 conflicts with main.\n\nMerge the latest main into feat, resolve the conflicts, run the tests, commit and push. " +
 		"If both sides changed the same behaviour and the right result isn't clear, don't guess: stop and say what needs deciding.\n"}, s.enqueued)
+	require.Equal(s.T(), []string{"conflict: Sent the merge conflict with main to the agent. (p1)"}, s.store.logged())
+	require.Equal(s.T(), db.PRLogEntry{ID: 1, ChannelID: ch, Forge: forge.KindPR, Number: 12, Kind: config.PREventConflict, HeadSHA: "h1",
+		Text: "Sent the merge conflict with main to the agent.", MsgID: "p1"}, s.store.log[0])
+	require.Equal(s.T(), int64(1), s.lastBroadcast().LogID, "the PR/MR tab sees the log grow")
 
 	// Waiting for the fix.
 	s.conflicting("h1").Once()
@@ -205,6 +209,7 @@ func (s *WatcherSuite) TestComments() {
 	mark := "\nEnd each reply you post on PR #12 with <!-- loop-agent -->, so it isn't sent back to you.\n"
 	require.Equal(s.T(), []string{"#comments\nNew review comments on PR #12:\n\na.go:3 (https://example.com/c/1):\n> **rev:** Rename this.\n\n" +
 		"Address each: where it's right, change the code, commit and push. Reply on its thread with what you did, or why you didn't.\n" + mark}, s.enqueued)
+	require.Equal(s.T(), []string{"comments: Sent 1 review thread to the agent. (p1)"}, s.store.logged())
 	require.True(s.T(), s.store.get(ch).CommentsSentAt.Equal(t0))
 
 	// Nothing new.
@@ -348,6 +353,7 @@ func (s *WatcherSuite) TestBehind() {
 			require.Equal(s.T(), "h1", st.UpdateSentSHA)
 			require.Equal(s.T(), "h1", st.UpdatedFromSHA)
 			require.Equal(s.T(), []string{"Loop updated " + label(s.target) + " with the latest main."}, s.notices)
+			require.Equal(s.T(), []string{"behind: Loop updated " + label(s.target) + " with the latest main. (n1)"}, s.store.logged())
 			require.Empty(s.T(), s.enqueued, "the agent gets no prompt")
 
 			// The forge still shows the old head: no second update.
@@ -400,6 +406,7 @@ func (s *WatcherSuite) TestBehindFails() {
 	require.Equal(s.T(), "h1", st.UpdateSentSHA)
 	require.Empty(s.T(), st.UpdatedFromSHA)
 	require.Equal(s.T(), []string{"Updating PR #12 with main failed: protected"}, s.notices)
+	require.Equal(s.T(), []string{"behind: Updating PR #12 with main failed: protected (n1)"}, s.store.logged())
 
 	s.poll()
 	require.Len(s.T(), s.notices, 1, "not tried again on the same head")

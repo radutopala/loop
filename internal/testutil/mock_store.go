@@ -840,3 +840,9 @@ func (m *MockStore) ListPRStates(ctx context.Context) ([]*db.PRState, error) {
 	sts, _ := args.Get(0).([]*db.PRState)
 	return sts, args.Error(1)
 }
+
+func (m *MockStore) ListPRLog(ctx context.Context, channelID string, number int) ([]*db.PRLogEntry, error) {
+	args := m.Called(ctx, channelID, number)
+	es, _ := args.Get(0).([]*db.PRLogEntry)
+	return es, args.Error(1)
+}

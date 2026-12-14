@@ -771,6 +771,23 @@ var migrations = []migration{
 	// its new head shows up.
 	sqlMigration(`ALTER TABLE pr_state ADD COLUMN update_sent_sha TEXT NOT NULL DEFAULT ''`),
 	sqlMigration(`ALTER TABLE pr_state ADD COLUMN updated_from_sha TEXT NOT NULL DEFAULT ''`),
+	// pr_log is what the PR watcher did on a thread's PR/MR: the prompts it
+	// sent the agent and the notices it posted, msg_id naming the chat
+	// message. A channel's entries go with it.
+	sqlMigration(`CREATE TABLE IF NOT EXISTS pr_log (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		channel_id TEXT NOT NULL,
+		forge      TEXT NOT NULL DEFAULT '',
+		number     INTEGER NOT NULL DEFAULT 0,
+		kind       TEXT NOT NULL,
+		head_sha   TEXT NOT NULL DEFAULT '',
+		text       TEXT NOT NULL DEFAULT '',
+		msg_id     TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL
+	)`),
+	sqlMigration(`CREATE INDEX IF NOT EXISTS idx_pr_log_channel ON pr_log(channel_id, number, id)`),
+	sqlMigration(`CREATE TRIGGER IF NOT EXISTS pr_log_channel_deleted AFTER DELETE ON channels
+		BEGIN DELETE FROM pr_log WHERE channel_id = OLD.channel_id; END`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

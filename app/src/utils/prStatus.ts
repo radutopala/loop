@@ -1,4 +1,4 @@
-import type { PREvent, PREventSwitch, PRStatus } from "../api/pr";
+import type { PREvent, PREventSwitch, PRLogKind, PRStatus } from "../api/pr";
 
 /** The author of the messages the PR watcher sends the agent. */
 export const PR_AUTHOR_ID = "loop-pr";
@@ -129,6 +129,21 @@ const prEventHints: Record<PREvent, string> = {
   behind:
     "Update behind branch\nWhen the base requires the PR/MR up to date and the agent's own commit is behind it, Loop updates it as the Update branch (GitHub) or Rebase (GitLab) button does; the agent gets no prompt.",
 };
+
+const prLogKindNames: Record<PRLogKind, string> = {
+  checks_failed: "failed checks",
+  conflict: "conflict",
+  comments: "review comments",
+  behind: "update",
+  rerun: "re-run",
+  stopped: "stopped",
+  merge: "merge",
+};
+
+/** A PR history entry's kind, as the PR/MR tab labels it; an unknown one as it is. */
+export function prLogKindLabel(kind: string): string {
+  return prLogKindNames[kind as PRLogKind] ?? kind;
+}
 
 /** A PR event's switch: the thread's, or off before the watcher has told it. */
 export function prEventSwitch(d: PRStatus, ev: PREvent): PREventSwitch {

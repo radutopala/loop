@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cancelMerge, fixPR, getPRCheckLog, getPRStatus, mergePR, rerunPRChecks, setPREvent } from "./pr";
+import { cancelMerge, fixPR, getPRCheckLog, getPRHistory, getPRStatus, mergePR, rerunPRChecks, setPREvent } from "./pr";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -82,5 +82,24 @@ describe("getPRCheckLog", () => {
   it("falls back to the status text", async () => {
     fetchMock.mockResolvedValue(new Response("", { status: 502, statusText: "Bad Gateway" }));
     await expect(getPRCheckLog("ch1", "9")).rejects.toThrow("Failed to fetch the log: Bad Gateway");
+  });
+});
+
+describe("getPRHistory", () => {
+  it("returns the entries", async () => {
+    const entries = [{ id: 2, kind: "behind", text: "Loop updated PR #12", message_id: 40, created_at: "2026-12-14T09:00:00Z" }];
+    fetchMock.mockResolvedValue(new Response(JSON.stringify(entries)));
+    expect(await getPRHistory("ch1", 12)).toEqual(entries);
+    expect(fetchMock.mock.calls[0]![0]).toBe("http://localhost:8222/api/channels/ch1/pr/history?number=12");
+  });
+
+  it("throws the daemon's message", async () => {
+    fetchMock.mockResolvedValue(new Response("boom", { status: 500 }));
+    await expect(getPRHistory("ch1", 12)).rejects.toThrow("boom");
+  });
+
+  it("falls back to the status text", async () => {
+    fetchMock.mockResolvedValue(new Response("", { status: 500, statusText: "Internal Server Error" }));
+    await expect(getPRHistory("ch1", 12)).rejects.toThrow("Failed to fetch the PR history: Internal Server Error");
   });
 });
