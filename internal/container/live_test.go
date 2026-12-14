@@ -1441,6 +1441,8 @@ type blockingImageBuilder struct {
 	release  chan struct{}
 }
 
+func (b *blockingImageBuilder) PrioritizeBuild(string) {}
+
 func (b *blockingImageBuilder) BuildMissing(_ context.Context, _ string, _ bool, _ []string, onBuild func()) error {
 	onBuild()
 	close(b.building)

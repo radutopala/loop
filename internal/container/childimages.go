@@ -77,6 +77,11 @@ type ChildImageManager struct {
 
 	cascadeMu sync.Mutex // serializes cascades
 
+	// queueMu guards running, the cascade in progress, if any: its stale
+	// images not started yet, which PrioritizeBuild starts ahead of the rest.
+	queueMu sync.Mutex
+	running *cascade
+
 	// parallel is how many project images a cascade builds at once.
 	parallel int
 
@@ -250,17 +255,14 @@ func (m *ChildImageManager) RebuildStale(ctx context.Context, handoff func()) {
 		return
 	}
 
-	type staleChild struct {
-		image, dir, contextDir string
-		end                    func()
-	}
-	var stale []staleChild
+	var stale []*staleChild
 	seen := map[string]bool{}
 	for _, p := range projects {
-		if p.Image == "" || p.Image == m.baseImage || !p.Autobuild || seen[p.Image] {
+		ref := normalizeImageRef(p.Image)
+		if p.Image == "" || p.Image == m.baseImage || !p.Autobuild || seen[ref] {
 			continue
 		}
-		seen[p.Image] = true
+		seen[ref] = true
 
 		contextDir, err := m.childContext(p.Image, p.DirPath)
 		if err != nil {
@@ -270,25 +272,88 @@ func (m *ChildImageManager) RebuildStale(ctx context.Context, handoff func()) {
 		if labels, err := m.client.ImageInspectLabels(ctx, p.Image); err == nil && labels != nil && labels[ParentIDLabel] == parentID {
 			continue // already built on the current base
 		}
-		stale = append(stale, staleChild{image: p.Image, dir: p.DirPath, contextDir: contextDir})
+		stale = append(stale, &staleChild{image: p.Image, dir: p.DirPath, contextDir: contextDir})
 	}
 
-	for i := range stale {
-		stale[i].end = m.beginBuild(stale[i].image)
+	// Queued before they're marked: a run that finds its image marked finds
+	// it here too, so PrioritizeBuild can start it.
+	cas := &cascade{ctx: ctx, parentID: parentID, queued: map[string]*staleChild{}}
+	for _, c := range stale {
+		cas.queued[normalizeImageRef(c.image)] = c
+	}
+	m.queueMu.Lock()
+	m.running = cas
+	m.queueMu.Unlock()
+	defer func() {
+		m.queueMu.Lock()
+		m.running = nil
+		m.queueMu.Unlock()
+	}()
+
+	for _, c := range stale {
+		c.end = m.beginBuild(c.image)
 	}
 	handoff()
 
 	sem := make(chan struct{}, max(m.parallel, 1))
-	var wg sync.WaitGroup
 	for _, c := range stale {
 		sem <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-sem }()
-			m.rebuildChild(ctx, c.image, c.dir, c.contextDir, parentID)
-			c.end()
-		})
+		if !m.startQueued(cas, c.image, func() { <-sem }) {
+			<-sem // a waiting run had it started already
+		}
 	}
-	wg.Wait()
+	cas.wg.Wait()
+}
+
+// staleChild is a project image a cascade rebuilds; end unmarks it as
+// building.
+type staleChild struct {
+	image, dir, contextDir string
+	end                    func()
+}
+
+// cascade is a RebuildStale in progress.
+type cascade struct {
+	ctx      context.Context
+	parentID string
+	wg       sync.WaitGroup
+	// queued holds its stale images not started yet, by normalized ref.
+	queued map[string]*staleChild
+}
+
+// startQueued starts the rebuild of image if it is still queued in cas,
+// calling done when it ends, and reports whether it did. The image leaves the
+// queue under queueMu, together with the WaitGroup add, so the cascade can't
+// reach its Wait between the two.
+func (m *ChildImageManager) startQueued(cas *cascade, image string, done func()) bool {
+	m.queueMu.Lock()
+	defer m.queueMu.Unlock()
+	ref := normalizeImageRef(image)
+	c, ok := cas.queued[ref]
+	if !ok {
+		return false
+	}
+	delete(cas.queued, ref)
+	cas.wg.Go(func() {
+		defer done()
+		m.rebuildChild(cas.ctx, c.image, c.dir, c.contextDir, cas.parentID)
+		c.end()
+	})
+	return true
+}
+
+// PrioritizeBuild starts the rebuild of image now when the cascade in
+// progress has it queued, rather than in project order: a run is waiting for
+// it. The build runs beside the cascade's parallel ones, without taking one
+// of their slots, so it starts at once. It does nothing when no cascade runs
+// or image isn't queued in it (already started, or not stale).
+func (m *ChildImageManager) PrioritizeBuild(image string) {
+	m.queueMu.Lock()
+	cas := m.running
+	m.queueMu.Unlock()
+	if cas != nil && m.startQueued(cas, image, func() {}) {
+		m.logger.Info("child images: rebuilding ahead of the cascade for a waiting run", "image", image)
+	}
 }
 
 // rebuildChild rebuilds image on base parentID under its build lock,

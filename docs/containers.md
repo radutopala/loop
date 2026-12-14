@@ -64,7 +64,9 @@ built (see [Container Creation](#container-creation)). The cascade marks the
 child images it will rebuild before the base build counts as finished, so
 none starts from a project image the cascade is about to replace, and each
 child is released as soon as its own rebuild is done. Another project's
-rebuild doesn't hold it.
+rebuild doesn't hold it. The cascade rebuilds four project images at a time,
+in project order; a run waiting for a project image still queued has it
+rebuilt at once, beside the ones in progress.
 
 ## Container Creation
 

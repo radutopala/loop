@@ -13,10 +13,12 @@ type ImageGate interface {
 	WaitBuilds(ctx context.Context, images []string, onWait func(image string)) error
 }
 
-// MissingImageBuilder builds a project image that doesn't exist yet; see
-// ChildImageManager.BuildMissing.
+// MissingImageBuilder builds a project image that doesn't exist yet (see
+// ChildImageManager.BuildMissing), and starts a queued rebuild of one a run
+// waits for ahead of the others (see ChildImageManager.PrioritizeBuild).
 type MissingImageBuilder interface {
 	BuildMissing(ctx context.Context, image string, autobuild bool, dirs []string, onBuild func()) error
+	PrioritizeBuild(image string)
 }
 
 // SetMissingImageBuilder makes container creation build its project image
@@ -49,6 +51,8 @@ func (r *DockerRunner) SetImageGate(gate ImageGate, loopVersion, baseImage strin
 // A project image that doesn't exist yet is then built, from the first of
 // dirs with a .loop/container/Dockerfile FROM the base image (see
 // MissingImageBuilder); after the wait, so it's built on the current base.
+// While it waits for its own image, that image's rebuild is started ahead of
+// the cascade's queue.
 func (r *DockerRunner) awaitImage(ctx context.Context, image string, autobuild bool, dirs []string, onActivity func(activity, detail string)) error {
 	if onActivity == nil {
 		onActivity = func(string, string) {}
@@ -57,6 +61,11 @@ func (r *DockerRunner) awaitImage(ctx context.Context, image string, autobuild b
 	if r.imageGate != nil {
 		err := r.imageGate.WaitBuilds(ctx, []string{image, r.baseImage}, func(building string) {
 			busy = true
+			if building == image && r.missingImages != nil {
+				// Its rebuild may be queued behind other projects' in the
+				// cascade a new base starts: start it now.
+				r.missingImages.PrioritizeBuild(image)
+			}
 			onActivity("image_build", fmt.Sprintf("Waiting for the %s image build to finish", building))
 		})
 		if err != nil {

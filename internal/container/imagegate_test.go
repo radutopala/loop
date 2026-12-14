@@ -36,6 +36,12 @@ type fakeMissingImageBuilder struct {
 	image     string
 	autobuild bool
 	dirs      []string
+	// prioritized records the images PrioritizeBuild was called with.
+	prioritized []string
+}
+
+func (b *fakeMissingImageBuilder) PrioritizeBuild(image string) {
+	b.prioritized = append(b.prioritized, image)
 }
 
 func (b *fakeMissingImageBuilder) BuildMissing(_ context.Context, image string, autobuild bool, dirs []string, onBuild func()) error {
@@ -48,10 +54,11 @@ func (b *fakeMissingImageBuilder) BuildMissing(_ context.Context, image string, 
 
 func (s *RunnerSuite) TestRunBuildsMissingImage() {
 	tests := []struct {
-		name           string
-		gate           *fakeImageGate
-		builder        *fakeMissingImageBuilder
-		wantActivities [][2]string
+		name            string
+		gate            *fakeImageGate
+		builder         *fakeMissingImageBuilder
+		wantActivities  [][2]string
+		wantPrioritized []string
 	}{
 		{
 			name:    "builds without a gate",
@@ -70,6 +77,17 @@ func (s *RunnerSuite) TestRunBuildsMissingImage() {
 				{"image_build", "Building the loop-agent:latest image"},
 				{"image_ready", ""},
 			},
+		},
+		{
+			name:    "waits for the base, then its own image's rebuild, started ahead",
+			gate:    &fakeImageGate{building: []string{"loop-agent:base", "loop-agent:latest"}},
+			builder: &fakeMissingImageBuilder{},
+			wantActivities: [][2]string{
+				{"image_build", "Waiting for the loop-agent:base image build to finish"},
+				{"image_build", "Waiting for the loop-agent:latest image build to finish"},
+				{"image_ready", ""},
+			},
+			wantPrioritized: []string{"loop-agent:latest"},
 		},
 		{
 			name:    "nothing to build",
@@ -100,6 +118,7 @@ func (s *RunnerSuite) TestRunBuildsMissingImage() {
 			require.NoError(s.T(), err)
 			require.Equal(s.T(), "ok", resp.Response)
 			require.Equal(s.T(), tc.wantActivities, activities)
+			require.Equal(s.T(), tc.wantPrioritized, tc.builder.prioritized)
 			require.Equal(s.T(), "loop-agent:latest", tc.builder.image)
 			// The run's own dir, then the parent project's (none here).
 			require.Len(s.T(), tc.builder.dirs, 2)

@@ -297,6 +297,76 @@ func (s *ChildImagesSuite) TestBuildsChildrenInParallel() {
 	}
 }
 
+// A run waiting for a project image still queued in the cascade has it
+// built at once, beside the builds in progress, rather than in project order.
+func (s *ChildImagesSuite) TestPrioritizeBuildStartsQueuedChild() {
+	var projects []ChildProject
+	for _, n := range []string{"a", "b", "c"} {
+		s.files[dfPath("/"+n)] = []byte("FROM loop-agent:latest\n")
+		projects = append(projects, ChildProject{DirPath: "/" + n, Image: n + "-agent:latest", Autobuild: true})
+	}
+	// The same image again under its short name is rebuilt once.
+	projects = append(projects, ChildProject{DirPath: "/c", Image: "c-agent", Autobuild: true})
+	s.client.On("ImageList", mock.Anything, "loop-agent:latest").Return([]string{"sha256:p"}, nil)
+	s.client.On("ImageInspectLabels", mock.Anything, mock.Anything).Return(map[string]string{}, nil)
+
+	aStarted, releaseA, cBuilt := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	s.client.On("ImageBuildFileLabels", mock.Anything, mock.Anything, "Dockerfile", mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			image := args.String(3)
+			s.record("build " + image)
+			switch image {
+			case "a-agent:latest":
+				close(aStarted)
+				select {
+				case <-releaseA:
+				case <-time.After(5 * time.Second):
+				}
+			case "c-agent:latest":
+				close(cBuilt)
+			}
+		}).Return(nil)
+
+	m := s.newMgr(projects, nil)
+	m.parallel = 1
+	m.PrioritizeBuild("c-agent:latest") // no cascade yet: nothing to start
+	done := make(chan struct{})
+	go func() {
+		m.RebuildStale(context.Background(), s.handoff)
+		close(done)
+	}()
+	select {
+	case <-aStarted:
+	case <-time.After(5 * time.Second):
+		s.FailNow("a's build didn't start")
+	}
+	m.PrioritizeBuild("c-agent") // queued behind b, a holds the only slot
+	select {
+	case <-cBuilt:
+	case <-time.After(5 * time.Second):
+		s.FailNow("c wasn't built while a held the slot")
+	}
+	m.PrioritizeBuild("a-agent:latest") // started already
+	m.PrioritizeBuild("other-agent:latest")
+	close(releaseA)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		s.FailNow("the cascade didn't finish")
+	}
+
+	s.client.AssertNumberOfCalls(s.T(), "ImageBuildFileLabels", 3)
+	var builds []string
+	for _, e := range s.events {
+		if strings.HasPrefix(e, "build ") {
+			builds = append(builds, e)
+		}
+	}
+	require.Equal(s.T(), []string{"build a-agent:latest", "build c-agent:latest", "build b-agent:latest"}, builds)
+	require.Contains(s.T(), s.events, "end c-agent:latest")
+	require.Nil(s.T(), m.running)
+}
+
 // The base build must not hand over before the child is marked, or a run
 // could start on the old project image in between; the mark lasts until the
 // child's build is done.
