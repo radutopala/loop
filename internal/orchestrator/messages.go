@@ -565,15 +565,17 @@ func (o *Orchestrator) prepareAgentRequest(ctx context.Context, msg *bot.Incomin
 		// worktree containers and apply the full config merge chain
 		// (global → root project → worktree). worktreeRootFor walks past
 		// nested worktrees (a worktree created from another worktree) and
-		// threads that share a worktree's dir_path without carrying the
-		// worktree flag (e.g. a scheduled task's thread) — otherwise the
+		// threads and side chats that share a worktree's dir_path without
+		// carrying the worktree flag (e.g. a scheduled task's thread, or a
+		// side chat of a worktree's thread) — otherwise the
 		// root's .loop/config.json (gates, model, MCP servers) is
 		// untracked in the worktree checkout and silently ignored.
-		if channel.Worktree || parent.Worktree {
+		if dir := worktreeRootFor(ctx, o.store, channel); dir != "" {
 			inWorktree = true
-			if dir := worktreeRootFor(ctx, o.store, channel); dir != "" {
-				req.ParentDirPath = dir
-			} else if channel.Worktree && parent.DirPath != "" {
+			req.ParentDirPath = dir
+		} else if channel.Worktree || parent.Worktree {
+			inWorktree = true
+			if channel.Worktree && parent.DirPath != "" {
 				// Fallback to the immediate parent when the chain can't
 				// be fully resolved (lookup error mid-walk).
 				req.ParentDirPath = parent.DirPath

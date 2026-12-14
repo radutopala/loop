@@ -284,6 +284,25 @@ func (s *OrchestratorSuite) TestWorktreeRootForBounds() {
 	require.Equal(s.T(), "", worktreeRootFor(context.Background(), store,
 		&db.Channel{ChannelID: "t1", ParentID: "plain-parent"}))
 
+	// Side chat of a thread in a worktree: neither carries the worktree
+	// flag, and both share the worktree's dir, so the walk climbs both.
+	store.On("GetChannel", mock.Anything, "wt-thread").Return(&db.Channel{
+		ChannelID: "wt-thread", DirPath: "/project/.worktrees/wt", ParentID: "wt",
+	}, nil)
+	store.On("GetChannel", mock.Anything, "wt").Return(&db.Channel{
+		ChannelID: "wt", DirPath: "/project/.worktrees/wt", ParentID: "root", Worktree: true,
+	}, nil)
+	store.On("GetChannel", mock.Anything, "root").Return(&db.Channel{
+		ChannelID: "root", DirPath: "/project",
+	}, nil)
+	require.Equal(s.T(), "/project", worktreeRootFor(context.Background(), store,
+		&db.Channel{ChannelID: "side-1", DirPath: "/project/.worktrees/wt", ParentID: "wt-thread", Kind: db.ChannelKindSide}))
+
+	// Side chat of a plain channel: it shares the channel's dir, but the
+	// channel has no parent, so there's no worktree chain.
+	require.Equal(s.T(), "", worktreeRootFor(context.Background(), store,
+		&db.Channel{ChannelID: "side-2", DirPath: "/project", ParentID: "root", Kind: db.ChannelKindSide}))
+
 	// Thread whose parent lookup errors.
 	store.On("GetChannel", mock.Anything, "gone").Return(nil, errors.New("db error"))
 	require.Equal(s.T(), "", worktreeRootFor(context.Background(), store,

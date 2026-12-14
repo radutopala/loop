@@ -296,13 +296,8 @@ func (s *Server) handleSearchChannels(w http.ResponseWriter, r *http.Request) {
 		runTaskID, runningBot := chatRuns[ch.ChannelID]
 		dirPath := channelDir(ch, s.loopDir)
 		git := gitStateFor(dirPath)
-		parentDirPath := ""
-		if ch.Worktree && ch.ParentID != "" {
-			if parent := byID[ch.ParentID]; parent != nil {
-				parentDirPath = parent.DirPath
-			}
-		}
-		reviewCfg := reviewFor(dirPath, parentDirPath)
+		rootDirPath := db.WorktreeRootDirPath(r.Context(), byID, ch)
+		reviewCfg := reviewFor(dirPath, rootDirPath)
 		rev := reviews[ch.ChannelID]
 		var lastActivity *time.Time
 		if at, ok := activity[ch.ChannelID]; ok {
@@ -311,7 +306,6 @@ func (s *Server) handleSearchChannels(w http.ResponseWriter, r *http.Request) {
 		if at := rev.UpdatedAt; !at.IsZero() && (lastActivity == nil || at.After(*lastActivity)) {
 			lastActivity = &at
 		}
-		rootDirPath := db.WorktreeRootDirPath(r.Context(), byID, ch)
 		trustDir := dirPath
 		if rootDirPath != "" {
 			trustDir = rootDirPath
