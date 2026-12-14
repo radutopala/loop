@@ -462,3 +462,29 @@ func (s *GitlabForgeSuite) TestMergeCalls() {
 func (s *GitlabForgeSuite) TestRealClock() {
 	require.WithinDuration(s.T(), time.Now(), NewClientWithRunner(&scriptRunner{}, "", os.ReadFile).clock(), time.Minute)
 }
+
+// TestUpdateRequired goes by GitLab's own say: an MR needs a rebase only
+// where the project's merge method requires it.
+func (s *GitlabForgeSuite) TestUpdateRequired() {
+	for state, want := range map[string]bool{forge.MergeBehind: true, forge.MergeBlocked: false, forge.MergeClean: false} {
+		r := &scriptRunner{}
+		got, err := s.client(r).UpdateRequired(context.Background(), s.ref, &forge.Status{MergeState: state})
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), want, got, state)
+		require.Empty(s.T(), r.calls)
+	}
+}
+
+func (s *GitlabForgeSuite) TestUpdateBranch() {
+	rebase := "api --method PUT projects/" + glPID + "/merge_requests/5/rebase"
+	r := &scriptRunner{}
+	require.NoError(s.T(), s.client(r).UpdateBranch(context.Background(), s.ref, "h1"))
+	require.Equal(s.T(), []string{rebase}, r.calls)
+
+	r = &scriptRunner{errs: map[string]error{rebase: errors.New("boom")}}
+	require.ErrorContains(s.T(), s.client(r).UpdateBranch(context.Background(), s.ref, "h1"), "boom")
+
+	c := s.client(&scriptRunner{})
+	c.originURL = func(context.Context, string) (string, error) { return "", errors.New("no origin") }
+	require.ErrorContains(s.T(), c.UpdateBranch(context.Background(), s.ref, "h1"), "no origin")
+}

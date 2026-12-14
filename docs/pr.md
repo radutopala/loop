@@ -24,13 +24,14 @@ Loop acts only once all of a head's checks are done.
 
 ## Events
 
-Each event has a switch and a prompt:
+Each event but `behind` has a switch and a prompt:
 
 | Event | On by default | Sends the agent |
 |---|---|---|
 | `checks_failed` | yes | The failed checks on its own commit, with the tail of each failed log (up to five checks). |
 | `conflict` | no | A merge conflict with the base on its own commit, asking it to merge the base and resolve it. |
-| `comments` | no | New review comments from people who can push to the repo, asking it to address each and reply on its thread. |
+| `comments` | no | New review comments from people who can push to the repo, and from the reviewers `authors` names (Copilot's review by default), asking it to address each and reply on its thread. |
+| `behind` | no | Nothing: Loop updates its own commit with the base itself, when the base requires the PR/MR up to date (see [Branch behind its base](#branch-behind-its-base)). |
 
 `pr.events` in the config sets them (see [Configuration](#configuration)), and the PR/MR tab's toggles override them per thread. A prompt goes only for a head the thread's agent made, and waits while the agent is running: an event seen mid-run is sent once the run ends. Every prompt comes from `loop-pr`, and starts with a line naming its event, as a prompt shortcut's does: `#checks_failed`, `#conflict` or `#comments`, followed by the file the text was read from when a `prompt_path` applies (`#comments (<file>)`). The thread shows `ci…` while the agent works on a failure or a conflict.
 
@@ -62,7 +63,13 @@ A conflict goes to the agent once per head, and counts toward `pr.max_attempts`.
 
 ### Review comments
 
-Only comments by people with write access to the repo count, so a drive-by comment doesn't start a run. A review comes in as several comments, so Loop waits for a poll that finds nothing newer and sends them in one prompt. The prompt asks the agent to end each reply it posts with `<!-- loop-agent -->`, a marker that hides in the forge's view, so its own replies aren't sent back to it. Comments don't count toward `pr.max_attempts`.
+Only comments by people with write access to the repo count, so a drive-by comment doesn't start a run. Reviewers who can't push, such as review bots, are let in by `pr.events.comments.authors`: a list of usernames, a GitHub bot named by its login with `[bot]` appended, which no user's login can have. It holds `copilot-pull-request-reviewer[bot]`, GitHub's Copilot code review, by default; a layer's list replaces the outer one's, and `[]` leaves only people with write access. Like the rest of `pr`, a project's list applies once you trust the project's config. A review comes in as several comments, so Loop waits for a poll that finds nothing newer and sends them in one prompt. The prompt asks the agent to end each reply it posts with `<!-- loop-agent -->`, a marker that hides in the forge's view, so its own replies aren't sent back to it. Comments don't count toward `pr.max_attempts`.
+
+### Branch behind its base
+
+Where the base requires a PR/MR to be up to date before it merges, the `behind` event has Loop update it with the base, as the forge's button does: GitHub's **Update branch**, which merges the base into the head, or GitLab's **Rebase**. On GitHub Loop asks whether the base requires it, through a ruleset or branch protection, and compares the head with the base, as GitHub shows a PR it blocks for another reason too, such as a missing approval, as blocked and not behind. On GitLab it goes by the MR's own `need_rebase`, which shows only where the project's merge method needs it.
+
+The update is for a head the thread's agent made, once per head, and waits while the agent runs. A conflict is left to the `conflict` event and a PR/MR the forge would merge as it is is left be. The thread gets a notice of the update, or of why it failed. The head the update makes counts as the agent's, so failed checks on it go to the agent and **Merge when ready** stays armed. The agent gets no prompt, and an update doesn't count toward `pr.max_attempts`.
 
 ### A known limit
 
@@ -155,7 +162,9 @@ Merging is owner-only. The routes aren't open to the agent's token, and no MCP t
   "events": {
     "checks_failed": {"enabled": true},
     "conflict": {"enabled": false, "prompt": "Rebase {{.Branch}} on {{.Base}} and force-push."},
-    "comments": {"enabled": false, "prompt_path": "comments.md"}  // ~/.loop/pr-events/comments.md
+    "comments": {"enabled": false, "prompt_path": "comments.md",  // ~/.loop/pr-events/comments.md
+                 "authors": ["copilot-pull-request-reviewer[bot]"]},  // reviewers sent besides those with write access
+    "behind": {"enabled": false}  // Loop updates the agent's branch when the base requires it up to date
   },
   "max_attempts": 3,     // failure and conflict prompts per PR/MR before they stop
   "merge_method": "",    // squash, merge or rebase; empty picks the first the repo allows
@@ -164,4 +173,4 @@ Merging is owner-only. The routes aren't open to the agent's token, and no MCP t
 }
 ```
 
-The block can be set globally and per project. A project's `pr` block waits for your [trust](configuration.md#project-config-trust), since an event starts agent runs on its own. A project's event `prompt` or `prompt_path` replaces the global one, and its `prompt_path` is looked up in the project's `.loop/pr-events/`, then in `~/.loop/pr-events/`. A `pr.auto_fix` from before events is moved to `pr.events.checks_failed.enabled` when Loop starts. See [Configuration — PR watching](configuration.md#pr-watching).
+The block can be set globally and per project. A project's `pr` block waits for your [trust](configuration.md#project-config-trust), since an event starts agent runs on its own. A project's event switch, `prompt`, `prompt_path` or `comments.authors` replaces the global one, and its `prompt_path` is looked up in the project's `.loop/pr-events/`, then in `~/.loop/pr-events/`. A `pr.auto_fix` from before events is moved to `pr.events.checks_failed.enabled` when Loop starts. See [Configuration — PR watching](configuration.md#pr-watching).

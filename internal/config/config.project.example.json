@@ -204,7 +204,12 @@
   // global when set; needs trust; an event's prompt_path is looked up in
   // .loop/pr-events/, then ~/.loop/pr-events/; see docs/pr.md)
   //"pr": {
-  //  "events": {"checks_failed": {"enabled": false}, "conflict": {"enabled": true, "prompt_path": "conflict.md"}},
+  //  "events": {
+  //    "checks_failed": {"enabled": false},
+  //    "conflict": {"enabled": true, "prompt_path": "conflict.md"},
+  //    "comments": {"authors": ["copilot-pull-request-reviewer[bot]", "reviewer-bot[bot]"]},  // replaces the global list; [] clears it
+  //    "behind": {"enabled": true}  // Loop updates the agent's branch when the base requires it up to date
+  //  },
   //  "merge_method": "rebase"
   //},
 

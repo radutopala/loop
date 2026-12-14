@@ -7,11 +7,11 @@ export type PRAttention = "failed" | "fixing" | "conflict";
 export type PRReason =
   "not_agent_commit" | "auto_fix_off" | "max_attempts" | "no_new_commit" | "same_failure" | "infra_rerun" | "infra_again" | "fix_sent" | "fix_asked" | "conflict_sent" | "alerted_elsewhere";
 
-/** What on a PR/MR can send the thread's agent a prompt. */
-export type PREvent = "checks_failed" | "conflict" | "comments";
+/** What on a PR/MR the watcher acts on: each but "behind" sends the thread's agent a prompt; Loop itself updates a branch behind its base. */
+export type PREvent = "checks_failed" | "conflict" | "comments" | "behind";
 
 /** The PR events, in the order the PR/MR tab lists them. */
-export const PR_EVENTS: PREvent[] = ["checks_failed", "conflict", "comments"];
+export const PR_EVENTS: PREvent[] = ["checks_failed", "conflict", "comments", "behind"];
 
 /** Whether a PR event sends the thread's agent a prompt, and whether the config has it do so. */
 export interface PREventSwitch {

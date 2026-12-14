@@ -37,7 +37,7 @@ func (s *IntegrationSuite) TestPRState() {
 	full := &PRState{
 		ChannelID: "ch1", Forge: "mr", Number: 7, AgentSHAs: []string{"a", "b"}, Attempts: 2,
 		LastFailedSHA: "b", LastLogHash: "h", EventOverrides: map[string]bool{"checks_failed": false, "comments": true},
-		ConflictSentSHA: "b", CommentsSentAt: now.Add(-time.Hour), CommentsSeenAt: now.Add(-time.Minute), MergeArmed: "squash", MergeVia: "loop", ArmedSHA: "b",
+		ConflictSentSHA: "b", CommentsSentAt: now.Add(-time.Hour), CommentsSeenAt: now.Add(-time.Minute), UpdateSentSHA: "c", UpdatedFromSHA: "d", MergeArmed: "squash", MergeVia: "loop", ArmedSHA: "b",
 		Attention: "failed", Watching: true, InfraRetriedSHA: "a", Reason: "not_agent_commit",
 		Failed: []forge.FailedCheck{{ID: "9", Name: "lint", Group: "test", URL: "https://example.com/9", RunID: "8"}}, Open: true, Threads: []string{"T1", "T2"}, Title: "Fix the thing", UpdatedAt: now,
 	}
@@ -55,7 +55,7 @@ func (s *IntegrationSuite) TestPRState() {
 func (s *StoreSuite) TestPRStateErrors() {
 	ctx := context.Background()
 	boom := errors.New("boom")
-	cols := []string{"channel_id", "forge", "number", "agent_shas", "attempts", "last_failed_sha", "last_log_hash", "event_overrides", "conflict_sent_sha", "comments_sent_at", "comments_seen_at", "merge_armed", "merge_via", "armed_sha", "attention", "watching", "infra_retried_sha", "reason", "failed", "open", "threads", "title", "updated_at", "branch", "pr", "checked_at"}
+	cols := []string{"channel_id", "forge", "number", "agent_shas", "attempts", "last_failed_sha", "last_log_hash", "event_overrides", "conflict_sent_sha", "comments_sent_at", "comments_seen_at", "update_sent_sha", "updated_from_sha", "merge_armed", "merge_via", "armed_sha", "attention", "watching", "infra_retried_sha", "reason", "failed", "open", "threads", "title", "updated_at", "branch", "pr", "checked_at"}
 	tests := []struct {
 		name string
 		scan bool
@@ -76,12 +76,12 @@ func (s *StoreSuite) TestPRStateErrors() {
 			return err
 		}},
 		{"list scan", true, func() error {
-			s.mock.ExpectQuery(`FROM pr_state\s+WHERE channel_id IN`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", "", "", nil, nil, "", "", "", "", false, "", "", "", false, "", "", "not a time", "", "", nil))
+			s.mock.ExpectQuery(`FROM pr_state\s+WHERE channel_id IN`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", "", "", nil, nil, "", "", "", "", "", "", false, "", "", "", false, "", "", "not a time", "", "", nil))
 			_, err := s.store.ListPRStates(ctx)
 			return err
 		}},
 		{"list rows", false, func() error {
-			s.mock.ExpectQuery(`FROM pr_state\s+WHERE channel_id IN`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", "", "", nil, nil, "", "", "", "", false, "", "", "", false, "", "", time.Now(), "", "", nil).RowError(0, boom))
+			s.mock.ExpectQuery(`FROM pr_state\s+WHERE channel_id IN`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", "", "", nil, nil, "", "", "", "", "", "", false, "", "", "", false, "", "", time.Now(), "", "", nil).RowError(0, boom))
 			_, err := s.store.ListPRStates(ctx)
 			return err
 		}},
@@ -102,8 +102,8 @@ func (s *StoreSuite) TestPRStateErrors() {
 // TestPRStateFailedUnparsable reads a stored failed list or overrides that
 // aren't JSON as none.
 func (s *StoreSuite) TestPRStateFailedUnparsable() {
-	cols := []string{"channel_id", "forge", "number", "agent_shas", "attempts", "last_failed_sha", "last_log_hash", "event_overrides", "conflict_sent_sha", "comments_sent_at", "comments_seen_at", "merge_armed", "merge_via", "armed_sha", "attention", "watching", "infra_retried_sha", "reason", "failed", "open", "threads", "title", "updated_at", "branch", "pr", "checked_at"}
-	s.mock.ExpectQuery(`FROM pr_state WHERE`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", "{", "", nil, nil, "", "", "", "failed", false, "", "auto_fix_off", "{", false, "", "", time.Now(), "", "", nil))
+	cols := []string{"channel_id", "forge", "number", "agent_shas", "attempts", "last_failed_sha", "last_log_hash", "event_overrides", "conflict_sent_sha", "comments_sent_at", "comments_seen_at", "update_sent_sha", "updated_from_sha", "merge_armed", "merge_via", "armed_sha", "attention", "watching", "infra_retried_sha", "reason", "failed", "open", "threads", "title", "updated_at", "branch", "pr", "checked_at"}
+	s.mock.ExpectQuery(`FROM pr_state WHERE`).WillReturnRows(sqlmock.NewRows(cols).AddRow("ch", "", 0, "", 0, "", "", "{", "", nil, nil, "", "", "", "", "", "failed", false, "", "auto_fix_off", "{", false, "", "", time.Now(), "", "", nil))
 	st, err := s.store.GetPRState(context.Background(), "ch")
 	require.NoError(s.T(), err)
 	require.Nil(s.T(), st.Failed)
@@ -135,6 +135,8 @@ func (s *IntegrationSuite) TestPREventOverridesMigration() {
 		`ALTER TABLE pr_state DROP COLUMN conflict_sent_sha`,
 		`ALTER TABLE pr_state DROP COLUMN comments_sent_at`,
 		`ALTER TABLE pr_state DROP COLUMN comments_seen_at`,
+		`ALTER TABLE pr_state DROP COLUMN update_sent_sha`,
+		`ALTER TABLE pr_state DROP COLUMN updated_from_sha`,
 		`ALTER TABLE pr_state ADD COLUMN auto_fix_override BOOLEAN`,
 		`UPDATE pr_state SET auto_fix_override = 1 WHERE channel_id = 'on'`,
 		`UPDATE pr_state SET auto_fix_override = 0 WHERE channel_id = 'off'`,

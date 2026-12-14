@@ -19,7 +19,9 @@ import (
 // for the thread, over the config. ConflictSentSHA is the head a conflict
 // prompt was sent on, "" once the conflict is gone; CommentsSentAt is when
 // the newest review comment sent was made, CommentsSeenAt the newest the
-// last poll saw. MergeArmed
+// last poll saw. UpdateSentSHA is the head Loop last updated with its base,
+// or tried to, and UpdatedFromSHA the head an update succeeded on until the
+// poll that sees its new head, which counts as the agent's. MergeArmed
 // is the merge method the owner armed, MergeVia whether the forge ("forge")
 // or Loop ("loop") merges and ArmedSHA the head it was armed on. Attention
 // is "", "failed", "fixing" or "conflict"; Reason says why, and Failed are the failed
@@ -40,6 +42,8 @@ type PRState struct {
 	ConflictSentSHA string
 	CommentsSentAt  time.Time
 	CommentsSeenAt  time.Time
+	UpdateSentSHA   string
+	UpdatedFromSHA  string
 	MergeArmed      string
 	MergeVia        string
 	ArmedSHA        string
@@ -60,27 +64,28 @@ type PRState struct {
 // prStateWriteColumns are the columns SavePRState writes; prStateColumns
 // adds the lookup's.
 const (
-	prStateWriteColumns = `channel_id, forge, number, agent_shas, attempts, last_failed_sha, last_log_hash, event_overrides, conflict_sent_sha, comments_sent_at, comments_seen_at, merge_armed, merge_via, armed_sha, attention, watching, infra_retried_sha, reason, failed, open, threads, title, updated_at`
+	prStateWriteColumns = `channel_id, forge, number, agent_shas, attempts, last_failed_sha, last_log_hash, event_overrides, conflict_sent_sha, comments_sent_at, comments_seen_at, update_sent_sha, updated_from_sha, merge_armed, merge_via, armed_sha, attention, watching, infra_retried_sha, reason, failed, open, threads, title, updated_at`
 	prStateColumns      = prStateWriteColumns + `, branch, pr, checked_at`
 )
 
 // SavePRState stores st, replacing the channel's row.
 func (s *SQLiteStore) SavePRState(ctx context.Context, st *PRState) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO pr_state (`+prStateWriteColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO pr_state (`+prStateWriteColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(channel_id) DO UPDATE SET
 		   forge = excluded.forge, number = excluded.number, agent_shas = excluded.agent_shas,
 		   attempts = excluded.attempts, last_failed_sha = excluded.last_failed_sha,
 		   last_log_hash = excluded.last_log_hash, event_overrides = excluded.event_overrides,
 		   conflict_sent_sha = excluded.conflict_sent_sha, comments_sent_at = excluded.comments_sent_at,
 		   comments_seen_at = excluded.comments_seen_at,
+		   update_sent_sha = excluded.update_sent_sha, updated_from_sha = excluded.updated_from_sha,
 		   merge_armed = excluded.merge_armed, merge_via = excluded.merge_via, armed_sha = excluded.armed_sha,
 		   attention = excluded.attention, watching = excluded.watching,
 		   infra_retried_sha = excluded.infra_retried_sha, reason = excluded.reason,
 		   failed = excluded.failed, open = excluded.open, threads = excluded.threads, title = excluded.title, updated_at = excluded.updated_at`,
 		st.ChannelID, st.Forge, st.Number, strings.Join(st.AgentSHAs, "\n"), st.Attempts,
 		st.LastFailedSHA, st.LastLogHash, overridesJSON(st.EventOverrides), st.ConflictSentSHA,
-		nullTime(st.CommentsSentAt), nullTime(st.CommentsSeenAt), st.MergeArmed, st.MergeVia, st.ArmedSHA,
+		nullTime(st.CommentsSentAt), nullTime(st.CommentsSeenAt), st.UpdateSentSHA, st.UpdatedFromSHA, st.MergeArmed, st.MergeVia, st.ArmedSHA,
 		st.Attention, st.Watching, st.InfraRetriedSHA, st.Reason, failedJSON(st.Failed), st.Open, strings.Join(st.Threads, "\n"), st.Title, s.nowFunc(),
 	)
 	return err
@@ -133,7 +138,7 @@ func scanPRState(r interface{ Scan(...any) error }) (*PRState, error) {
 	var shas, failed, threads, overrides string
 	var checked, sent, seen sql.NullTime
 	if err := r.Scan(&st.ChannelID, &st.Forge, &st.Number, &shas, &st.Attempts, &st.LastFailedSHA,
-		&st.LastLogHash, &overrides, &st.ConflictSentSHA, &sent, &seen, &st.MergeArmed, &st.MergeVia, &st.ArmedSHA, &st.Attention, &st.Watching,
+		&st.LastLogHash, &overrides, &st.ConflictSentSHA, &sent, &seen, &st.UpdateSentSHA, &st.UpdatedFromSHA, &st.MergeArmed, &st.MergeVia, &st.ArmedSHA, &st.Attention, &st.Watching,
 		&st.InfraRetriedSHA, &st.Reason, &failed, &st.Open, &threads, &st.Title, &st.UpdatedAt, &st.Branch, &st.PR, &checked); err != nil {
 		return nil, err
 	}

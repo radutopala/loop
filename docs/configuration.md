@@ -369,14 +369,15 @@ Both prompt fields empty (the default) uses the daemon's built-in default prompt
 
 #### PR watching
 
-How Loop watches a thread's PR/MR, and which events on it send the agent a prompt (see [pr.md](pr.md)).
+How Loop watches a thread's PR/MR, which events on it send the agent a prompt, and whether Loop updates a branch behind its base (see [pr.md](pr.md)).
 
 ```jsonc
 "pr": {
   "events": {
     "checks_failed": {"enabled": true},
     "conflict": {"enabled": false},
-    "comments": {"enabled": false, "prompt_path": "comments.md"}
+    "comments": {"enabled": false, "prompt_path": "comments.md", "authors": ["copilot-pull-request-reviewer[bot]"]},
+    "behind": {"enabled": false}
   },
   "max_attempts": 3,
   "merge_method": "squash",
@@ -389,7 +390,9 @@ How Loop watches a thread's PR/MR, and which events on it send the agent a promp
 |---|---|---|
 | `events.checks_failed` | `object` | Failed checks on a commit the thread's agent made go to that agent to fix. `enabled` is `true` by default; with it off, a failure lights the thread's `ci` pill instead. |
 | `events.conflict` | `object` | A merge conflict with the base on the agent's commit goes to the agent, once per head. Off by default, which lights the `cnf` pill instead. |
-| `events.comments` | `object` | New review comments from people who can push go to the agent, once a review is done. Off by default. |
+| `events.comments` | `object` | New review comments from people who can push, and from `authors`, go to the agent, once a review is done. Off by default. |
+| `events.comments.authors` | `string[]` | Reviewers whose comments are sent though they can't push; a GitHub bot is its login with `[bot]` appended. `["copilot-pull-request-reviewer[bot]"]` by default; `[]` sends only those who can push. |
+| `events.behind` | `object` | Loop updates the agent's commit with the base when the base requires the PR/MR up to date, as the forge's update button does, once per head; the agent gets no prompt. Only `enabled`, off by default. |
 | `events.*.prompt` / `events.*.prompt_path` | `string` | The event's own prompt: the text, or a file, not both. A global file is under `~/.loop/pr-events/`; a project's is under its `.loop/pr-events/`, else `~/.loop/pr-events/`. It's a Go template; see [Your own prompts](pr.md#your-own-prompts) for its fields. With neither, the built-in text is sent; Settings shows it in the empty field. The PR/MR tab's toggles override each `enabled` per thread. |
 | `max_attempts` | `int` | Failure and conflict prompts a PR/MR gets before they stop and the `ci` pill lights (default `3`). The count resets when the checks pass. |
 | `merge_method` | `string` | `squash`, `merge` or `rebase`: the method "merge when ready" and *Merge now* use when the repo allows it. Empty (the default) picks the first the repo allows, in that order. Any other value is ignored. |
@@ -871,7 +874,7 @@ Not all global fields are available in project configs. The following fields can
 | `github.mount_gh_config` | **Overrides** global value when set, once the project config is trusted. Set to `false`, it also drops the global mounts at `~/.config/gh`. |
 | `gitlab.glab_config_dir` / `gitlab.mount_glab_config` | Each **overrides** the global value when set, once the project config is trusted. `mount_glab_config: false` also drops the global mounts at `~/.config/glab-cli`. |
 | `review.enabled` / `review.prompt` / `review.prompt_path` / `review.verify` / `review.verify_prompt` / `review.max_iterations` / `review.update_base` | Each field **overrides** the global value only when explicitly set (see [Review](#review)). |
-| `pr.events.*` / `pr.max_attempts` / `pr.merge_method` / `pr.poll_sec` / `pr.idle_poll_sec` | Each field **overrides** the global value when set, once the project config is trusted: an event's `enabled` when present, its `prompt` or `prompt_path` replacing the global one's text, the counts when positive, `merge_method` when it's a known value (see [PR watching](#pr-watching)). |
+| `pr.events.*` / `pr.max_attempts` / `pr.merge_method` / `pr.poll_sec` / `pr.idle_poll_sec` | Each field **overrides** the global value when set, once the project config is trusted: an event's `enabled` when present, its `prompt` or `prompt_path` replacing the global one's text, `comments.authors` replacing the global list when present (`[]` clears it), the counts when positive, `merge_method` when it's a known value (see [PR watching](#pr-watching)). |
 | `learn.enabled` / `learn.min_turns` / `learn.model` / `learn.effort` / `learn.prompt` | Each field **overrides** the global value only when set: `enabled` and `min_turns` when present, the strings when non-empty (see [Learn](#learn)). |
 | `explain.enabled` / `explain.model` / `explain.effort` / `explain.prompt` | Each field **overrides** the global value only when set: `enabled` when present, the strings when non-empty (see [Explain](#explain)). |
 | `editor.*` | The flags and `tab_size` **override** the global value when set. The formatters are **added** before the global ones, once the project config is trusted (see [Format on save](editor.md#format-on-save)); the `search_exclude` globs are **added** to the global ones. |

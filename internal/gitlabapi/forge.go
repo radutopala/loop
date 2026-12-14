@@ -465,3 +465,21 @@ func (c *Client) Merge(ctx context.Context, ref forge.Ref, method string) error 
 	_, err = c.api(ctx, ref, "PUT", fmt.Sprintf("projects/%s/merge_requests/%d/merge", pid, ref.Number), fields...)
 	return err
 }
+
+// UpdateRequired reports whether the MR must be rebased before it can
+// merge: GitLab says so only when the project's merge method requires it.
+func (*Client) UpdateRequired(_ context.Context, _ forge.Ref, st *forge.Status) (bool, error) {
+	return st.MergeState == forge.MergeBehind, nil
+}
+
+// UpdateBranch rebases the MR's head onto its target, as the Rebase button
+// does. GitLab takes no expected head: the watcher calls it only for the
+// head it has just read.
+func (c *Client) UpdateBranch(ctx context.Context, ref forge.Ref, _ string) error {
+	pid, err := c.projectID(ctx, ref.Dir)
+	if err != nil {
+		return err
+	}
+	_, err = c.api(ctx, ref, "PUT", fmt.Sprintf("projects/%s/merge_requests/%d/rebase", pid, ref.Number))
+	return err
+}

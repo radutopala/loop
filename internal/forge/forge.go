@@ -134,6 +134,13 @@ type Forge interface {
 	EnableAutoMerge(ctx context.Context, ref Ref, method string) error
 	DisableAutoMerge(ctx context.Context, ref Ref) error
 	Merge(ctx context.Context, ref Ref, method string) error
+	// UpdateRequired reports whether the PR/MR at st must take its base's
+	// latest commits before it can merge.
+	UpdateRequired(ctx context.Context, ref Ref, st *Status) (bool, error)
+	// UpdateBranch brings the base's latest commits into the PR/MR's head,
+	// which must still be head: a merge commit (GitHub) or a rebase
+	// (GitLab), as the forge's update button makes.
+	UpdateBranch(ctx context.Context, ref Ref, head string) error
 }
 
 // PickMethod returns the merge method to use: configured when the repo

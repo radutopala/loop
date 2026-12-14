@@ -566,7 +566,17 @@ func buildSchema(goos string) *ConfigSchema {
 						Properties: map[string]*SchemaProperty{
 							PREventChecksFailed: prEventSchema(PREventChecksFailed, "Failed checks", "Send a failing check on the agent's own commit back to the thread's agent to fix. On by default.", true, 1),
 							PREventConflict:     prEventSchema(PREventConflict, "Conflict", "Send the agent a prompt when its PR/MR conflicts with the base branch. Off by default.", false, 2),
-							PREventComments:     prEventSchema(PREventComments, "Review comments", "Send the agent new review comments from people with write access to the repo. Off by default.", false, 3),
+							PREventComments:     prCommentsSchema(),
+							PREventBehind: {
+								Type:   "object",
+								Title:  "Branch behind its base",
+								XOrder: 4,
+								Properties: map[string]*SchemaProperty{
+									"enabled": {Type: "boolean", Title: "Enabled", Default: false, XOrder: 1,
+										Description: "When the base requires PRs/MRs to be up to date before they merge and the agent's branch is behind it, " +
+											"Loop updates the branch itself, as the forge's Update branch (GitHub) or Rebase (GitLab) button does; the agent gets no prompt. Off by default."},
+								},
+							},
 						},
 					},
 					"max_attempts": {
@@ -1559,6 +1569,24 @@ func buildSchema(goos string) *ConfigSchema {
 
 // prEventSchema is the schema of one PR event: its switch and its text,
 // which shows the event's built-in prompt while empty.
+// prCommentsSchema is the comments event's schema: an event's, with the
+// reviewers whose comments are sent besides those of people with write
+// access.
+func prCommentsSchema() *SchemaProperty {
+	s := prEventSchema(PREventComments, "Review comments",
+		"Send the agent new review comments from people with write access to the repo, and from Authors. Off by default.", false, 3)
+	s.Properties["authors"] = &SchemaProperty{
+		Type:  "array",
+		Title: "Authors",
+		Description: "Usernames whose review comments are sent too, though they can't push to the repo. A GitHub bot is its login with [bot] appended. " +
+			"Copilot's review by default; an empty list sends only those with write access.",
+		Items:   &SchemaProperty{Type: "string"},
+		Default: []string{DefaultPRCommentAuthor},
+		XOrder:  4,
+	}
+	return s
+}
+
 func prEventSchema(event, title, description string, on bool, order int) *SchemaProperty {
 	return &SchemaProperty{
 		Type:   "object",
