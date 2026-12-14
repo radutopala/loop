@@ -99,11 +99,15 @@ func (e execRunner) Run(ctx context.Context, workdir string, env []string, args 
 // Client looks up PRs for a workdir.
 type Client struct {
 	runner Runner
-	// now is the clock the merge settings cache reads; nil is time.Now.
+	// now is the clock the merge settings and strict caches read; nil is
+	// time.Now.
 	now      func() time.Time
 	settings forge.SettingsCache
 	// perms keeps who can push to each repo.
 	perms forge.Cache[bool]
+	// strict keeps whether each base branch requires a PR to be up to date
+	// with it.
+	strict forge.Cache[bool]
 }
 
 // NewClient builds a Client backed by the real gh binary. proxyEnv, if

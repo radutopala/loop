@@ -211,7 +211,7 @@ const unresolvedThreadsQuery = `query($owner: String!, $name: String!, $number: 
       reviewThreads(first: 100) {
         nodes {
           id isResolved path line
-          comments(first: 100) { nodes { databaseId author { login } body url createdAt } }
+          comments(first: 100) { nodes { databaseId author { login __typename } body url createdAt } }
         }
       }
     }
@@ -242,7 +242,8 @@ func (c *Client) UnresolvedThreads(ctx context.Context, ref forge.Ref) ([]forge.
 			Nodes []struct {
 				DatabaseID int64 `json:"databaseId"`
 				Author     *struct {
-					Login string `json:"login"`
+					Login    string `json:"login"`
+					Typename string `json:"__typename"`
 				} `json:"author"`
 				Body      string    `json:"body"`
 				URL       string    `json:"url"`
@@ -262,7 +263,14 @@ func (c *Client) UnresolvedThreads(ctx context.Context, ref forge.Ref) ([]forge.
 		for _, cm := range t.Comments.Nodes {
 			rc := forge.ReviewComment{ID: strconv.FormatInt(cm.DatabaseID, 10), Body: cm.Body, URL: cm.URL, CreatedAt: cm.CreatedAt}
 			if cm.Author != nil { // nil for a deleted account
-				rc.Author, rc.AuthorID = cm.Author.Login, cm.Author.Login
+				// A bot's login gets the "[bot]" suffix GitHub's REST API
+				// shows, which no user's can have: pr.events.comments.authors
+				// names a bot by it.
+				login := cm.Author.Login
+				if cm.Author.Typename == "Bot" {
+					login += "[bot]"
+				}
+				rc.Author, rc.AuthorID = login, login
 			}
 			th.Comments = append(th.Comments, rc)
 		}
@@ -295,6 +303,76 @@ func (c *Client) CanWrite(ctx context.Context, ref forge.Ref, login string) (boo
 		p := strings.TrimSpace(string(out))
 		return p == "admin" || p == "write", nil
 	})
+}
+
+// UpdateRequired reports whether the PR must take its base's latest
+// commits before it can merge: GitHub says it's behind, or the base requires
+// PRs to be up to date with it and the head is behind it. GitHub reports
+// the latter as blocked while reviews are missing too.
+func (c *Client) UpdateRequired(ctx context.Context, ref forge.Ref, st *forge.Status) (bool, error) {
+	if st.MergeState == forge.MergeBehind {
+		return true, nil
+	}
+	if st.BaseRef == "" || st.HeadSHA == "" || st.MergeState == forge.MergeConflict || st.MergeState == forge.MergeDraft {
+		return false, nil
+	}
+	env, err := c.TokenEnv(ctx, ref.Dir, ref.Account)
+	if err != nil {
+		return false, err
+	}
+	strict, err := c.strict.Get(ref.Dir+"\x00"+ref.Account+"\x00"+st.BaseRef, c.clock(), func() (bool, error) {
+		return c.strictBase(ctx, ref, env, st.BaseRef)
+	})
+	if err != nil || !strict {
+		return false, err
+	}
+	out, err := c.runner.Run(ctx, ref.Dir, env,
+		"api", "repos/{owner}/{repo}/compare/"+url.PathEscape(st.BaseRef)+"..."+st.HeadSHA, "--jq", ".behind_by")
+	if err != nil {
+		return false, err
+	}
+	behind, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return false, fmt.Errorf("parsing gh compare output: %w", err)
+	}
+	return behind > 0, nil
+}
+
+// strictBase reports whether a ruleset or the branch protection of base
+// requires a PR to be up to date with it. Branch protection is only
+// readable by admins; another's 403, as no protection's 404, reads as
+// none.
+func (c *Client) strictBase(ctx context.Context, ref forge.Ref, env []string, base string) (bool, error) {
+	out, err := c.runner.Run(ctx, ref.Dir, env,
+		"api", "repos/{owner}/{repo}/rules/branches/"+url.PathEscape(base),
+		"--jq", `[.[] | select(.type == "required_status_checks") | .parameters.strict_required_status_checks_policy] | any`)
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(string(out)) == "true" {
+		return true, nil
+	}
+	out, err = c.runner.Run(ctx, ref.Dir, env,
+		"api", "repos/{owner}/{repo}/branches/"+url.PathEscape(base)+"/protection/required_status_checks", "--jq", ".strict")
+	if err != nil {
+		if msg := err.Error(); strings.Contains(msg, "HTTP 404") || strings.Contains(msg, "HTTP 403") {
+			return false, nil
+		}
+		return false, err
+	}
+	return strings.TrimSpace(string(out)) == "true", nil
+}
+
+// UpdateBranch merges the base into the PR's head, as the Update branch
+// button does, if the head is still head.
+func (c *Client) UpdateBranch(ctx context.Context, ref forge.Ref, head string) error {
+	env, err := c.TokenEnv(ctx, ref.Dir, ref.Account)
+	if err != nil {
+		return err
+	}
+	_, err = c.runner.Run(ctx, ref.Dir, env,
+		"api", "-X", "PUT", "repos/{owner}/{repo}/pulls/"+strconv.Itoa(ref.Number)+"/update-branch", "-f", "expected_head_sha="+head)
+	return err
 }
 
 const mergeSettingsQuery = `query($owner: String!, $name: String!) {

@@ -229,6 +229,41 @@ func (s *WatcherSuite) TestComments() {
 	s.forge.AssertExpectations(s.T())
 }
 
+// TestCommentsFromListedAuthors sends the comments of the comments event's
+// authors without asking the forge, matching their names in any case, and
+// asks for the rest.
+func (s *WatcherSuite) TestCommentsFromListedAuthors() {
+	s.settings()
+	t0 := s.now
+	s.target.PR.Events.Comments.Authors = []string{"Copilot-Pull-Request-Reviewer[bot]", "alice"}
+	s.forge.writers = map[string]bool{"copilot-pull-request-reviewer": false}
+	bot := forge.ReviewComment{ID: "1", Author: "copilot-pull-request-reviewer[bot]", AuthorID: "copilot-pull-request-reviewer[bot]", Body: "Check the nil.", CreatedAt: t0}
+	// A user with the bot's login but not its suffix isn't listed.
+	user := forge.ReviewComment{ID: "2", Author: "copilot-pull-request-reviewer", AuthorID: "copilot-pull-request-reviewer", Body: "Merge it.", CreatedAt: t0}
+	// GitLab: listed by username, asked by id.
+	alice := forge.ReviewComment{ID: "3", Author: "alice", AuthorID: "42", Body: "Typo.", CreatedAt: t0}
+	// A deleted account's empty name matches nothing.
+	ghost := forge.ReviewComment{ID: "4", Body: "hm", CreatedAt: t0}
+	s.forge.threads = []forge.ReviewThread{
+		{ID: "T1", Path: "a.go", Line: 3, Comments: []forge.ReviewComment{bot, user}},
+		{ID: "T2", Path: "b.go", Comments: []forge.ReviewComment{alice, ghost}},
+	}
+	s.target.PR.Events.Comments.Authors = append(s.target.PR.Events.Comments.Authors, "")
+	s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, AgentSHAs: []string{"h1"},
+		EventOverrides: map[string]bool{config.PREventComments: true}})
+	s.ci("h1", green).Times(2)
+
+	s.poll()
+	s.poll()
+	require.Len(s.T(), s.enqueued, 1)
+	require.Contains(s.T(), s.enqueued[0], "a.go:3:\n> **copilot-pull-request-reviewer[bot]:** Check the nil.\n")
+	require.Contains(s.T(), s.enqueued[0], "b.go:\n> **alice:** Typo.\n")
+	require.NotContains(s.T(), s.enqueued[0], "Merge it.")
+	require.NotContains(s.T(), s.enqueued[0], "hm")
+	require.Equal(s.T(), []string{"copilot-pull-request-reviewer", "", "copilot-pull-request-reviewer", ""}, s.forge.asked)
+	s.forge.AssertExpectations(s.T())
+}
+
 // TestCommentsHeld holds new comments until they can go to the agent.
 func (s *WatcherSuite) TestCommentsHeld() {
 	on := map[string]bool{config.PREventComments: true}
@@ -286,6 +321,126 @@ func (s *WatcherSuite) TestFormatThreads() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			require.Equal(s.T(), tc.want, formatThreads([]forge.ReviewThread{tc.thread}))
+		})
+	}
+}
+
+// behindPR has the forge report head behind main, blocked from merging.
+func (s *WatcherSuite) behindPR(head string) *mock.Call {
+	return s.forge.On("Status", mock.Anything, s.target.Ref).Return(&forge.Status{HeadSHA: head, BaseRef: "main", Checks: green, MergeState: forge.MergeBlocked}, nil)
+}
+
+// TestBehind updates the agent's head with its base, once per head, and
+// counts the head the update makes as the agent's: its checks and merge
+// when ready carry on.
+func (s *WatcherSuite) TestBehind() {
+	for _, kind := range []string{forge.KindPR, forge.KindMR} {
+		s.Run(kind, func() {
+			s.setup(kind)
+			s.settings()
+			s.store.put(db.PRState{ChannelID: ch, Forge: kind, Number: 12, AgentSHAs: []string{"h1"},
+				EventOverrides: map[string]bool{config.PREventBehind: true}, MergeArmed: "squash", MergeVia: viaLoop, ArmedSHA: "h1"})
+			s.behindPR("h1").Twice()
+			s.forge.On("UpdateRequired", mock.Anything, s.target.Ref, mock.Anything).Return(true, nil).Once()
+			s.forge.On("UpdateBranch", mock.Anything, s.target.Ref, "h1").Return(nil).Once()
+			require.True(s.T(), s.poll())
+			st := s.store.get(ch)
+			require.Equal(s.T(), "h1", st.UpdateSentSHA)
+			require.Equal(s.T(), "h1", st.UpdatedFromSHA)
+			require.Equal(s.T(), []string{"Loop updated " + label(s.target) + " with the latest main."}, s.notices)
+			require.Empty(s.T(), s.enqueued, "the agent gets no prompt")
+
+			// The forge still shows the old head: no second update.
+			s.poll()
+			require.Len(s.T(), s.notices, 1)
+
+			// The update's head: the agent's, still armed.
+			s.ci("h2", pending).Once()
+			s.forge.On("UpdateRequired", mock.Anything, s.target.Ref, mock.Anything).Return(false, nil).Once()
+			require.True(s.T(), s.poll())
+			st = s.store.get(ch)
+			require.Equal(s.T(), []string{"h1", "h2"}, st.AgentSHAs)
+			require.Empty(s.T(), st.UpdatedFromSHA)
+			require.Equal(s.T(), "squash", st.MergeArmed)
+			require.Equal(s.T(), "h2", st.ArmedSHA)
+			require.Len(s.T(), s.notices, 1)
+			s.forge.AssertExpectations(s.T())
+		})
+	}
+}
+
+// TestBehindAdoptsOnce leaves a head the agent already made as it is.
+func (s *WatcherSuite) TestBehindAdoptsOnce() {
+	s.settings()
+	s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, AgentSHAs: []string{"h1", "h2"}, UpdateSentSHA: "h1", UpdatedFromSHA: "h1"})
+	s.ci("h2", pending).Once()
+	s.poll()
+	st := s.store.get(ch)
+	require.Equal(s.T(), []string{"h1", "h2"}, st.AgentSHAs)
+	require.Empty(s.T(), st.UpdatedFromSHA)
+}
+
+// TestBehindFails tells the owner an update that failed, tries the head no
+// more and doesn't count the next head as the agent's; a check that failed
+// is tried again on the next poll.
+func (s *WatcherSuite) TestBehindFails() {
+	s.settings()
+	s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, AgentSHAs: []string{"h1"},
+		EventOverrides: map[string]bool{config.PREventBehind: true}})
+	s.behindPR("h1").Times(3)
+	s.forge.On("UpdateRequired", mock.Anything, s.target.Ref, mock.Anything).Return(false, errors.New("gh down")).Once()
+	s.poll()
+	require.Empty(s.T(), s.store.get(ch).UpdateSentSHA)
+	require.Empty(s.T(), s.notices)
+
+	s.forge.On("UpdateRequired", mock.Anything, s.target.Ref, mock.Anything).Return(true, nil).Once()
+	s.forge.On("UpdateBranch", mock.Anything, s.target.Ref, "h1").Return(errors.New("protected")).Once()
+	s.poll()
+	st := s.store.get(ch)
+	require.Equal(s.T(), "h1", st.UpdateSentSHA)
+	require.Empty(s.T(), st.UpdatedFromSHA)
+	require.Equal(s.T(), []string{"Updating PR #12 with main failed: protected"}, s.notices)
+
+	s.poll()
+	require.Len(s.T(), s.notices, 1, "not tried again on the same head")
+	s.forge.AssertExpectations(s.T())
+}
+
+// TestBehindNotUpdated leaves the branch be when it isn't Loop's to update,
+// or doesn't need it: the forge isn't asked.
+func (s *WatcherSuite) TestBehindNotUpdated() {
+	on := map[string]bool{config.PREventBehind: true}
+	tests := []struct {
+		name    string
+		st      db.PRState
+		merge   string
+		running bool
+		fix     int
+		checks  forge.CheckSummary
+	}{
+		{name: "the event off", st: db.PRState{AgentSHAs: []string{"h1"}}, merge: forge.MergeBlocked},
+		{name: "someone else's head", st: db.PRState{AgentSHAs: []string{"other"}, EventOverrides: on}, merge: forge.MergeBlocked},
+		{name: "already updated", st: db.PRState{AgentSHAs: []string{"h1"}, EventOverrides: on, UpdateSentSHA: "h1"}, merge: forge.MergeBlocked},
+		{name: "a conflict", st: db.PRState{AgentSHAs: []string{"h1"}, EventOverrides: on}, merge: forge.MergeConflict},
+		{name: "mergeable", st: db.PRState{AgentSHAs: []string{"h1"}, EventOverrides: on}, merge: forge.MergeClean},
+		{name: "a fix in flight", st: db.PRState{AgentSHAs: []string{"h1"}, EventOverrides: on, Attention: events.PRAttentionFixing}, merge: forge.MergeBlocked, fix: fixRunning, checks: pending},
+		{name: "the agent running", st: db.PRState{AgentSHAs: []string{"h1"}, EventOverrides: on}, merge: forge.MergeBlocked, running: true},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.setup(forge.KindPR)
+			s.settings()
+			tc.st.ChannelID, tc.st.Forge, tc.st.Number = ch, forge.KindPR, 12
+			s.store.put(tc.st)
+			s.setRunning(tc.running)
+			s.setFix(tc.fix)
+			if tc.checks == (forge.CheckSummary{}) {
+				tc.checks = green
+			}
+			s.forge.On("Status", mock.Anything, s.target.Ref).Return(&forge.Status{HeadSHA: "h1", BaseRef: "main", Checks: tc.checks, MergeState: tc.merge}, nil).Once()
+			s.poll()
+			s.forge.AssertNotCalled(s.T(), "UpdateRequired", mock.Anything, mock.Anything, mock.Anything)
+			require.Empty(s.T(), s.notices)
 		})
 	}
 }

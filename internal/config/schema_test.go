@@ -1,6 +1,8 @@
 package config
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -151,7 +153,10 @@ func (s *SchemaSuite) TestPRNestedObject() {
 	require.Equal(s.T(), true, events[PREventChecksFailed].Properties["enabled"].Default)
 	require.Equal(s.T(), false, events[PREventConflict].Properties["enabled"].Default)
 	require.Equal(s.T(), "textarea", events[PREventComments].Properties["prompt"].XWidget)
-	for _, ev := range PREvents {
+	// The behind event sends no prompt: it's only a switch.
+	require.Equal(s.T(), []string{"enabled"}, slices.Collect(maps.Keys(events[PREventBehind].Properties)))
+	require.Equal(s.T(), false, events[PREventBehind].Properties["enabled"].Default)
+	for _, ev := range PRPromptEvents {
 		require.Equal(s.T(), PREventBuiltinPrompt(ev), events[ev].Properties["prompt"].XBuiltin, ev)
 		require.NotEmpty(s.T(), events[ev].Properties["prompt"].XBuiltin, ev)
 		require.Equal(s.T(), "prompt_path", events[ev].Properties["prompt"].XFileField, ev)

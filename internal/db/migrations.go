@@ -766,6 +766,11 @@ var migrations = []migration{
 	sqlMigration(`ALTER TABLE pr_state ADD COLUMN conflict_sent_sha TEXT NOT NULL DEFAULT ''`),
 	sqlMigration(`ALTER TABLE pr_state ADD COLUMN comments_sent_at DATETIME`),
 	sqlMigration(`ALTER TABLE pr_state ADD COLUMN comments_seen_at DATETIME`),
+	// update_sent_sha is the head Loop last brought its base into, or
+	// tried to, and updated_from_sha the head an update succeeded on until
+	// its new head shows up.
+	sqlMigration(`ALTER TABLE pr_state ADD COLUMN update_sent_sha TEXT NOT NULL DEFAULT ''`),
+	sqlMigration(`ALTER TABLE pr_state ADD COLUMN updated_from_sha TEXT NOT NULL DEFAULT ''`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

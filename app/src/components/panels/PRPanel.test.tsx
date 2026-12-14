@@ -140,10 +140,11 @@ describe("PRPanel", () => {
 
   it("shows a toggle per PR event", () => {
     renderPanel(status());
-    expect(screen.getAllByRole("checkbox").map((b) => (b as HTMLInputElement).checked)).toEqual([true, false, false]);
+    expect(screen.getAllByRole("checkbox").map((b) => (b as HTMLInputElement).checked)).toEqual([true, false, false, false]);
     expect(screen.getByTestId("git-panel-pr-event-checks_failed").textContent).toBe("Send failed checks: on");
     expect(screen.getByTestId("git-panel-pr-event-conflict").textContent).toBe("Send conflicts: off");
     expect(screen.getByTestId("git-panel-pr-event-comments").textContent).toBe("Send review comments: off (default on)");
+    expect(screen.getByTestId("git-panel-pr-event-behind").textContent).toBe("Update behind branch: off");
   });
 
   it.each([

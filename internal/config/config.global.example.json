@@ -138,7 +138,9 @@
   // PR: Loop watches a thread's PR/MR. An event on it sends the thread's
   // agent a prompt: failed checks on a commit the agent made (on by
   // default), a merge conflict with the base, and new review comments from
-  // people with write access (both off). Each event's prompt can be replaced
+  // people with write access or listed in authors (both off). With behind
+  // on, Loop itself updates the agent's branch when the base requires it up
+  // to date, as the forge's update button does. Each event's prompt can be replaced
   // with prompt, or a file under ~/.loop/pr-events/ with prompt_path; a
   // project can override both, its prompt_path looked up in its own
   // .loop/pr-events/ first. Fixes stop after max_attempts per PR/MR; any
@@ -151,7 +153,8 @@
   //  "events": {
   //    "checks_failed": {"enabled": true},
   //    "conflict": {"enabled": false},
-  //    "comments": {"enabled": false, "prompt_path": "comments.md"}
+  //    "comments": {"enabled": false, "prompt_path": "comments.md", "authors": ["copilot-pull-request-reviewer[bot]"]},
+  //    "behind": {"enabled": false}
   //  },
   //  "max_attempts": 3,
   //  "merge_method": "squash",

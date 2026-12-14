@@ -28,16 +28,21 @@ func (s *PRConfigSuite) TestLoad() {
 	}{
 		{"unset", ``, defaults},
 		{"empty block", `, "pr": {}`, defaults},
-		{"every field", `, "pr": {"events": {"checks_failed": {"enabled": false}, "conflict": {"enabled": true, "prompt": "p"}, "comments": {"enabled": true, "prompt_path": "c.md"}}, "max_attempts": 5, "merge_method": "rebase", "poll_sec": 10, "idle_poll_sec": 60}`,
+		{"every field", `, "pr": {"events": {"checks_failed": {"enabled": false}, "conflict": {"enabled": true, "prompt": "p"}, "comments": {"enabled": true, "prompt_path": "c.md", "authors": ["alice"]}}, "max_attempts": 5, "merge_method": "rebase", "poll_sec": 10, "idle_poll_sec": 60}`,
 			PRConfig{
 				Events: PREventsConfig{
 					ChecksFailed: PREventConfig{Enabled: off},
 					Conflict:     PREventConfig{Enabled: true, Prompt: "p"},
-					Comments:     PREventConfig{Enabled: true, PromptPath: "c.md"},
+					Comments:     PREventConfig{Enabled: true, PromptPath: "c.md", Authors: []string{"alice"}},
 				},
 				MaxAttempts: 5, MergeMethod: "rebase", PollSec: 10, IdlePollSec: 60,
 			}},
-		{"empty events", `, "pr": {"events": {"conflict": {}}}`, defaults},
+		{"empty events", `, "pr": {"events": {"conflict": {}, "comments": {}}}`, defaults},
+		{"empty authors clear Copilot", `, "pr": {"events": {"comments": {"authors": []}}}`,
+			PRConfig{
+				Events:      PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{Authors: []string{}}},
+				MaxAttempts: DefaultPRMaxAttempts, PollSec: DefaultPRPollSec, IdlePollSec: DefaultPRIdlePollSec,
+			}},
 		{"invalid values keep the defaults", `, "pr": {"max_attempts": -1, "merge_method": "octopus", "poll_sec": 0, "idle_poll_sec": -5}`, defaults},
 	}
 	for _, tc := range tests {
@@ -53,6 +58,30 @@ func (s *PRConfigSuite) TestLoad() {
 			require.Equal(s.T(), tc.want, cfg.PR)
 		})
 	}
+}
+
+func (s *PRConfigSuite) TestCommentAuthors() {
+	defaults := DefaultPRConfig()
+	tests := []struct {
+		name string
+		jc   *jsonPRConfig
+		want []string
+	}{
+		{"unset keeps Copilot", &jsonPRConfig{Events: &jsonPREventsConfig{Comments: &jsonPRCommentsConfig{Enabled: new(true)}}}, []string{DefaultPRCommentAuthor}},
+		{"a list replaces it", &jsonPRConfig{Events: &jsonPREventsConfig{Comments: &jsonPRCommentsConfig{Authors: []string{"alice", "renovate[bot]"}}}}, []string{"alice", "renovate[bot]"}},
+		{"an empty list clears it", &jsonPRConfig{Events: &jsonPREventsConfig{Comments: &jsonPRCommentsConfig{Authors: []string{}}}}, []string{}},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			got := defaults.overlay(tc.jc, "/proj")
+			require.Equal(s.T(), tc.want, got.Events.Comments.Authors)
+		})
+	}
+	// The overlay copies the list, so the layer's slice isn't shared.
+	authors := []string{"alice"}
+	got := defaults.overlay(&jsonPRConfig{Events: &jsonPREventsConfig{Comments: &jsonPRCommentsConfig{Authors: authors}}}, "")
+	authors[0] = "mallory"
+	require.Equal(s.T(), []string{"alice"}, got.Events.Comments.Authors)
 }
 
 func (s *PRConfigSuite) TestOverlayNil() {
@@ -95,9 +124,10 @@ func (s *PRConfigSuite) TestEvent() {
 }
 
 func (s *PRConfigSuite) TestBuiltinPrompt() {
-	for _, ev := range PREvents {
+	for _, ev := range PRPromptEvents {
 		require.NotEmpty(s.T(), PREventBuiltinPrompt(ev), ev)
 	}
+	require.Empty(s.T(), PREventBuiltinPrompt(PREventBehind))
 	require.Contains(s.T(), PREventBuiltinPrompt(PREventConflict), "{{.Base}}")
 	require.Empty(s.T(), PREventBuiltinPrompt("nope"))
 }
@@ -160,6 +190,7 @@ func (s *PRConfigSuite) TestProjectPromptDir() {
 		parent   = "/proj"
 		worktree = "/proj/.worktrees/wt1"
 	)
+	copilot := []string{DefaultPRCommentAuthor}
 	tests := []struct {
 		name     string
 		files    map[string]string
@@ -167,18 +198,18 @@ func (s *PRConfigSuite) TestProjectPromptDir() {
 		want     PREventsConfig
 	}{
 		{"global", map[string]string{}, false,
-			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{PromptPath: "g.md"}}},
+			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{PromptPath: "g.md", Authors: copilot}}},
 		{"project", map[string]string{parent: `{"pr": {"events": {"comments": {"prompt_path": "c.md"}}}}`}, false,
-			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{PromptPath: "c.md", ProjectDir: parent}}},
+			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{PromptPath: "c.md", ProjectDir: parent, Authors: copilot}}},
 		{"project switch keeps the global text", map[string]string{parent: `{"pr": {"events": {"comments": {"enabled": true}}}}`}, false,
-			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{Enabled: true, PromptPath: "g.md"}}},
+			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{Enabled: true, PromptPath: "g.md", Authors: copilot}}},
 		{"worktree inherits the parent's", map[string]string{parent: `{"pr": {"events": {"comments": {"prompt_path": "c.md"}}}}`}, true,
-			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{PromptPath: "c.md", ProjectDir: parent}}},
+			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{PromptPath: "c.md", ProjectDir: parent, Authors: copilot}}},
 		{"worktree's own looks in the parent", map[string]string{
 			parent:   `{"pr": {"events": {"conflict": {"prompt": "p"}}}}`,
 			worktree: `{"pr": {"events": {"comments": {"prompt_path": "w.md"}}}}`,
 		}, true,
-			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Conflict: PREventConfig{Prompt: "p", ProjectDir: parent}, Comments: PREventConfig{PromptPath: "w.md", ProjectDir: parent}}},
+			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Conflict: PREventConfig{Prompt: "p", ProjectDir: parent}, Comments: PREventConfig{PromptPath: "w.md", ProjectDir: parent, Authors: copilot}}},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {

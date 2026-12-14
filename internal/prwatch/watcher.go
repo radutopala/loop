@@ -350,6 +350,7 @@ func (w *Watcher) poll(ctx context.Context, channelID string, e *entry) (bool, t
 
 	st.Open = !ci.Merged && !ci.Closed
 	clearConflict(st, ci)
+	adoptUpdate(st, ci)
 	if st.Attention == events.PRAttentionFixing && !w.fixInFlight(e) {
 		st.Attention = ""
 	}
@@ -405,6 +406,7 @@ func (w *Watcher) poll(ctx context.Context, channelID string, e *entry) (bool, t
 		}
 	}
 	if st.Open {
+		w.update(ctx, e, t, f, ci, st, agent)
 		if threads, ok := w.threads(ctx, t, f, st); ok {
 			w.comments(ctx, e, t, f, ci, st, threads, agent)
 		}

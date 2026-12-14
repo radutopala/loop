@@ -96,11 +96,17 @@ func (w *Watcher) recordSHA(ctx context.Context, channelID, sha string) {
 	if slices.Contains(st.AgentSHAs, sha) {
 		return
 	}
-	st.AgentSHAs = append(st.AgentSHAs, sha)
-	if n := len(st.AgentSHAs); n > maxAgentSHAs {
-		st.AgentSHAs = st.AgentSHAs[n-maxAgentSHAs:]
-	}
+	st.AgentSHAs = addSHA(st.AgentSHAs, sha)
 	w.save(ctx, st)
+}
+
+// addSHA returns shas with sha appended, keeping the last maxAgentSHAs.
+func addSHA(shas []string, sha string) []string {
+	shas = append(shas, sha)
+	if n := len(shas); n > maxAgentSHAs {
+		shas = shas[n-maxAgentSHAs:]
+	}
+	return shas
 }
 
 // Status returns what the thread's PR/MR CI was last seen as, polling it

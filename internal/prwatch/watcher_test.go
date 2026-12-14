@@ -53,6 +53,15 @@ func (m *mockForge) Rerun(ctx context.Context, ref forge.Ref, c forge.FailedChec
 	return m.Called(ctx, ref, c).Error(0)
 }
 
+func (m *mockForge) UpdateRequired(ctx context.Context, ref forge.Ref, st *forge.Status) (bool, error) {
+	args := m.Called(ctx, ref, st)
+	return args.Bool(0), args.Error(1)
+}
+
+func (m *mockForge) UpdateBranch(ctx context.Context, ref forge.Ref, head string) error {
+	return m.Called(ctx, ref, head).Error(0)
+}
+
 func (m *mockForge) UnresolvedThreads(context.Context, forge.Ref) ([]forge.ReviewThread, error) {
 	return m.threads, m.threadsErr
 }
@@ -813,6 +822,7 @@ func (s *WatcherSuite) TestStatus() {
 		config.PREventChecksFailed: {Enabled: true, Default: true},
 		config.PREventConflict:     {},
 		config.PREventComments:     {},
+		config.PREventBehind:       {},
 	}, got.Events)
 	require.Equal(s.T(), 3, got.MaxAttempts)
 	got.HeadSHA = "changed"

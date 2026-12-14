@@ -13,6 +13,11 @@ const (
 	DefaultPRIdlePollSec = 300
 )
 
+// DefaultPRCommentAuthor is the reviewer whose comments the comments event
+// sends besides those of people with write access: GitHub's Copilot code
+// review. The "[bot]" suffix matches only the bot, never a user.
+const DefaultPRCommentAuthor = "copilot-pull-request-reviewer[bot]"
+
 // PRMergeMethods are the merge methods pr.merge_method accepts.
 var PRMergeMethods = []string{"squash", "merge", "rebase"}
 
@@ -25,10 +30,16 @@ const (
 	PREventConflict = "conflict"
 	// PREventComments: new review comments.
 	PREventComments = "comments"
+	// PREventBehind: the base has commits the PR/MR must take before it
+	// can merge. Loop updates the branch itself; the agent gets no prompt.
+	PREventBehind = "behind"
 )
 
 // PREvents are the PR events, in the order they're shown.
-var PREvents = []string{PREventChecksFailed, PREventConflict, PREventComments}
+var PREvents = []string{PREventChecksFailed, PREventConflict, PREventComments, PREventBehind}
+
+// PRPromptEvents are the events that send the agent a prompt.
+var PRPromptEvents = []string{PREventChecksFailed, PREventConflict, PREventComments}
 
 // prEventBuiltinPrompts are each event's text when the config has none:
 // Go templates on prwatch.PromptData.
@@ -69,6 +80,7 @@ type PREventsConfig struct {
 	ChecksFailed PREventConfig `json:"checks_failed"`
 	Conflict     PREventConfig `json:"conflict"`
 	Comments     PREventConfig `json:"comments"`
+	Behind       PREventConfig `json:"behind"`
 }
 
 // Event returns the config of the event name, the zero value for an
@@ -81,6 +93,8 @@ func (c PREventsConfig) Event(name string) PREventConfig {
 		return c.Conflict
 	case PREventComments:
 		return c.Comments
+	case PREventBehind:
+		return c.Behind
 	}
 	return PREventConfig{}
 }
@@ -92,6 +106,11 @@ type PREventConfig struct {
 	Enabled    bool   `json:"enabled"`
 	Prompt     string `json:"prompt"`
 	PromptPath string `json:"prompt_path"`
+	// Authors, for the comments event only, are the usernames whose
+	// comments are sent besides those of people with write access; a
+	// GitHub bot is its login with "[bot]" appended. A layer's list
+	// replaces the outer one's; an empty one clears it.
+	Authors []string `json:"authors"`
 	// ProjectDir is the project whose config set the text, "" when the
 	// global config did: PromptPath is looked up in its .loop/pr-events/
 	// first.
@@ -136,9 +155,15 @@ type jsonPRConfig struct {
 }
 
 type jsonPREventsConfig struct {
-	ChecksFailed *jsonPREventConfig `json:"checks_failed,omitempty"`
-	Conflict     *jsonPREventConfig `json:"conflict,omitempty"`
-	Comments     *jsonPREventConfig `json:"comments,omitempty"`
+	ChecksFailed *jsonPREventConfig    `json:"checks_failed,omitempty"`
+	Conflict     *jsonPREventConfig    `json:"conflict,omitempty"`
+	Comments     *jsonPRCommentsConfig `json:"comments,omitempty"`
+	Behind       *jsonPRSwitchConfig   `json:"behind,omitempty"`
+}
+
+// jsonPRSwitchConfig is an event that's only on or off: it sends no prompt.
+type jsonPRSwitchConfig struct {
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 type jsonPREventConfig struct {
@@ -147,11 +172,31 @@ type jsonPREventConfig struct {
 	PromptPath string `json:"prompt_path,omitempty"`
 }
 
+// jsonPRCommentsConfig is the comments event's, which alone has authors.
+type jsonPRCommentsConfig struct {
+	Enabled    *bool    `json:"enabled,omitempty"`
+	Prompt     string   `json:"prompt,omitempty"`
+	PromptPath string   `json:"prompt_path,omitempty"`
+	Authors    []string `json:"authors,omitempty"`
+}
+
+// event is its event part, nil for nil.
+func (j *jsonPRCommentsConfig) event() *jsonPREventConfig {
+	if j == nil {
+		return nil
+	}
+	return &jsonPREventConfig{Enabled: j.Enabled, Prompt: j.Prompt, PromptPath: j.PromptPath}
+}
+
 // DefaultPRConfig is the pr block when no config sets it: only failed
-// checks send the agent a prompt.
+// checks send the agent a prompt, and review comments, once turned on, come
+// from Copilot's review too.
 func DefaultPRConfig() PRConfig {
 	return PRConfig{
-		Events:      PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}},
+		Events: PREventsConfig{
+			ChecksFailed: PREventConfig{Enabled: true},
+			Comments:     PREventConfig{Authors: []string{DefaultPRCommentAuthor}},
+		},
 		MaxAttempts: DefaultPRMaxAttempts, PollSec: DefaultPRPollSec,
 		IdlePollSec: DefaultPRIdlePollSec,
 	}
@@ -172,7 +217,13 @@ func (c PRConfig) overlay(jc *jsonPRConfig, projectDir string) PRConfig {
 	if e := jc.Events; e != nil {
 		c.Events.ChecksFailed = c.Events.ChecksFailed.overlay(e.ChecksFailed, projectDir)
 		c.Events.Conflict = c.Events.Conflict.overlay(e.Conflict, projectDir)
-		c.Events.Comments = c.Events.Comments.overlay(e.Comments, projectDir)
+		c.Events.Comments = c.Events.Comments.overlay(e.Comments.event(), projectDir)
+		if e.Comments != nil && e.Comments.Authors != nil {
+			c.Events.Comments.Authors = slices.Clone(e.Comments.Authors)
+		}
+		if e.Behind != nil && e.Behind.Enabled != nil {
+			c.Events.Behind.Enabled = *e.Behind.Enabled
+		}
 	}
 	if jc.MaxAttempts > 0 {
 		c.MaxAttempts = jc.MaxAttempts

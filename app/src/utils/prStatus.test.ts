@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PRStatus } from "../api/pr";
+import { PR_EVENTS, type PRStatus } from "../api/pr";
 import {
   isPRMessage,
   prCanFix,
@@ -176,6 +176,7 @@ describe("PR event toggles", () => {
     { name: "turned off", d: ci({ events: { comments: sw(false, true) } }), ev: "comments" as const, label: "Send review comments: off (default on)", flip: null },
     { name: "turned on", d: ci({ events: { comments: sw(true, false) } }), ev: "comments" as const, label: "Send review comments: on (default off)", flip: null },
     { name: "not reported", d: ci({ events: undefined }), ev: "conflict" as const, label: "Send conflicts: off", flip: true },
+    { name: "behind, turned on", d: ci({ events: { behind: sw(true, false) } }), ev: "behind" as const, label: "Update behind branch: on (default off)", flip: null },
   ])("$name", ({ d, ev, label, flip }) => {
     expect(prEventLabel(d, ev)).toBe(label);
     expect(prEventToggle(d, ev)).toBe(flip);
@@ -185,7 +186,7 @@ describe("PR event toggles", () => {
     expect(prEventSwitch(ci({ events: {} }), "comments")).toEqual({ enabled: false, default: false });
   });
 
-  it.each(["checks_failed", "conflict", "comments"] as const)("explains %s, headed by its name", (ev) => {
+  it.each(PR_EVENTS)("explains %s, headed by its name", (ev) => {
     expect(prEventHint(ev).split("\n")[0]).toBe(prEventLabel(ci({ events: {} }), ev).split(":")[0]);
   });
 });

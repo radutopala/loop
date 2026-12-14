@@ -119,12 +119,15 @@ const prEventNames: Record<PREvent, string> = {
   checks_failed: "Send failed checks",
   conflict: "Send conflicts",
   comments: "Send review comments",
+  behind: "Update behind branch",
 };
 
 const prEventHints: Record<PREvent, string> = {
   checks_failed: "Send failed checks\nWhen the checks fail on the agent's own commit, send the failures with their logs to the agent to fix.",
   conflict: "Send conflicts\nWhen the PR/MR conflicts with its base on the agent's own commit, ask the agent to merge the base and resolve it.",
-  comments: "Send review comments\nSend new review comments from people who can push to the agent, once a review is done.",
+  comments: "Send review comments\nSend new review comments from people who can push, and from the config's listed authors, to the agent, once a review is done.",
+  behind:
+    "Update behind branch\nWhen the base requires the PR/MR up to date and the agent's own commit is behind it, Loop updates it as the Update branch (GitHub) or Rebase (GitLab) button does; the agent gets no prompt.",
 };
 
 /** A PR event's switch: the thread's, or off before the watcher has told it. */

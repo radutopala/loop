@@ -135,6 +135,49 @@ func (w *Watcher) conflict(ctx context.Context, e *entry, t *Target, ci *forge.S
 	return true
 }
 
+// update brings the base's latest commits into the agent's head when the
+// base requires it before a merge, as the forge's update button does, once
+// per head. It waits while the agent works, as the agent may be about to
+// push, leaves a conflict to the conflict event and a PR/MR the forge would
+// merge as it is be.
+func (w *Watcher) update(ctx context.Context, e *entry, t *Target, f forge.Forge, ci *forge.Status, st *db.PRState, agent bool) {
+	if !agent || !eventOn(t, st, config.PREventBehind) || st.UpdateSentSHA == ci.HeadSHA ||
+		ci.MergeState == forge.MergeConflict || ci.MergeState == forge.MergeClean ||
+		st.Attention == events.PRAttentionFixing || w.busy(e) {
+		return
+	}
+	need, err := f.UpdateRequired(ctx, t.Ref, ci)
+	if err != nil {
+		w.Logger.Warn("pr: checking whether the branch is behind", "channel_id", st.ChannelID, "error", err)
+		return
+	}
+	if !need {
+		return
+	}
+	st.UpdateSentSHA = ci.HeadSHA
+	if err := f.UpdateBranch(ctx, t.Ref, ci.HeadSHA); err != nil {
+		w.Logger.Warn("pr: updating the branch", "channel_id", st.ChannelID, "error", err)
+		w.Notice(ctx, st.ChannelID, fmt.Sprintf("Updating %s with %s failed: %v", label(t), ci.BaseRef, err))
+		return
+	}
+	st.UpdatedFromSHA = ci.HeadSHA
+	st.Watching = true
+	w.Notice(ctx, st.ChannelID, fmt.Sprintf("Loop updated %s with the latest %s.", label(t), ci.BaseRef))
+}
+
+// adoptUpdate counts the head an update by Loop made as the agent's, on the
+// first poll that sees the head move off the one updated, so its checks
+// and merge when ready carry on as for the agent's own commits.
+func adoptUpdate(st *db.PRState, ci *forge.Status) {
+	if st.UpdatedFromSHA == "" || ci.HeadSHA == "" || ci.HeadSHA == st.UpdatedFromSHA {
+		return
+	}
+	if !slices.Contains(st.AgentSHAs, ci.HeadSHA) {
+		st.AgentSHAs = addSHA(st.AgentSHAs, ci.HeadSHA)
+	}
+	st.UpdatedFromSHA = ""
+}
+
 // clearConflict forgets the conflict sent once the forge reports the
 // PR/MR doesn't conflict. Unknown doesn't count: GitHub reports it while
 // it works the merge state out, after a push.
@@ -175,7 +218,8 @@ func (w *Watcher) comments(ctx context.Context, e *entry, t *Target, f forge.For
 }
 
 // freshThreads returns the threads with comments newer than the last sent,
-// with the comments that count, and the newest of those.
+// with the comments that count (by a listed author or one with write
+// access), and the newest of those.
 func (w *Watcher) freshThreads(ctx context.Context, t *Target, f forge.Forge, st *db.PRState, threads []forge.ReviewThread) ([]forge.ReviewThread, time.Time) {
 	var fresh []forge.ReviewThread
 	newest := st.CommentsSentAt
@@ -190,7 +234,7 @@ func (w *Watcher) freshThreads(ctx context.Context, t *Target, f forge.Forge, st
 		var keep []forge.ReviewComment
 		sent := false
 		for _, c := range th.Comments {
-			if strings.Contains(c.Body, ReplyMark) || !w.canWrite(ctx, f, t, st.ChannelID, c.AuthorID, writers) {
+			if strings.Contains(c.Body, ReplyMark) || !w.trusted(ctx, f, t, st.ChannelID, c, writers) {
 				continue
 			}
 			keep = append(keep, c)
@@ -207,6 +251,15 @@ func (w *Watcher) freshThreads(ctx context.Context, t *Target, f forge.Forge, st
 		}
 	}
 	return fresh, newest
+}
+
+// trusted reports whether the comment's author is one of the comments
+// event's authors or can push to the repo.
+func (w *Watcher) trusted(ctx context.Context, f forge.Forge, t *Target, channelID string, c forge.ReviewComment, known map[string]bool) bool {
+	listed := slices.ContainsFunc(t.PR.Events.Comments.Authors, func(a string) bool {
+		return c.Author != "" && strings.EqualFold(a, c.Author)
+	})
+	return listed || w.canWrite(ctx, f, t, channelID, c.AuthorID, known)
 }
 
 // canWrite reports whether the author can push to the repo, asking the

@@ -217,7 +217,8 @@ func (s *GithubForgeSuite) TestUnresolvedThreads() {
 		" --jq .data.repository.pullRequest.reviewThreads.nodes"
 	r := &scriptRunner{out: map[string]string{cmd: `[
 		{"id": "T1", "isResolved": false, "path": "a.go", "line": 4, "comments": {"nodes": [
-			{"databaseId": 11, "author": {"login": "rev"}, "body": "why?", "url": "https://x/pull/7#discussion_r11", "createdAt": "2026-12-01T10:00:00Z"},
+			{"databaseId": 11, "author": {"login": "rev", "__typename": "User"}, "body": "why?", "url": "https://x/pull/7#discussion_r11", "createdAt": "2026-12-01T10:00:00Z"},
+			{"databaseId": 13, "author": {"login": "copilot-pull-request-reviewer", "__typename": "Bot"}, "body": "nil?", "createdAt": "2026-12-01T10:30:00Z"},
 			{"databaseId": 12, "author": null, "body": "ghost", "url": "https://x/pull/7#discussion_r12", "createdAt": "2026-12-01T11:00:00Z"}
 		]}},
 		{"id": "T2", "isResolved": true, "comments": {"nodes": [{"databaseId": 21}]}},
@@ -228,6 +229,8 @@ func (s *GithubForgeSuite) TestUnresolvedThreads() {
 	require.Equal(s.T(), []forge.ReviewThread{
 		{ID: "T1", Path: "a.go", Line: 4, Comments: []forge.ReviewComment{
 			{ID: "11", Author: "rev", AuthorID: "rev", Body: "why?", URL: "https://x/pull/7#discussion_r11", CreatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+			// A bot's login gets the suffix no user's can have.
+			{ID: "13", Author: "copilot-pull-request-reviewer[bot]", AuthorID: "copilot-pull-request-reviewer[bot]", Body: "nil?", CreatedAt: time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)},
 			{ID: "12", Body: "ghost", URL: "https://x/pull/7#discussion_r12", CreatedAt: time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)},
 		}},
 		{ID: "T3"},
@@ -326,4 +329,104 @@ func (s *GithubForgeSuite) TestMergeSettings() {
 
 func (s *GithubForgeSuite) TestRealClock() {
 	require.WithinDuration(s.T(), time.Now(), NewClientWithRunner(&scriptRunner{}).clock(), time.Minute)
+}
+
+const (
+	rulesCmd   = `api repos/{owner}/{repo}/rules/branches/main --jq [.[] | select(.type == "required_status_checks") | .parameters.strict_required_status_checks_policy] | any`
+	protectCmd = "api repos/{owner}/{repo}/branches/main/protection/required_status_checks --jq .strict"
+	compareCmd = "api repos/{owner}/{repo}/compare/main...h1 --jq .behind_by"
+)
+
+// TestUpdateRequired reports a PR behind a base that requires it up to
+// date, whether GitHub shows it behind or blocked for another reason too.
+func (s *GithubForgeSuite) TestUpdateRequired() {
+	blocked := &forge.Status{HeadSHA: "h1", BaseRef: "main", MergeState: forge.MergeBlocked}
+	tests := []struct {
+		name  string
+		st    *forge.Status
+		out   map[string]string
+		errs  map[string]error
+		want  bool
+		err   string
+		calls []string
+	}{
+		{name: "behind", st: &forge.Status{MergeState: forge.MergeBehind}, want: true},
+		{name: "no base", st: &forge.Status{HeadSHA: "h1", MergeState: forge.MergeBlocked}},
+		{name: "no head", st: &forge.Status{BaseRef: "main", MergeState: forge.MergeBlocked}},
+		{name: "a conflict", st: &forge.Status{HeadSHA: "h1", BaseRef: "main", MergeState: forge.MergeConflict}},
+		{name: "a draft", st: &forge.Status{HeadSHA: "h1", BaseRef: "main", MergeState: forge.MergeDraft}},
+		{name: "strict by a ruleset, behind", st: blocked, out: map[string]string{rulesCmd: "true\n", compareCmd: "2\n"}, want: true,
+			calls: []string{rulesCmd, compareCmd}},
+		{name: "strict by a ruleset, up to date", st: blocked, out: map[string]string{rulesCmd: "true", compareCmd: "0"},
+			calls: []string{rulesCmd, compareCmd}},
+		{name: "strict by branch protection", st: blocked, out: map[string]string{rulesCmd: "false", protectCmd: "true", compareCmd: "1"}, want: true,
+			calls: []string{rulesCmd, protectCmd, compareCmd}},
+		{name: "not strict", st: blocked, out: map[string]string{rulesCmd: "false", protectCmd: "false"},
+			calls: []string{rulesCmd, protectCmd}},
+		{name: "no protection", st: blocked, out: map[string]string{rulesCmd: "false"}, errs: map[string]error{protectCmd: errors.New("gh: Branch not protected (HTTP 404)")},
+			calls: []string{rulesCmd, protectCmd}},
+		{name: "protection only admins read", st: blocked, out: map[string]string{rulesCmd: "false"}, errs: map[string]error{protectCmd: errors.New("gh: Resource not accessible (HTTP 403)")},
+			calls: []string{rulesCmd, protectCmd}},
+		{name: "protection fails", st: blocked, out: map[string]string{rulesCmd: "false"}, errs: map[string]error{protectCmd: errors.New("boom")}, err: "boom",
+			calls: []string{rulesCmd, protectCmd}},
+		{name: "rules fail", st: blocked, errs: map[string]error{rulesCmd: errors.New("boom")}, err: "boom", calls: []string{rulesCmd}},
+		{name: "compare fails", st: blocked, out: map[string]string{rulesCmd: "true"}, errs: map[string]error{compareCmd: errors.New("boom")}, err: "boom",
+			calls: []string{rulesCmd, compareCmd}},
+		{name: "compare unparsable", st: blocked, out: map[string]string{rulesCmd: "true", compareCmd: "x"}, err: "parsing gh compare output",
+			calls: []string{rulesCmd, compareCmd}},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			r := &scriptRunner{out: tc.out, errs: tc.errs}
+			got, err := NewClientWithRunner(r).UpdateRequired(context.Background(), s.ref, tc.st)
+			if tc.err != "" {
+				require.ErrorContains(s.T(), err, tc.err)
+			} else {
+				require.NoError(s.T(), err)
+			}
+			require.Equal(s.T(), tc.want, got)
+			require.Equal(s.T(), tc.calls, r.calls)
+		})
+	}
+}
+
+// TestUpdateRequiredCachesStrict reads whether a base is strict once in a
+// while, per base, and again after a failed read.
+func (s *GithubForgeSuite) TestUpdateRequiredCachesStrict() {
+	blocked := &forge.Status{HeadSHA: "h1", BaseRef: "main", MergeState: forge.MergeBlocked}
+	r := &scriptRunner{out: map[string]string{rulesCmd: "true", compareCmd: "1"}, errs: map[string]error{}}
+	c := NewClientWithRunner(r)
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	c.now = func() time.Time { return now }
+	for range 2 {
+		got, err := c.UpdateRequired(context.Background(), s.ref, blocked)
+		require.NoError(s.T(), err)
+		require.True(s.T(), got)
+	}
+	require.Equal(s.T(), []string{rulesCmd, compareCmd, compareCmd}, r.calls)
+
+	now = now.Add(time.Hour)
+	r.calls = nil
+	r.errs[rulesCmd] = errors.New("boom")
+	_, err := c.UpdateRequired(context.Background(), s.ref, blocked)
+	require.ErrorContains(s.T(), err, "boom")
+	delete(r.errs, rulesCmd)
+	_, err = c.UpdateRequired(context.Background(), s.ref, blocked)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), []string{rulesCmd, rulesCmd, compareCmd}, r.calls)
+
+	r = &scriptRunner{errs: map[string]error{"auth token --user u": errors.New("no user")}}
+	_, err = NewClientWithRunner(r).UpdateRequired(context.Background(), forge.Ref{Dir: "/w", Account: "u", Number: 7}, blocked)
+	require.ErrorContains(s.T(), err, "no user")
+}
+
+func (s *GithubForgeSuite) TestUpdateBranch() {
+	r := &scriptRunner{out: map[string]string{"auth token --user u": "tok"}}
+	ref := forge.Ref{Dir: "/w", Account: "u", Number: 7}
+	require.NoError(s.T(), NewClientWithRunner(r).UpdateBranch(context.Background(), ref, "h1"))
+	require.Equal(s.T(), []string{"auth token --user u", "api -X PUT repos/{owner}/{repo}/pulls/7/update-branch -f expected_head_sha=h1"}, r.calls)
+	require.Equal(s.T(), []string{"GH_TOKEN=tok"}, r.envs[1])
+
+	r = &scriptRunner{errs: map[string]error{"auth token --user u": errors.New("no user")}}
+	require.ErrorContains(s.T(), NewClientWithRunner(r).UpdateBranch(context.Background(), ref, "h1"), "no user")
 }
