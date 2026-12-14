@@ -361,6 +361,16 @@ describe("ChatInput send routing", () => {
       expect(askMock).toHaveBeenCalledWith("ch-1", "answer", "#review\nReview the diff", "agent");
       expect(messageMock).not.toHaveBeenCalled();
     });
+
+    it("a shortcut read from a file names it after its #name", async () => {
+      const sc: PromptShortcut = { name: "review", description: "Review it", prompt: "Review the diff", prompt_file: "/p/.loop/shortcuts/review.md", scope: "project" };
+      shortcutsMock.mockResolvedValue([sc]);
+      const { box, props: p, user } = renderInput();
+      await screen.findByTitle("Prompt shortcuts");
+      await user.type(box, "#rev{Enter}");
+      await waitFor(() => expect(p.onSent).toHaveBeenCalledOnce());
+      expect(messageMock).toHaveBeenCalledWith("ch-1", "#review (/p/.loop/shortcuts/review.md)\nReview the diff", "agent", "queue");
+    });
   });
 
   describe("editing a queued message", () => {

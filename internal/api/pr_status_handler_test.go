@@ -283,33 +283,36 @@ func (s *ServerSuite) TestPRTarget() {
 // under the project's or the loop dir's pr-events.
 func (s *ServerSuite) TestPREventPrompt() {
 	s.srv.loopDir = "/home/test/.loop"
-	text, err := s.srv.PREventPrompt("conflict", config.PREventConfig{Prompt: "Merge it."})
+	text, file, err := s.srv.PREventPrompt("conflict", config.PREventConfig{Prompt: "Merge it."})
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "Merge it.", text)
+	require.Empty(s.T(), file)
 
 	var read string
 	s.srv.readFile = func(path string) ([]byte, error) {
 		read = path
 		return []byte("From the file."), nil
 	}
-	text, err = s.srv.PREventPrompt("conflict", config.PREventConfig{PromptPath: "conflict.md"})
+	text, file, err = s.srv.PREventPrompt("conflict", config.PREventConfig{PromptPath: "conflict.md"})
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "From the file.", text)
+	require.Equal(s.T(), "/home/test/.loop/pr-events/conflict.md", file)
 	require.Equal(s.T(), "/home/test/.loop/pr-events/conflict.md", read)
 
 	// Without an injected reader, the disk.
 	s.srv.readFile = nil
 	s.srv.loopDir = s.T().TempDir()
-	_, err = s.srv.PREventPrompt("conflict", config.PREventConfig{PromptPath: "missing.md"})
+	_, _, err = s.srv.PREventPrompt("conflict", config.PREventConfig{PromptPath: "missing.md"})
 	require.Error(s.T(), err)
 
 	// A project's file is read from its .loop/pr-events/.
 	project := s.T().TempDir()
 	require.NoError(s.T(), os.MkdirAll(filepath.Join(project, ".loop", "pr-events"), 0o755))
 	require.NoError(s.T(), os.WriteFile(filepath.Join(project, ".loop", "pr-events", "conflict.md"), []byte("From the project."), 0o644))
-	text, err = s.srv.PREventPrompt("conflict", config.PREventConfig{PromptPath: "conflict.md", ProjectDir: project})
+	text, file, err = s.srv.PREventPrompt("conflict", config.PREventConfig{PromptPath: "conflict.md", ProjectDir: project})
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "From the project.", text)
+	require.Equal(s.T(), filepath.Join(project, ".loop", "pr-events", "conflict.md"), file)
 }
 
 func (s *ServerSuite) TestPRTargetGitLab() {

@@ -103,24 +103,25 @@ func (c PREventConfig) Custom() bool {
 	return c.Prompt != "" || c.PromptPath != ""
 }
 
-// ResolvePrompt returns the event's own text: Prompt, or the file
-// PromptPath names under pr-events/. A project's file is looked up in
-// {ProjectDir}/.loop/pr-events/, then in {loopDir}/pr-events/; a global
-// one only in the latter. Each dir keeps PromptPath inside it.
-func (c PREventConfig) ResolvePrompt(name, loopDir string, readFile func(string) ([]byte, error)) (string, error) {
-	global := filepath.Join(loopDir, "pr-events")
-	if c.ProjectDir == "" || c.PromptPath == "" {
-		return resolvePromptField(name, c.Prompt, c.PromptPath, global, readFile)
+// ResolvePrompt returns the event's own text, Prompt or the file PromptPath
+// names under pr-events/, and the path of that file ("" for Prompt). A
+// project's file is looked up in {ProjectDir}/.loop/pr-events/, then in
+// {loopDir}/pr-events/; a global one only in the latter. Each dir keeps
+// PromptPath inside it.
+func (c PREventConfig) ResolvePrompt(name, loopDir string, readFile func(string) ([]byte, error)) (text, file string, err error) {
+	dirs := []string{filepath.Join(loopDir, "pr-events")}
+	if c.ProjectDir != "" && c.PromptPath != "" {
+		dirs = append([]string{filepath.Join(c.ProjectDir, ".loop", "pr-events")}, dirs...)
 	}
-	text, projectErr := resolvePromptField(name, c.Prompt, c.PromptPath, filepath.Join(c.ProjectDir, ".loop", "pr-events"), readFile)
-	if projectErr == nil {
-		return text, nil
+	var errs []error
+	for _, dir := range dirs {
+		text, err := resolvePromptField(name, c.Prompt, c.PromptPath, dir, readFile)
+		if err == nil {
+			return text, promptFile(c.PromptPath, dir), nil
+		}
+		errs = append(errs, err)
 	}
-	text, globalErr := resolvePromptField(name, c.Prompt, c.PromptPath, global, readFile)
-	if globalErr == nil {
-		return text, nil
-	}
-	return "", errors.Join(projectErr, globalErr)
+	return "", "", errors.Join(errs...)
 }
 
 // jsonPRConfig is the JSON representation, with pointers so an unset value

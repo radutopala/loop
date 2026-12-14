@@ -118,6 +118,7 @@ Feature: PR watching
     Then the response status should be 204
     And the channel should soon have a message from "loop-pr" that reads:
       """
+      #checks_failed
       Fix PR #7 (Fix the build) into main at 4f1c2d9.
       """
 
@@ -166,6 +167,7 @@ Feature: PR watching
     Then the response status should be 204
     And the channel should soon have a message from "loop-pr" that reads:
       """
+      #checks_failed ({repo_path}/.loop/pr-events/fix.md)
       Project fix for PR #7.
       """
 
@@ -177,6 +179,7 @@ Feature: PR watching
     Then the response status should be 204
     And the channel should soon have a message from "loop-pr" that reads:
       """
+      #checks_failed ({loop_dir}/pr-events/fix.md)
       Global fix for PR #7.
       """
     And I delete the global loop file "pr-events/fix.md" outside Loop

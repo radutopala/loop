@@ -134,6 +134,8 @@ export interface PromptShortcut {
   name: string;
   description: string;
   prompt: string;
+  /** File the prompt was read from, when the shortcut has a prompt_path. */
+  prompt_file?: string;
   /** Config file the shortcut is defined in — pass it back to add/update/delete. */
   scope: "global" | "project";
 }

@@ -53,23 +53,33 @@ func renderPrompt(event, text string, data PromptData) (string, error) {
 	return b.String(), nil
 }
 
-// promptText is the event's prompt on data: the config's text, else the
-// built-in one. When the config's can't be read or doesn't render, the
-// built-in text is used and the thread told why.
+// promptText is the event's prompt on data, below a heading naming the
+// event: the config's text, else the built-in one. When the config's can't
+// be read or doesn't render, the built-in text is used and the thread told
+// why.
 func (w *Watcher) promptText(ctx context.Context, t *Target, channelID, event string, data PromptData) string {
 	if c := t.PR.Events.Event(event); c.Custom() {
-		text, err := w.ReadPrompt(event, c)
+		text, file, err := w.ReadPrompt(event, c)
 		if err == nil {
 			text, err = renderPrompt(event, text, data)
 		}
 		if err == nil {
-			return text
+			return promptHeading(event, file) + text
 		}
 		w.Notice(ctx, channelID, fmt.Sprintf("The %s prompt in the config couldn't be used, so the built-in one was sent: %v", event, err))
 	}
 	// The built-in texts only use PromptData's fields: they always render.
 	text, _ := renderPrompt(event, config.PREventBuiltinPrompt(event), data)
-	return text
+	return promptHeading(event, "") + text
+}
+
+// promptHeading is the first line of an event's prompt, as a prompt
+// shortcut's: #event, and the file the text was read from, if any.
+func promptHeading(event, file string) string {
+	if file == "" {
+		return "#" + event + "\n"
+	}
+	return "#" + event + " (" + file + ")\n"
 }
 
 // promptData is the prompt data of the PR/MR at ci.

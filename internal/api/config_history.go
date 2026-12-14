@@ -34,10 +34,11 @@ const configHistoryMaxFile = 1 << 20
 const configFileName = "config.json"
 
 // configHistoryDirs are the folders of a .loop dir holding the files the
-// configs point at: prompt_path and command_path files, workflow prompts
-// and chat component templates, and the agent container's build files.
+// configs point at: prompt_path and command_path files, PR event prompts,
+// workflow prompts and chat component templates, and the agent container's
+// build files.
 // Their files are recorded with config.json.
-var configHistoryDirs = []string{"templates", "shortcuts", "bash-shortcuts", "workflows", "review", "components", "container"}
+var configHistoryDirs = []string{"templates", "shortcuts", "bash-shortcuts", "workflows", "review", "pr-events", "components", "container"}
 
 // configHistorySkipped are the name endings of files in the
 // configHistoryDirs that aren't recorded: copies Loop or editors keep,

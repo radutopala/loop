@@ -99,8 +99,8 @@ func (s *Server) PRTarget(ctx context.Context, channelID string) (*prwatch.Targe
 
 // PREventPrompt returns the PR event's own text: its prompt, or the file
 // its prompt_path names under pr-events/, the project's .loop/pr-events/
-// first when the project set it.
-func (s *Server) PREventPrompt(event string, c config.PREventConfig) (string, error) {
+// first when the project set it; and that file's path.
+func (s *Server) PREventPrompt(event string, c config.PREventConfig) (text, file string, err error) {
 	rf := s.readFile
 	if rf == nil {
 		rf = os.ReadFile

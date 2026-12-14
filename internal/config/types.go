@@ -130,6 +130,12 @@ func (s *PromptShortcut) ResolvePrompt(loopDir string, readFile func(string) ([]
 	return resolvePromptField(s.Name, s.Prompt, s.PromptPath, filepath.Join(loopDir, "shortcuts"), readFile)
 }
 
+// PromptFile is the file the shortcut's prompt is read from under loopDir,
+// "" for an inline prompt.
+func (s *PromptShortcut) PromptFile(loopDir string) string {
+	return promptFile(s.PromptPath, filepath.Join(loopDir, "shortcuts"))
+}
+
 // BashShortcut defines a reusable bash command that auto-runs in a terminal
 // (host or agent) when picked from the footer "$" menu.
 type BashShortcut struct {
@@ -190,6 +196,15 @@ func resolvePromptField(name, prompt, promptPath, baseDir string, readFile func(
 		return "", fmt.Errorf("reading prompt file for %q: %w", name, err)
 	}
 	return string(data), nil
+}
+
+// promptFile is the file a prompt_path names under baseDir, "" when there
+// is no prompt_path.
+func promptFile(promptPath, baseDir string) string {
+	if promptPath == "" {
+		return ""
+	}
+	return filepath.Join(baseDir, promptPath)
 }
 
 // EmbeddingsConfig configures the embedding provider for semantic memory search.

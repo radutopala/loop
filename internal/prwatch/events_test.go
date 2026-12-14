@@ -32,12 +32,13 @@ func (s *WatcherSuite) setFix(state int) {
 // TestCustomPrompt sends a failure with the config's own text, and the
 // built-in one with a notice when the config's can't be used.
 func (s *WatcherSuite) TestCustomPrompt() {
-	builtin := "CI failed on h123456 for PR #12.\n\nci / lint (https://example.com/j/77):\n```\nboom\n```\n\n" +
+	builtin := "#checks_failed\nCI failed on h123456 for PR #12.\n\nci / lint (https://example.com/j/77):\n```\nboom\n```\n\n" +
 		"Fix the cause, commit and push. If the failure is unrelated to this branch (flaky test, infra, base branch), " +
 		"don't change code — re-run it with `gh run rerun 70 --failed` and say why.\n"
 	tests := []struct {
 		name    string
 		text    string
+		file    string
 		readErr error
 		want    string
 		notice  string
@@ -45,8 +46,9 @@ func (s *WatcherSuite) TestCustomPrompt() {
 		{
 			name: "its own text",
 			text: "Fix {{.Label}} #{{.Number}} {{.Title}} {{.URL}} on {{.Branch}} into {{.Base}} at {{short .HeadSHA}}:{{.Failures}}Re-run: {{.RerunCommand}}",
-			want: "Fix PR #12 #12 Add it https://example.com/pr/12 on feat into main at h123456:\nci / lint (https://example.com/j/77):\n```\nboom\n```\nRe-run: `gh run rerun 70 --failed`",
+			want: "#checks_failed\nFix PR #12 #12 Add it https://example.com/pr/12 on feat into main at h123456:\nci / lint (https://example.com/j/77):\n```\nboom\n```\nRe-run: `gh run rerun 70 --failed`",
 		},
+		{name: "its own file", text: "Fix it.", file: "/proj/.loop/pr-events/fix.md", want: "#checks_failed (/proj/.loop/pr-events/fix.md)\nFix it."},
 		{name: "an unreadable file", readErr: errors.New("no such file"), want: builtin, notice: "no such file"},
 		{name: "a broken template", text: "{{.Label", want: builtin, notice: "unclosed action"},
 		{name: "an unknown field", text: "{{.Nope}}", want: builtin, notice: "can't evaluate field Nope"},
@@ -58,6 +60,7 @@ func (s *WatcherSuite) TestCustomPrompt() {
 			s.target.Branch, s.target.Title = "feat", "Add it"
 			s.target.PR.Events.ChecksFailed.PromptPath = "fix.md"
 			s.prompts[config.PREventChecksFailed], s.promptErr = tc.text, tc.readErr
+			s.promptFiles[config.PREventChecksFailed] = tc.file
 			s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, AgentSHAs: []string{"h1234567"}})
 			s.forge.On("Status", mock.Anything, s.target.Ref).Return(&forge.Status{HeadSHA: "h1234567", BaseRef: "main", Checks: failing, MergeState: forge.MergeBlocked}, nil).Once()
 			s.forge.On("FailedChecks", mock.Anything, s.target.Ref).Return([]forge.FailedCheck{lint}, nil).Once()
@@ -115,7 +118,7 @@ func (s *WatcherSuite) TestConflictSent() {
 	require.Equal(s.T(), events.PRReasonConflictSent, st.Reason)
 	require.Equal(s.T(), 1, st.Attempts)
 	require.Equal(s.T(), "h1", st.ConflictSentSHA)
-	require.Equal(s.T(), []string{"PR #12 conflicts with main.\n\nMerge the latest main into feat, resolve the conflicts, run the tests, commit and push. " +
+	require.Equal(s.T(), []string{"#conflict\nPR #12 conflicts with main.\n\nMerge the latest main into feat, resolve the conflicts, run the tests, commit and push. " +
 		"If both sides changed the same behaviour and the right result isn't clear, don't guess: stop and say what needs deciding.\n"}, s.enqueued)
 
 	// Waiting for the fix.
@@ -200,7 +203,7 @@ func (s *WatcherSuite) TestComments() {
 
 	require.False(s.T(), s.poll())
 	mark := "\nEnd each reply you post on PR #12 with <!-- loop-agent -->, so it isn't sent back to you.\n"
-	require.Equal(s.T(), []string{"New review comments on PR #12:\n\na.go:3 (https://example.com/c/1):\n> **rev:** Rename this.\n\n" +
+	require.Equal(s.T(), []string{"#comments\nNew review comments on PR #12:\n\na.go:3 (https://example.com/c/1):\n> **rev:** Rename this.\n\n" +
 		"Address each: where it's right, change the code, commit and push. Reply on its thread with what you did, or why you didn't.\n" + mark}, s.enqueued)
 	require.True(s.T(), s.store.get(ch).CommentsSentAt.Equal(t0))
 

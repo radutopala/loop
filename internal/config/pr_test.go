@@ -116,15 +116,16 @@ func (s *PRConfigSuite) TestResolvePromptLookup() {
 		want    string
 		wantErr []string
 		reads   []string
+		file    string
 	}{
-		{"project file found", PREventConfig{PromptPath: "c.md", ProjectDir: "/proj"}, []string{projectFile, globalFile}, "from " + projectFile, nil, []string{projectFile}},
-		{"project falls back to the global file", PREventConfig{PromptPath: "c.md", ProjectDir: "/proj"}, []string{globalFile}, "from " + globalFile, nil, []string{projectFile, globalFile}},
-		{"project file in neither", PREventConfig{PromptPath: "c.md", ProjectDir: "/proj"}, nil, "", []string{"open " + projectFile, "open " + globalFile}, []string{projectFile, globalFile}},
-		{"global only looks in the global dir", PREventConfig{PromptPath: "c.md"}, []string{projectFile, globalFile}, "from " + globalFile, nil, []string{globalFile}},
-		{"global file missing", PREventConfig{PromptPath: "c.md"}, []string{projectFile}, "", []string{"open " + globalFile}, []string{globalFile}},
-		{"project prompt text", PREventConfig{Prompt: "p", ProjectDir: "/proj"}, nil, "p", nil, nil},
+		{"project file found", PREventConfig{PromptPath: "c.md", ProjectDir: "/proj"}, []string{projectFile, globalFile}, "from " + projectFile, nil, []string{projectFile}, projectFile},
+		{"project falls back to the global file", PREventConfig{PromptPath: "c.md", ProjectDir: "/proj"}, []string{globalFile}, "from " + globalFile, nil, []string{projectFile, globalFile}, globalFile},
+		{"project file in neither", PREventConfig{PromptPath: "c.md", ProjectDir: "/proj"}, nil, "", []string{"open " + projectFile, "open " + globalFile}, []string{projectFile, globalFile}, ""},
+		{"global only looks in the global dir", PREventConfig{PromptPath: "c.md"}, []string{projectFile, globalFile}, "from " + globalFile, nil, []string{globalFile}, globalFile},
+		{"global file missing", PREventConfig{PromptPath: "c.md"}, []string{projectFile}, "", []string{"open " + globalFile}, []string{globalFile}, ""},
+		{"project prompt text", PREventConfig{Prompt: "p", ProjectDir: "/proj"}, nil, "p", nil, nil, ""},
 		{"project escape rejected in each dir", PREventConfig{PromptPath: "../../x.md", ProjectDir: "/proj"}, []string{"/proj/x.md", "/x.md"}, "",
-			[]string{"escapes /proj/.loop/pr-events", "escapes /loop/pr-events"}, nil},
+			[]string{"escapes /proj/.loop/pr-events", "escapes /loop/pr-events"}, nil, ""},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
@@ -136,8 +137,9 @@ func (s *PRConfigSuite) TestResolvePromptLookup() {
 				}
 				return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
 			}
-			got, err := tc.c.ResolvePrompt("comments", "/loop", read)
+			got, file, err := tc.c.ResolvePrompt("comments", "/loop", read)
 			require.Equal(s.T(), tc.reads, reads)
+			require.Equal(s.T(), tc.file, file)
 			if tc.wantErr != nil {
 				for _, want := range tc.wantErr {
 					require.ErrorContains(s.T(), err, want)
@@ -221,7 +223,7 @@ func (s *PRConfigSuite) TestResolvePrompt() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			require.Equal(s.T(), tc.c.Prompt != "" || tc.c.PromptPath != "", tc.c.Custom())
-			got, err := tc.c.ResolvePrompt("conflict", "/loop", read)
+			got, _, err := tc.c.ResolvePrompt("conflict", "/loop", read)
 			if tc.wantErr != "" {
 				require.ErrorContains(s.T(), err, tc.wantErr)
 				return
