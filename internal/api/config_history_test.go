@@ -437,6 +437,7 @@ func (s *ServerSuite) TestConfigHistoryRel() {
 		{rel: "shortcuts/sub/./b.md", want: filepath.Join("shortcuts", "sub", "b.md"), ok: true},
 		{rel: "components/math/shell.html", want: filepath.Join("components", "math", "shell.html"), ok: true},
 		{rel: "container/Dockerfile", want: filepath.Join("container", "Dockerfile"), ok: true},
+		{rel: "pr-events/fix.md", want: filepath.Join("pr-events", "fix.md"), ok: true},
 		{rel: "container/Dockerfile.bkp"},
 		{rel: "templates/a.md.bak"},
 		{rel: "container/build.log"},
@@ -496,6 +497,7 @@ func (s *ServerSuite) TestConfigHistoryReferencedFiles() {
 	s.writeFile(filepath.Join(loop, "review", "image.bin"), "\xff\xfe")
 	s.writeFile(filepath.Join(loop, "playground", "page.md"), "not a config file\n")
 	s.writeFile(filepath.Join(loop, "container", "Dockerfile"), "FROM scratch\n")
+	s.writeFile(filepath.Join(loop, "pr-events", "conflict.md"), "merge it\n")
 	s.writeFile(filepath.Join(loop, "container", "Dockerfile.bkp"), "FROM older\n")
 	s.writeFile(filepath.Join(loop, "container", "deploy.pem"), "-----BEGIN RSA PRIVATE KEY-----\n")
 	s.writeFile(filepath.Join(loop, "container", "age.txt"), "AGE-SECRET-KEY-1ABC\n")
@@ -505,6 +507,7 @@ func (s *ServerSuite) TestConfigHistoryReferencedFiles() {
 	s.writeProject(nested, "{}\n")
 	s.writeProject(project, "{}\n")
 	s.writeFile(filepath.Join(project, ".loop", "shortcuts", "p.md"), "project prompt\n")
+	s.writeFile(filepath.Join(project, ".loop", "pr-events", "comments.md"), "address them\n")
 	s.store.On("ListChannels", mock.Anything).Return([]*db.Channel{{ChannelID: "ch-1"}, {ChannelID: "ch-2"}}, nil)
 	s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1", DirPath: project}, nil)
 	s.store.On("GetChannel", mock.Anything, "ch-2").Return(&db.Channel{ChannelID: "ch-2", DirPath: nested}, nil)
@@ -513,12 +516,12 @@ func (s *ServerSuite) TestConfigHistoryReferencedFiles() {
 
 	global := s.configHistoryFilesAt("/api/config/history/files")
 	require.Equal(s.T(), loop, global.Root)
-	require.Equal(s.T(), []string{"components/math/shell.html", "config.json", "container/Dockerfile", "shortcuts/sub/fix.md", "templates/heartbeat.md"}, fileNames(global))
+	require.Equal(s.T(), []string{"components/math/shell.html", "config.json", "container/Dockerfile", "pr-events/conflict.md", "shortcuts/sub/fix.md", "templates/heartbeat.md"}, fileNames(global))
 	require.Equal(s.T(), 1, global.Files[0].Revisions)
 	require.False(s.T(), global.Files[0].UpdatedAt.IsZero())
 	proj := s.configHistoryFilesAt("/api/config/project/history/files?channel_id=ch-1")
 	require.Equal(s.T(), filepath.Join(project, ".loop"), proj.Root)
-	require.Equal(s.T(), []string{"config.json", "shortcuts/p.md"}, fileNames(proj))
+	require.Equal(s.T(), []string{"config.json", "pr-events/comments.md", "shortcuts/p.md"}, fileNames(proj))
 
 	// An edit made outside Loop shows up on the next scan.
 	prompt := filepath.Join(loop, "templates", "heartbeat.md")

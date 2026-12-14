@@ -1,6 +1,9 @@
 package config
 
 import (
+	"io/fs"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -54,7 +57,7 @@ func (s *PRConfigSuite) TestLoad() {
 
 func (s *PRConfigSuite) TestOverlayNil() {
 	c := PRConfig{Events: PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}}, MaxAttempts: 2}
-	require.Equal(s.T(), c, c.overlay(nil))
+	require.Equal(s.T(), c, c.overlay(nil, "/proj"))
 }
 
 func (s *PRConfigSuite) TestEventOverlay() {
@@ -63,16 +66,18 @@ func (s *PRConfigSuite) TestEventOverlay() {
 	tests := []struct {
 		name string
 		jc   *jsonPREventConfig
+		dir  string
 		want PREventConfig
 	}{
-		{"unset", nil, base},
-		{"switch only keeps the text", &jsonPREventConfig{Enabled: &off}, PREventConfig{Prompt: "global"}},
-		{"path replaces the prompt", &jsonPREventConfig{PromptPath: "p.md"}, PREventConfig{Enabled: true, PromptPath: "p.md"}},
-		{"prompt replaces the prompt", &jsonPREventConfig{Enabled: &on, Prompt: "project"}, PREventConfig{Enabled: true, Prompt: "project"}},
+		{"unset", nil, "/proj", base},
+		{"switch only keeps the text and where it came from", &jsonPREventConfig{Enabled: &off}, "/proj", PREventConfig{Prompt: "global"}},
+		{"project path replaces the prompt", &jsonPREventConfig{PromptPath: "p.md"}, "/proj", PREventConfig{Enabled: true, PromptPath: "p.md", ProjectDir: "/proj"}},
+		{"project prompt replaces the prompt", &jsonPREventConfig{Enabled: &on, Prompt: "project"}, "/proj", PREventConfig{Enabled: true, Prompt: "project", ProjectDir: "/proj"}},
+		{"global path has no project", &jsonPREventConfig{PromptPath: "p.md"}, "", PREventConfig{Enabled: true, PromptPath: "p.md"}},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
-			require.Equal(s.T(), tc.want, base.overlay(tc.jc))
+			require.Equal(s.T(), tc.want, base.overlay(tc.jc, tc.dir))
 		})
 	}
 }
@@ -97,6 +102,111 @@ func (s *PRConfigSuite) TestBuiltinPrompt() {
 	require.Empty(s.T(), PREventBuiltinPrompt("nope"))
 }
 
+// TestResolvePromptLookup is where a prompt_path is read: a project's in
+// its .loop/pr-events/, then ~/.loop/pr-events/; a global one only there.
+func (s *PRConfigSuite) TestResolvePromptLookup() {
+	const (
+		projectFile = "/proj/.loop/pr-events/c.md"
+		globalFile  = "/loop/pr-events/c.md"
+	)
+	tests := []struct {
+		name    string
+		c       PREventConfig
+		files   []string
+		want    string
+		wantErr []string
+		reads   []string
+		file    string
+	}{
+		{"project file found", PREventConfig{PromptPath: "c.md", ProjectDir: "/proj"}, []string{projectFile, globalFile}, "from " + projectFile, nil, []string{projectFile}, projectFile},
+		{"project falls back to the global file", PREventConfig{PromptPath: "c.md", ProjectDir: "/proj"}, []string{globalFile}, "from " + globalFile, nil, []string{projectFile, globalFile}, globalFile},
+		{"project file in neither", PREventConfig{PromptPath: "c.md", ProjectDir: "/proj"}, nil, "", []string{"open " + projectFile, "open " + globalFile}, []string{projectFile, globalFile}, ""},
+		{"global only looks in the global dir", PREventConfig{PromptPath: "c.md"}, []string{projectFile, globalFile}, "from " + globalFile, nil, []string{globalFile}, globalFile},
+		{"global file missing", PREventConfig{PromptPath: "c.md"}, []string{projectFile}, "", []string{"open " + globalFile}, []string{globalFile}, ""},
+		{"project prompt text", PREventConfig{Prompt: "p", ProjectDir: "/proj"}, nil, "p", nil, nil, ""},
+		{"project escape rejected in each dir", PREventConfig{PromptPath: "../../x.md", ProjectDir: "/proj"}, []string{"/proj/x.md", "/x.md"}, "",
+			[]string{"escapes /proj/.loop/pr-events", "escapes /loop/pr-events"}, nil, ""},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			var reads []string
+			read := func(path string) ([]byte, error) {
+				reads = append(reads, path)
+				if slices.Contains(tc.files, path) {
+					return []byte("from " + path), nil
+				}
+				return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
+			}
+			got, file, err := tc.c.ResolvePrompt("comments", "/loop", read)
+			require.Equal(s.T(), tc.reads, reads)
+			require.Equal(s.T(), tc.file, file)
+			if tc.wantErr != nil {
+				for _, want := range tc.wantErr {
+					require.ErrorContains(s.T(), err, want)
+				}
+				return
+			}
+			require.NoError(s.T(), err)
+			require.Equal(s.T(), tc.want, got)
+		})
+	}
+}
+
+// TestProjectPromptDir is the project a merged event's text came from: a
+// worktree's own config looks in its parent project, whose checkout holds
+// the .loop/pr-events/ files.
+func (s *PRConfigSuite) TestProjectPromptDir() {
+	const (
+		parent   = "/proj"
+		worktree = "/proj/.worktrees/wt1"
+	)
+	tests := []struct {
+		name     string
+		files    map[string]string
+		worktree bool
+		want     PREventsConfig
+	}{
+		{"global", map[string]string{}, false,
+			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{PromptPath: "g.md"}}},
+		{"project", map[string]string{parent: `{"pr": {"events": {"comments": {"prompt_path": "c.md"}}}}`}, false,
+			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{PromptPath: "c.md", ProjectDir: parent}}},
+		{"project switch keeps the global text", map[string]string{parent: `{"pr": {"events": {"comments": {"enabled": true}}}}`}, false,
+			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{Enabled: true, PromptPath: "g.md"}}},
+		{"worktree inherits the parent's", map[string]string{parent: `{"pr": {"events": {"comments": {"prompt_path": "c.md"}}}}`}, true,
+			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Comments: PREventConfig{PromptPath: "c.md", ProjectDir: parent}}},
+		{"worktree's own looks in the parent", map[string]string{
+			parent:   `{"pr": {"events": {"conflict": {"prompt": "p"}}}}`,
+			worktree: `{"pr": {"events": {"comments": {"prompt_path": "w.md"}}}}`,
+		}, true,
+			PREventsConfig{ChecksFailed: PREventConfig{Enabled: true}, Conflict: PREventConfig{Prompt: "p", ProjectDir: parent}, Comments: PREventConfig{PromptPath: "w.md", ProjectDir: parent}}},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			l := &Loader{readIn: func(_, path string) ([]byte, error) {
+				for dir, body := range tc.files {
+					if path == filepath.Join(dir, ".loop", "config.json") {
+						return []byte(body), nil
+					}
+				}
+				return nil, fs.ErrNotExist
+			}}
+			main := &Config{PR: DefaultPRConfig()}
+			main.PR.Events.Comments.PromptPath = "g.md"
+			var (
+				merged *Config
+				err    error
+			)
+			if tc.worktree {
+				merged, err = l.loadWorktreeProjectConfig(worktree, parent, main)
+			} else {
+				merged, err = l.loadProjectConfig(parent, main)
+			}
+			require.NoError(s.T(), err)
+			require.Equal(s.T(), tc.want, merged.PR.Events)
+		})
+	}
+}
+
 func (s *PRConfigSuite) TestResolvePrompt() {
 	read := func(path string) ([]byte, error) { return []byte("from " + path), nil }
 	tests := []struct {
@@ -113,7 +223,7 @@ func (s *PRConfigSuite) TestResolvePrompt() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			require.Equal(s.T(), tc.c.Prompt != "" || tc.c.PromptPath != "", tc.c.Custom())
-			got, err := tc.c.ResolvePrompt("conflict", "/loop", read)
+			got, _, err := tc.c.ResolvePrompt("conflict", "/loop", read)
 			if tc.wantErr != "" {
 				require.ErrorContains(s.T(), err, tc.wantErr)
 				return

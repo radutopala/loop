@@ -31,8 +31,16 @@ type SchemaProperty struct {
 	XWidget              string                     `json:"x-widget,omitempty"`
 	// XBuiltin is the text Loop uses when the field is empty. The settings
 	// form shows it in the empty field and can copy it in for editing.
-	XBuiltin  string `json:"x-builtin,omitempty"`
-	XAutoSave bool   `json:"x-auto-save,omitempty"`
+	XBuiltin string `json:"x-builtin,omitempty"`
+	// XFileField names the sibling field holding a file used in place of
+	// this text, and XFileDir the dir under .loop/ that file is in: while
+	// the text is empty, the settings form says which file is sent.
+	XFileField string `json:"x-file-field,omitempty"`
+	XFileDir   string `json:"x-file-dir,omitempty"`
+	// XProjectDescription replaces Description in the project settings
+	// form, for a field that works differently there.
+	XProjectDescription string `json:"x-project-description,omitempty"`
+	XAutoSave           bool   `json:"x-auto-save,omitempty"`
 	// XMount is the mounts entry a boolean field adds when on and removes
 	// when off; XMountSource names a field whose value, when set, replaces
 	// the entry's host path.
@@ -1564,13 +1572,17 @@ func prEventSchema(event, title, description string, on bool, order int) *Schema
 				Description: "The prompt the agent gets, a Go template (see docs/pr.md#your-own-prompts). Empty: the built-in one, shown in the field.",
 				XWidget:     "textarea",
 				XBuiltin:    PREventBuiltinPrompt(event),
+				XFileField:  "prompt_path",
+				XFileDir:    "pr-events",
 				XOrder:      2,
 			},
 			"prompt_path": {
 				Type:        "string",
 				Title:       "Prompt Path",
 				Description: "A file under ~/.loop/pr-events/ holding the prompt, in place of Prompt.",
-				XOrder:      3,
+				XProjectDescription: "A file under the project's .loop/pr-events/ holding the prompt, in place of Prompt; " +
+					"when it isn't there, ~/.loop/pr-events/ (see docs/pr.md#your-own-prompts).",
+				XOrder: 3,
 			},
 		},
 	}

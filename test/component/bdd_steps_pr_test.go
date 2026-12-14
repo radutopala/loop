@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -27,8 +28,14 @@ func registerPRSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 }
 
 // pollMessageFrom lists the current channel's messages until one by
-// author reads want, trailing whitespace aside.
+// author reads want, trailing whitespace aside. want's placeholders are
+// filled in, {loop_dir} with the global .loop dir.
 func (tc *TestContext) pollMessageFrom(author string, want *godog.DocString) error {
+	loopDir, err := tc.globalLoopFile("")
+	if err != nil {
+		return err
+	}
+	text := strings.ReplaceAll(tc.resolvePlaceholders(want.Content), "{loop_dir}", filepath.Clean(loopDir))
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if err := tc.doRequest(http.MethodGet, "/api/channels/"+tc.ChannelID+"/messages", ""); err != nil {
@@ -48,13 +55,13 @@ func (tc *TestContext) pollMessageFrom(author string, want *godog.DocString) err
 			if m.AuthorID != author {
 				continue
 			}
-			if strings.TrimSpace(m.Content) == strings.TrimSpace(want.Content) {
+			if strings.TrimSpace(m.Content) == strings.TrimSpace(text) {
 				return nil
 			}
 			got = append(got, m.Content)
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("no message from %s reads %q; theirs: %q", author, want.Content, got)
+			return fmt.Errorf("no message from %s reads %q; theirs: %q", author, text, got)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}

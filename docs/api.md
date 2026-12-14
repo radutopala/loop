@@ -4421,6 +4421,8 @@ Returns prompt shortcuts with resolved prompt text. When a `channel_id` is provi
 | `name` | string | Shortcut identifier |
 | `description` | string | Human-readable description |
 | `prompt` | string | Resolved prompt text (inline or loaded from file) |
+| `prompt_file` | string | The file the prompt was loaded from; omitted for an inline prompt |
+| `scope` | string | `global` or `project`: the config the shortcut is defined in |
 
 Shortcuts with unresolvable prompts (e.g. missing file) are silently skipped.
 
@@ -4591,7 +4593,7 @@ The global config's revisions, newest first, or those of another file of `~/.loo
 
 Loop records a revision of `~/.loop/config.json` and of each channel's project `.loop/config.json` whenever the content changes: on its own writes (Settings, learn, shortcut, workflow and built-in edits, restores), and within a minute of an edit made outside Loop. Each file keeps its newest 200 revisions.
 
-The files the configs point at are recorded the same way: everything under `templates/` (task templates), `shortcuts/` (prompt shortcuts), `workflows/` (workflow node prompts), `review/` (review prompts), `bash-shortcuts/` (bash shortcut commands) and `components/` (chat component templates) of each `.loop` dir. Loop doesn't write them itself, so their revisions come from edits made outside Loop and from restores. Symlinks, files over 1 MiB and files that aren't UTF-8 text are skipped.
+The files the configs point at are recorded the same way: everything under `templates/` (task templates), `shortcuts/` (prompt shortcuts), `workflows/` (workflow node prompts), `review/` (review prompts), `pr-events/` (PR event prompts), `bash-shortcuts/` (bash shortcut commands) and `components/` (chat component templates) of each `.loop` dir. Loop doesn't write them itself, so their revisions come from edits made outside Loop and from restores. Symlinks, files over 1 MiB and files that aren't UTF-8 text are skipped.
 
 **Query Parameters:**
 

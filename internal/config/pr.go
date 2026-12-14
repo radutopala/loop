@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 )
@@ -85,12 +86,16 @@ func (c PREventsConfig) Event(name string) PREventConfig {
 }
 
 // PREventConfig is whether a PR event sends the agent a prompt, and the
-// prompt's text: Prompt, or the file PromptPath names under
-// ~/.loop/pr-events/; neither is the built-in text.
+// prompt's text: Prompt, or the file PromptPath names under pr-events/;
+// neither is the built-in text.
 type PREventConfig struct {
 	Enabled    bool   `json:"enabled"`
 	Prompt     string `json:"prompt"`
 	PromptPath string `json:"prompt_path"`
+	// ProjectDir is the project whose config set the text, "" when the
+	// global config did: PromptPath is looked up in its .loop/pr-events/
+	// first.
+	ProjectDir string `json:"-"`
 }
 
 // Custom reports whether the event has text of its own.
@@ -98,10 +103,25 @@ func (c PREventConfig) Custom() bool {
 	return c.Prompt != "" || c.PromptPath != ""
 }
 
-// ResolvePrompt returns the event's own text: Prompt, or the file
-// PromptPath names under {loopDir}/pr-events/.
-func (c PREventConfig) ResolvePrompt(name, loopDir string, readFile func(string) ([]byte, error)) (string, error) {
-	return resolvePromptField(name, c.Prompt, c.PromptPath, filepath.Join(loopDir, "pr-events"), readFile)
+// ResolvePrompt returns the event's own text, Prompt or the file PromptPath
+// names under pr-events/, and the path of that file ("" for Prompt). A
+// project's file is looked up in {ProjectDir}/.loop/pr-events/, then in
+// {loopDir}/pr-events/; a global one only in the latter. Each dir keeps
+// PromptPath inside it.
+func (c PREventConfig) ResolvePrompt(name, loopDir string, readFile func(string) ([]byte, error)) (text, file string, err error) {
+	dirs := []string{filepath.Join(loopDir, "pr-events")}
+	if c.ProjectDir != "" && c.PromptPath != "" {
+		dirs = append([]string{filepath.Join(c.ProjectDir, ".loop", "pr-events")}, dirs...)
+	}
+	var errs []error
+	for _, dir := range dirs {
+		text, err := resolvePromptField(name, c.Prompt, c.PromptPath, dir, readFile)
+		if err == nil {
+			return text, promptFile(c.PromptPath, dir), nil
+		}
+		errs = append(errs, err)
+	}
+	return "", "", errors.Join(errs...)
 }
 
 // jsonPRConfig is the JSON representation, with pointers so an unset value
@@ -139,19 +159,20 @@ func DefaultPRConfig() PRConfig {
 
 // prConfigOf returns the global pr block with its defaults filled in.
 func prConfigOf(jc *jsonPRConfig) PRConfig {
-	return DefaultPRConfig().overlay(jc)
+	return DefaultPRConfig().overlay(jc, "")
 }
 
-// overlay returns c with the fields jc sets on top. A non-positive count
+// overlay returns c with the fields jc sets on top, jc being the config of
+// the project at projectDir, or the global one for "". A non-positive count
 // and an unknown merge method are ignored.
-func (c PRConfig) overlay(jc *jsonPRConfig) PRConfig {
+func (c PRConfig) overlay(jc *jsonPRConfig, projectDir string) PRConfig {
 	if jc == nil {
 		return c
 	}
 	if e := jc.Events; e != nil {
-		c.Events.ChecksFailed = c.Events.ChecksFailed.overlay(e.ChecksFailed)
-		c.Events.Conflict = c.Events.Conflict.overlay(e.Conflict)
-		c.Events.Comments = c.Events.Comments.overlay(e.Comments)
+		c.Events.ChecksFailed = c.Events.ChecksFailed.overlay(e.ChecksFailed, projectDir)
+		c.Events.Conflict = c.Events.Conflict.overlay(e.Conflict, projectDir)
+		c.Events.Comments = c.Events.Comments.overlay(e.Comments, projectDir)
 	}
 	if jc.MaxAttempts > 0 {
 		c.MaxAttempts = jc.MaxAttempts
@@ -168,9 +189,10 @@ func (c PRConfig) overlay(jc *jsonPRConfig) PRConfig {
 	return c
 }
 
-// overlay returns c with what jc sets on top. Text replaces text whichever
-// kind each layer used.
-func (c PREventConfig) overlay(jc *jsonPREventConfig) PREventConfig {
+// overlay returns c with what jc, from the project at projectDir or the
+// global config for "", sets on top. Text replaces text whichever kind each
+// layer used.
+func (c PREventConfig) overlay(jc *jsonPREventConfig, projectDir string) PREventConfig {
 	if jc == nil {
 		return c
 	}
@@ -178,7 +200,19 @@ func (c PREventConfig) overlay(jc *jsonPREventConfig) PREventConfig {
 		c.Enabled = *jc.Enabled
 	}
 	if jc.Prompt != "" || jc.PromptPath != "" {
-		c.Prompt, c.PromptPath = jc.Prompt, jc.PromptPath
+		c.Prompt, c.PromptPath, c.ProjectDir = jc.Prompt, jc.PromptPath, projectDir
+	}
+	return c
+}
+
+// inParent returns the events with the text a worktree's own config set
+// looked up in its parent project instead, whose checkout holds the
+// project's .loop/pr-events/.
+func (c PREventsConfig) inParent(worktreeDir, parentDir string) PREventsConfig {
+	for _, e := range []*PREventConfig{&c.ChecksFailed, &c.Conflict, &c.Comments} {
+		if e.ProjectDir == worktreeDir {
+			e.ProjectDir = parentDir
+		}
 	}
 	return c
 }

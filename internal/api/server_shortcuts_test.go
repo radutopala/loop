@@ -47,6 +47,8 @@ func (s *ServerSuite) TestListShortcutsWithInlinePrompt() {
 	require.Equal(s.T(), "review", result[0].Name)
 	require.Equal(s.T(), "Code review", result[0].Description)
 	require.Equal(s.T(), "Please review this code", result[0].Prompt)
+	require.Empty(s.T(), result[0].PromptFile)
+	require.NotContains(s.T(), rec.Body.String(), "prompt_file")
 }
 
 func (s *ServerSuite) TestListShortcutsWithPromptPath() {
@@ -73,6 +75,7 @@ func (s *ServerSuite) TestListShortcutsWithPromptPath() {
 	require.Len(s.T(), result, 1)
 	require.Equal(s.T(), "deploy", result[0].Name)
 	require.Equal(s.T(), "Run the deploy pipeline", result[0].Prompt)
+	require.Equal(s.T(), "/home/testuser/.loop/shortcuts/deploy.md", result[0].PromptFile)
 }
 
 func (s *ServerSuite) TestListShortcutsSkipsUnresolvable() {
@@ -225,6 +228,7 @@ func (s *ServerSuite) TestListShortcutsProjectPromptPath() {
 	require.Len(s.T(), result, 1)
 	require.Equal(s.T(), "review", result[0].Name)
 	require.Equal(s.T(), "Review all changes", result[0].Prompt)
+	require.Equal(s.T(), "/projects/app/.loop/shortcuts/review-code.md", result[0].PromptFile)
 }
 
 // --- Shortcut CRUD tests ---

@@ -33,7 +33,7 @@ func (s *Server) handleListBashShortcuts(w http.ResponseWriter, r *http.Request)
 		func(sc config.BashShortcut, dir string, rf func(string) ([]byte, error)) (string, error) {
 			return sc.ResolveCommand(dir, rf)
 		},
-		func(sc config.BashShortcut, value string) bashShortcutResponse {
+		func(sc config.BashShortcut, value, _ string) bashShortcutResponse {
 			return bashShortcutResponse{Name: sc.Name, Description: sc.Description, Command: value, Scope: scopeOf(sc.Name)}
 		},
 		func(sc config.BashShortcut) {

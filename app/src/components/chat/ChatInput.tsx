@@ -769,10 +769,11 @@ export function ChatInput({
       setText("");
       draftText.delete(channelId);
       setSending(true);
-      // Prepend the shortcut's #name so the sent message records which shortcut
-      // produced it — the chat bubble and history show the name, not just the
-      // expanded prompt body.
-      const composed = `#${shortcut.name}\n${shortcut.prompt}`;
+      // Prepend the shortcut's #name, and the file its prompt came from, so the
+      // sent message records which shortcut produced it — the chat bubble and
+      // history show the name, not just the expanded prompt body.
+      const file = shortcut.prompt_file ? ` (${shortcut.prompt_file})` : "";
+      const composed = `#${shortcut.name}${file}\n${shortcut.prompt}`;
       try {
         await deliver(composed);
         historyRef.current.push(composed);

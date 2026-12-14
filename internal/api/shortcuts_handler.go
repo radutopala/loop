@@ -109,7 +109,9 @@ type shortcutResponse struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Prompt      string `json:"prompt"`
-	Scope       string `json:"scope"`
+	// PromptFile is the file Prompt was read from, "" for an inline one.
+	PromptFile string `json:"prompt_file,omitempty"`
+	Scope      string `json:"scope"`
 }
 
 // scopeLabeler reports which config file a shortcut name came from, so list
@@ -196,23 +198,24 @@ func projectFileReader(dirPath string) func(string) ([]byte, error) {
 
 // listShortcutItems is the generic resolution + collection loop used by both
 // list handlers. It walks `items`, tries each loopDir until `resolve`
-// succeeds, and either calls `mapResult` or `onUnresolved`.
+// succeeds, and either calls `mapResult` with the value and that loopDir,
+// or `onUnresolved`.
 func listShortcutItems[T any, R any](
 	items []T,
 	loopDirs []string,
 	readFile func(string) ([]byte, error),
 	resolve func(item T, dir string, rf func(string) ([]byte, error)) (string, error),
-	mapResult func(item T, value string) R,
+	mapResult func(item T, value, loopDir string) R,
 	onUnresolved func(item T),
 ) []R {
 	result := make([]R, 0, len(items))
 	for _, it := range items {
-		var value string
+		var value, dir string
 		var resolved bool
 		for _, ld := range loopDirs {
 			v, err := resolve(it, ld, readFile)
 			if err == nil {
-				value = v
+				value, dir = v, ld
 				resolved = true
 				break
 			}
@@ -221,7 +224,7 @@ func listShortcutItems[T any, R any](
 			onUnresolved(it)
 			continue
 		}
-		result = append(result, mapResult(it, value))
+		result = append(result, mapResult(it, value, dir))
 	}
 	return result
 }
@@ -246,8 +249,8 @@ func (s *Server) handleListShortcuts(w http.ResponseWriter, r *http.Request) { /
 		func(sc config.PromptShortcut, dir string, rf func(string) ([]byte, error)) (string, error) {
 			return sc.ResolvePrompt(dir, rf)
 		},
-		func(sc config.PromptShortcut, value string) shortcutResponse {
-			return shortcutResponse{Name: sc.Name, Description: sc.Description, Prompt: value, Scope: scopeOf(sc.Name)}
+		func(sc config.PromptShortcut, value, dir string) shortcutResponse {
+			return shortcutResponse{Name: sc.Name, Description: sc.Description, Prompt: value, PromptFile: sc.PromptFile(dir), Scope: scopeOf(sc.Name)}
 		},
 		func(sc config.PromptShortcut) {
 			s.logger.Warn("skipping shortcut with unresolvable prompt", "name", sc.Name)

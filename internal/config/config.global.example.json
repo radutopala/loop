@@ -140,7 +140,8 @@
   // default), a merge conflict with the base, and new review comments from
   // people with write access (both off). Each event's prompt can be replaced
   // with prompt, or a file under ~/.loop/pr-events/ with prompt_path; a
-  // project can override both. Fixes stop after max_attempts per PR/MR; any
+  // project can override both, its prompt_path looked up in its own
+  // .loop/pr-events/ first. Fixes stop after max_attempts per PR/MR; any
   // other failure lights the thread's ci pill, and a merge conflict its
   // conflict pill. merge_method is how "merge when ready" merges (squash,
   // merge or rebase; empty picks the first the repo allows, squash first).

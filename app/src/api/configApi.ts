@@ -32,6 +32,12 @@ export interface SchemaProperty {
   "x-widget"?: string;
   /** The text Loop uses when the field is empty. */
   "x-builtin"?: string;
+  /** The sibling field holding a file sent in place of this text. */
+  "x-file-field"?: string;
+  /** The dir under .loop/ that file is in. */
+  "x-file-dir"?: string;
+  /** Replaces description in the project settings form. */
+  "x-project-description"?: string;
   "x-auto-save"?: boolean;
   "x-mount"?: string;
   "x-mount-source"?: string;
@@ -128,6 +134,8 @@ export interface PromptShortcut {
   name: string;
   description: string;
   prompt: string;
+  /** File the prompt was read from, when the shortcut has a prompt_path. */
+  prompt_file?: string;
   /** Config file the shortcut is defined in — pass it back to add/update/delete. */
   scope: "global" | "project";
 }

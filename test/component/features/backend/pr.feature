@@ -118,6 +118,7 @@ Feature: PR watching
     Then the response status should be 204
     And the channel should soon have a message from "loop-pr" that reads:
       """
+      #checks_failed
       Fix PR #7 (Fix the build) into main at 4f1c2d9.
       """
 
@@ -143,6 +144,45 @@ Feature: PR watching
       """
     Then the response status should be 404
     And I remove the global PR config
+
+  Scenario: A project's prompt_path is read from its .loop/pr-events/, then ~/.loop/pr-events/
+    Given I set up a test channel via API for git repo "bdd-pr-project-prompt"
+    And the channel's repo has origin "https://github.com/example/repo.git"
+    And I create a file ".loop/pr-events/fix.md" in the repo with:
+      """
+      Project fix for {{.Label}}.
+      """
+    And I write "Global fix for {{.Label}}." to the global loop file "pr-events/fix.md" outside Loop
+    And I save the project config via API with:
+      """
+      {"pr": {"events": {"checks_failed": {"prompt_path": "fix.md"}}}}
+      """
+    And gh reports PR #7 with a failing "lint" check
+    And a GET to "/api/channels/{channel_id}/pr/status" should soon have JSON "pr.pr_attention" equal to "failed"
+
+    When I send a POST request to "/api/channels/{channel_id}/pr/fix" with body:
+      """
+      {}
+      """
+    Then the response status should be 204
+    And the channel should soon have a message from "loop-pr" that reads:
+      """
+      #checks_failed ({repo_path}/.loop/pr-events/fix.md)
+      Project fix for PR #7.
+      """
+
+    When I delete the file ".loop/pr-events/fix.md" in the repo
+    And I send a POST request to "/api/channels/{channel_id}/pr/fix" with body:
+      """
+      {}
+      """
+    Then the response status should be 204
+    And the channel should soon have a message from "loop-pr" that reads:
+      """
+      #checks_failed ({loop_dir}/pr-events/fix.md)
+      Global fix for PR #7.
+      """
+    And I delete the global loop file "pr-events/fix.md" outside Loop
 
   Scenario: A branch without a PR has no CI
     Given I set up a test channel via API for git repo "bdd-pr-none"

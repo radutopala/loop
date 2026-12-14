@@ -681,6 +681,8 @@ func (s *ConfigSuite) TestPromptShortcutResolveFromFile() {
 	prompt, err := sc.ResolvePrompt("/loop", s.loader.readFile)
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "file-based prompt", prompt)
+	require.Equal(s.T(), "/loop/shortcuts/review.md", sc.PromptFile("/loop"))
+	require.Empty(s.T(), (&PromptShortcut{Prompt: "p"}).PromptFile("/loop"))
 }
 
 func (s *ConfigSuite) TestLoadProjectConfigShortcutsMerge() {

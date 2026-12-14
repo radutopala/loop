@@ -469,19 +469,19 @@ var mergeFields = []mergeField{
 	{path: "editor.search_exclude", kind: mergePrepend, field: func(c *Config) any { return &c.Editor.SearchExclude }, global: `["g"]`, project: `["p"]`, worktree: `["w"]`},
 	{path: "pr.events.checks_failed.enabled", kind: mergeReplace, field: func(c *Config) any { return &c.PR.Events.ChecksFailed.Enabled }, global: `true`, project: `false`, worktree: `true`},
 	{path: "pr.events.checks_failed.prompt", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.ChecksFailed.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
-		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.ChecksFailed }, false), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.ChecksFailed }, false), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole, and records the project whose .loop/pr-events/ a prompt_path is looked up in first"},
 	{path: "pr.events.checks_failed.prompt_path", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.ChecksFailed.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
-		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.ChecksFailed }, true), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.ChecksFailed }, true), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole, and records the project whose .loop/pr-events/ a prompt_path is looked up in first"},
 	{path: "pr.events.conflict.enabled", kind: mergeReplace, field: func(c *Config) any { return &c.PR.Events.Conflict.Enabled }, global: `false`, project: `true`, worktree: `false`},
 	{path: "pr.events.conflict.prompt", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.Conflict.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
-		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Conflict }, false), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Conflict }, false), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole, and records the project whose .loop/pr-events/ a prompt_path is looked up in first"},
 	{path: "pr.events.conflict.prompt_path", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.Conflict.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
-		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Conflict }, true), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Conflict }, true), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole, and records the project whose .loop/pr-events/ a prompt_path is looked up in first"},
 	{path: "pr.events.comments.enabled", kind: mergeReplace, field: func(c *Config) any { return &c.PR.Events.Comments.Enabled }, global: `false`, project: `true`, worktree: `false`},
 	{path: "pr.events.comments.prompt", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.Comments.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
-		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Comments }, false), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Comments }, false), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole, and records the project whose .loop/pr-events/ a prompt_path is looked up in first"},
 	{path: "pr.events.comments.prompt_path", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.Comments.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
-		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Comments }, true), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Comments }, true), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole, and records the project whose .loop/pr-events/ a prompt_path is looked up in first"},
 	{path: "pr.max_attempts", kind: mergeReplace, field: func(c *Config) any { return &c.PR.MaxAttempts }, global: `1`, project: `2`, worktree: `3`},
 	{path: "pr.merge_method", kind: mergeReplace, field: func(c *Config) any { return &c.PR.MergeMethod }, global: `"merge"`, project: `"squash"`, worktree: `"rebase"`},
 	{path: "pr.poll_sec", kind: mergeReplace, field: func(c *Config) any { return &c.PR.PollSec }, global: `1`, project: `2`, worktree: `3`},
@@ -713,7 +713,9 @@ func prEventText(event func(*Config) *PREventConfig, isPath bool) func(*Config, 
 	return func(c *Config, raw string, _ mergeLayer) {
 		e := event(c)
 		text := decodeJSON[string](raw)
-		e.Prompt, e.PromptPath = "", ""
+		// Either layer's text is looked up in the project: a worktree's
+		// own too, as its files are in the parent checkout.
+		e.Prompt, e.PromptPath, e.ProjectDir = "", "", mergeProjectDir
 		if isPath {
 			e.PromptPath = text
 		} else {

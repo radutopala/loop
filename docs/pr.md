@@ -32,11 +32,11 @@ Each event has a switch and a prompt:
 | `conflict` | no | A merge conflict with the base on its own commit, asking it to merge the base and resolve it. |
 | `comments` | no | New review comments from people who can push to the repo, asking it to address each and reply on its thread. |
 
-`pr.events` in the config sets them (see [Configuration](#configuration)), and the PR/MR tab's toggles override them per thread. A prompt goes only for a head the thread's agent made, and waits while the agent is running: an event seen mid-run is sent once the run ends. Every prompt comes from `loop-pr`, and the thread shows `ci…` while the agent works on a failure or a conflict.
+`pr.events` in the config sets them (see [Configuration](#configuration)), and the PR/MR tab's toggles override them per thread. A prompt goes only for a head the thread's agent made, and waits while the agent is running: an event seen mid-run is sent once the run ends. Every prompt comes from `loop-pr`, and starts with a line naming its event, as a prompt shortcut's does: `#checks_failed`, `#conflict` or `#comments`, followed by the file the text was read from when a `prompt_path` applies (`#comments (<file>)`). The thread shows `ci…` while the agent works on a failure or a conflict.
 
 ### Your own prompts
 
-Each event's text can be replaced, with `prompt` for the text itself or `prompt_path` for a file under `~/.loop/pr-events/`. In Settings, an empty event prompt shows the built-in text, or in a project the global one, and **Start from the built-in one** (**Start from the global one**) copies it in to edit. Left empty, the built-in text keeps following Loop's updates. The text is a Go [template](https://pkg.go.dev/text/template) with these fields:
+Each event's text can be replaced, with `prompt` for the text itself or `prompt_path` for a file. A global `prompt_path` names a file under `~/.loop/pr-events/`. A project's is looked up in the project's own `.loop/pr-events/` first, then in `~/.loop/pr-events/`; a worktree thread looks in its main checkout's. The path can't leave either dir. In Settings, an empty event prompt shows the built-in text, or in a project the global one, and **Start from the built-in one** (**Start from the global one**) copies it in to edit. Left empty, the built-in text keeps following Loop's updates. When a `prompt_path` applies, the empty prompt names the file that's sent instead. Settings' History keeps each revision of the `pr-events/` files, global and project. The text is a Go [template](https://pkg.go.dev/text/template) with these fields:
 
 | Field | Holds |
 |---|---|
@@ -164,4 +164,4 @@ Merging is owner-only. The routes aren't open to the agent's token, and no MCP t
 }
 ```
 
-The block can be set globally and per project. A project's `pr` block waits for your [trust](configuration.md#project-config-trust), since an event starts agent runs on its own. A project's event `prompt` or `prompt_path` replaces the global one, and `prompt_path` still names a file under `~/.loop/pr-events/`. A `pr.auto_fix` from before events is moved to `pr.events.checks_failed.enabled` when Loop starts. See [Configuration — PR watching](configuration.md#pr-watching).
+The block can be set globally and per project. A project's `pr` block waits for your [trust](configuration.md#project-config-trust), since an event starts agent runs on its own. A project's event `prompt` or `prompt_path` replaces the global one, and its `prompt_path` is looked up in the project's `.loop/pr-events/`, then in `~/.loop/pr-events/`. A `pr.auto_fix` from before events is moved to `pr.events.checks_failed.enabled` when Loop starts. See [Configuration — PR watching](configuration.md#pr-watching).

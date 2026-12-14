@@ -67,7 +67,7 @@ func (s *PRWatcherSuite) TestPRDeps() {
 	d.Enqueue(context.Background(), "th-1", "fix it")
 	msgs.AssertExpectations(s.T())
 
-	text, err := d.ReadPrompt("conflict", config.PREventConfig{Prompt: "merge it"})
+	text, _, err := d.ReadPrompt("conflict", config.PREventConfig{Prompt: "merge it"})
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "merge it", text)
 

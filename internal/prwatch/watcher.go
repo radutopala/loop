@@ -79,8 +79,9 @@ type Deps struct {
 	Enqueue func(ctx context.Context, channelID, content string)
 	// Notice posts a system notice in the thread.
 	Notice func(ctx context.Context, channelID, content string)
-	// ReadPrompt returns a PR event's own text, for an event with one.
-	ReadPrompt func(event string, c config.PREventConfig) (string, error)
+	// ReadPrompt returns a PR event's own text, for an event with one, and
+	// the file it was read from ("" for text in the config).
+	ReadPrompt func(event string, c config.PREventConfig) (text, file string, err error)
 	// Broadcast tells the UI of a thread's CI.
 	Broadcast func(data events.PREventData)
 	Logger    *slog.Logger

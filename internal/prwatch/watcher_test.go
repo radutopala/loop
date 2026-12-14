@@ -151,17 +151,18 @@ const ch = "th1"
 
 type WatcherSuite struct {
 	suite.Suite
-	ctx        context.Context
-	store      *memStore
-	forge      *mockForge
-	w          *Watcher
-	now        time.Time
-	kind       string
-	target     *Target
-	resolveErr error
-	head       string
-	prompts    map[string]string
-	promptErr  error
+	ctx         context.Context
+	store       *memStore
+	forge       *mockForge
+	w           *Watcher
+	now         time.Time
+	kind        string
+	target      *Target
+	resolveErr  error
+	head        string
+	prompts     map[string]string
+	promptFiles map[string]string
+	promptErr   error
 
 	mu         sync.Mutex
 	enqueued   []string
@@ -187,13 +188,13 @@ func (s *WatcherSuite) setup(kind string) {
 	s.target = &Target{Kind: kind, Ref: forge.Ref{Dir: "/w", Number: 12}, URL: "https://example.com/pr/12", PR: config.DefaultPRConfig()}
 	s.resolveErr = nil
 	s.head = ""
-	s.prompts, s.promptErr = map[string]string{}, nil
+	s.prompts, s.promptFiles, s.promptErr = map[string]string{}, map[string]string{}, nil
 	s.enqueued, s.notices, s.broadcasts = nil, nil, nil
 	s.w = New(Deps{
 		Resolve: func(context.Context, string) (*Target, error) { return s.target, s.resolveErr },
 		Head:    func(context.Context, string) string { return s.head },
-		ReadPrompt: func(event string, _ config.PREventConfig) (string, error) {
-			return s.prompts[event], s.promptErr
+		ReadPrompt: func(event string, _ config.PREventConfig) (string, string, error) {
+			return s.prompts[event], s.promptFiles[event], s.promptErr
 		},
 		Forges: map[string]forge.Forge{kind: s.forge},
 		Store:  s.store,
