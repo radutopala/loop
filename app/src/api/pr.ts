@@ -5,17 +5,7 @@ export type PRAttention = "failed" | "fixing" | "conflict";
 
 /** Why the watcher last acted as it did on a failure. */
 export type PRReason =
-  | "not_agent_commit"
-  | "auto_fix_off"
-  | "max_attempts"
-  | "no_new_commit"
-  | "same_failure"
-  | "infra_rerun"
-  | "infra_again"
-  | "fix_sent"
-  | "fix_asked"
-  | "conflict_sent"
-  | "alerted_elsewhere";
+  "not_agent_commit" | "auto_fix_off" | "max_attempts" | "no_new_commit" | "same_failure" | "infra_rerun" | "infra_again" | "fix_sent" | "fix_asked" | "conflict_sent" | "alerted_elsewhere";
 
 /** What on a PR/MR can send the thread's agent a prompt. */
 export type PREvent = "checks_failed" | "conflict" | "comments";
