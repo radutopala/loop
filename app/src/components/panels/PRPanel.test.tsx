@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cancelMerge, fixPR, getPRCheckLog, mergePR, type PRStatus, rerunPRChecks, setPREvent } from "../../api/pr";
+import { cancelMerge, fixPR, getPRCheckLog, getPRHistory, mergePR, type PRLogEntry, type PRStatus, rerunPRChecks, setPREvent } from "../../api/pr";
 import { darkColors } from "../../theme";
 import { PRPanel, prToneColor } from "./PRPanel";
 
@@ -10,6 +10,7 @@ vi.mock("../../api/pr", async (importOriginal) => ({
   cancelMerge: vi.fn(),
   fixPR: vi.fn(),
   getPRCheckLog: vi.fn(),
+  getPRHistory: vi.fn(),
   mergePR: vi.fn(),
   rerunPRChecks: vi.fn(),
   setPREvent: vi.fn(),
@@ -71,6 +72,7 @@ describe("PRPanel", () => {
   let openSpy: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(getPRHistory).mockResolvedValue([]);
     openSpy = vi.spyOn(window, "open").mockReturnValue(null);
   });
   afterEach(() => {
@@ -261,5 +263,80 @@ describe("PRPanel", () => {
     renderPanel(failing());
     fireEvent.click(screen.getAllByTestId("git-panel-pr-log-toggle")[0]!);
     await waitFor(() => expect(screen.getByTestId("git-panel-pr-log").textContent).toBe("denied"));
+  });
+});
+
+describe("PRPanel history", () => {
+  const entry = (over: Partial<PRLogEntry>): PRLogEntry => ({ id: 1, kind: "conflict", text: "Sent the merge conflict with main to the agent.", created_at: "2026-12-14T09:00:00Z", ...over });
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("lists what Loop did, linking each entry to its chat message", async () => {
+    vi.mocked(getPRHistory).mockResolvedValue([entry({ id: 2, kind: "merge", text: "Merged PR #42 (squash) once the checks passed." }), entry({ id: 1, head_sha: "4f1c2d9e8b7a", message_id: 912 })]);
+    renderPanel(status());
+    const rows = await screen.findAllByTestId("git-panel-pr-history-entry");
+    expect(getPRHistory).toHaveBeenCalledWith("ch1", 42);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain("merge");
+    expect(rows[0]!.querySelector("a")).toBeNull();
+    expect(rows[1]!.textContent).toContain("conflict");
+    expect(rows[1]!.textContent).toContain("4f1c2d9");
+    const link = screen.getByTestId("git-panel-pr-history-link");
+    expect(link.getAttribute("href")).toBe("#ch1/912");
+    expect(link.textContent).toBe("Sent the merge conflict with main to the agent.");
+  });
+
+  it("shows nothing while the history is empty", async () => {
+    vi.mocked(getPRHistory).mockResolvedValue([]);
+    renderPanel(status());
+    await waitFor(() => expect(getPRHistory).toHaveBeenCalled());
+    expect(screen.queryByTestId("git-panel-pr-history")).toBeNull();
+  });
+
+  it("refetches when a new entry is reported", async () => {
+    vi.mocked(getPRHistory)
+      .mockResolvedValueOnce([entry({ id: 1 })])
+      .mockResolvedValueOnce([entry({ id: 2, kind: "behind", text: "Loop updated PR #42 with the latest main." }), entry({ id: 1 })]);
+    const { rerender } = renderPanel(status({ log_id: 1 }));
+    expect(await screen.findAllByTestId("git-panel-pr-history-entry")).toHaveLength(1);
+    rerender(<PRPanel channelId="ch1" status={status({ log_id: 2 })} colors={darkColors} onChanged={vi.fn()} />);
+    await waitFor(() => expect(screen.getAllByTestId("git-panel-pr-history-entry")).toHaveLength(2));
+    expect(screen.getByText("update")).toBeTruthy();
+  });
+
+  it("ignores a reply that comes after the panel moved on", async () => {
+    let resolveFirst: (es: PRLogEntry[]) => void = () => {};
+    vi.mocked(getPRHistory)
+      .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce([entry({ id: 5, text: "the other PR" })]);
+    const { rerender, unmount } = renderPanel(status());
+    rerender(<PRPanel channelId="ch1" status={status({ number: 43 })} colors={darkColors} onChanged={vi.fn()} />);
+    await screen.findByText("the other PR");
+    await act(async () => resolveFirst([entry({ id: 9, text: "stale" })]));
+    expect(screen.queryByText("stale")).toBeNull();
+    unmount();
+  });
+
+  it("shows why the history can't be read", async () => {
+    vi.mocked(getPRHistory).mockRejectedValueOnce(new Error("boom"));
+    const { unmount } = renderPanel(status());
+    expect((await screen.findByTestId("git-panel-pr-history")).textContent).toContain("boom");
+    unmount();
+    vi.mocked(getPRHistory).mockRejectedValueOnce("plain");
+    renderPanel(status());
+    expect((await screen.findByTestId("git-panel-pr-history")).textContent).toContain("plain");
+  });
+
+  it("drops a failure that comes after the panel moved on", async () => {
+    let rejectFirst: (err: unknown) => void = () => {};
+    vi.mocked(getPRHistory)
+      .mockReturnValueOnce(new Promise((_, reject) => (rejectFirst = reject)))
+      .mockResolvedValueOnce([]);
+    const { rerender } = renderPanel(status());
+    rerender(<PRPanel channelId="ch1" status={status({ number: 43 })} colors={darkColors} onChanged={vi.fn()} />);
+    await waitFor(() => expect(getPRHistory).toHaveBeenCalledTimes(2));
+    await act(async () => rejectFirst(new Error("late")));
+    expect(screen.queryByTestId("git-panel-pr-history")).toBeNull();
   });
 });

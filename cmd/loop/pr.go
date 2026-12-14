@@ -9,6 +9,7 @@ import (
 	"github.com/radutopala/loop/internal/forge"
 	"github.com/radutopala/loop/internal/orchestrator"
 	"github.com/radutopala/loop/internal/prwatch"
+	"github.com/radutopala/loop/internal/randutil"
 )
 
 // startPRWatcher watches the threads' PR/MR CI: failures on an agent's own
@@ -34,11 +35,15 @@ func prDeps(srv *api.Server, store db.Store, cs prwatch.Store, hub *api.EventsHu
 		Head:    srv.ChannelHead,
 		Forges:  forges,
 		Store:   cs,
-		Enqueue: func(ctx context.Context, channelID, content string) {
-			msgs.HandleIncomingMessage(ctx, channelID, prwatch.AuthorID, content, "")
+		Enqueue: func(ctx context.Context, channelID, content string) string {
+			// The message is given its id, so the PR log can link to it:
+			// sent with no delay, it's queued as any other.
+			msgID := "pr-" + randutil.HexID(16)
+			msgs.HandleIncomingMessageDelayed(ctx, channelID, prwatch.AuthorID, msgID, content, "", 0)
+			return msgID
 		},
-		Notice: func(ctx context.Context, channelID, content string) {
-			orchestrator.StoreSystemNotice(ctx, store, hub, channelID, content)
+		Notice: func(ctx context.Context, channelID, content string) string {
+			return orchestrator.StoreSystemNotice(ctx, store, hub, channelID, content)
 		},
 		ReadPrompt: srv.PREventPrompt,
 		Broadcast:  hub.BroadcastChannelPR,

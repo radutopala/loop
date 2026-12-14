@@ -72,6 +72,22 @@ export interface PRStatus {
   unresolved_threads?: number;
   /** A new failure the owner is told of; a merge conflict and review threads show in the sidebar and PR/MR tab only. */
   alert?: string;
+  /** The newest entry of the thread's PR history: a new one means it grew. */
+  log_id?: number;
+}
+
+/** What Loop did on a PR/MR: a PR event's prompt or update, or a re-run, stop or merge. */
+export type PRLogKind = PREvent | "rerun" | "stopped" | "merge";
+
+/** One entry of a thread's PR history. */
+export interface PRLogEntry {
+  id: number;
+  kind: PRLogKind;
+  head_sha?: string;
+  text: string;
+  /** The row id of the chat message the entry posted, while it's still there. */
+  message_id?: number;
+  created_at: string;
 }
 
 /** The status of a channel's PR/MR, null when its branch has none. */
@@ -106,6 +122,13 @@ export async function getPRCheckLog(channelId: string, checkId: string): Promise
   if (!res.ok) throw new Error((await res.text()) || `Failed to fetch the log: ${res.statusText}`);
   const data: { log: string } = await res.json();
   return data.log;
+}
+
+/** What Loop did on the thread's PR/MR, newest first. */
+export async function getPRHistory(channelId: string, number: number): Promise<PRLogEntry[]> {
+  const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/pr/history?number=${number}`);
+  if (!res.ok) throw new Error((await res.text()) || `Failed to fetch the PR history: ${res.statusText}`);
+  return res.json();
 }
 
 /** Turns a PR event on or off for the thread; null goes back to the config's. */

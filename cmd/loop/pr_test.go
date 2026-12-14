@@ -23,8 +23,8 @@ type mockMessageHandler struct {
 	api.IncomingMessageHandler
 }
 
-func (m *mockMessageHandler) HandleIncomingMessage(ctx context.Context, channelID, authorID, content, mode string) {
-	m.Called(ctx, channelID, authorID, content, mode)
+func (m *mockMessageHandler) HandleIncomingMessageDelayed(ctx context.Context, channelID, authorID, msgID, content, mode string, notBefore int64) {
+	m.Called(ctx, channelID, authorID, msgID, content, mode, notBefore)
 }
 
 type PRWatcherSuite struct {
@@ -62,10 +62,12 @@ func (s *PRWatcherSuite) TestStartPRWatcherWithoutPRState() {
 
 func (s *PRWatcherSuite) TestPRDeps() {
 	msgs := new(mockMessageHandler)
-	msgs.On("HandleIncomingMessage", mock.Anything, "th-1", prwatch.AuthorID, "fix it", "").Once()
+	msgs.On("HandleIncomingMessageDelayed", mock.Anything, "th-1", prwatch.AuthorID, mock.Anything, "fix it", "", int64(0)).Once()
 	d := prDeps(s.srv, s.store, s.store, s.hub, msgs, nil, s.logger)
-	d.Enqueue(context.Background(), "th-1", "fix it")
+	msgID := d.Enqueue(context.Background(), "th-1", "fix it")
 	msgs.AssertExpectations(s.T())
+	require.Regexp(s.T(), `^pr-[0-9a-f]{32}$`, msgID)
+	require.Equal(s.T(), msgID, msgs.Calls[0].Arguments.String(3))
 
 	text, _, err := d.ReadPrompt("conflict", config.PREventConfig{Prompt: "merge it"})
 	require.NoError(s.T(), err)
@@ -73,7 +75,8 @@ func (s *PRWatcherSuite) TestPRDeps() {
 
 	var seen []api.Event
 	s.hub.Observe(func(e api.Event) { seen = append(seen, e) })
-	d.Notice(context.Background(), "th-1", "stopped")
+	noticeID := d.Notice(context.Background(), "th-1", "stopped")
+	require.NotEmpty(s.T(), noticeID)
 	require.Len(s.T(), seen, 1)
 	require.Equal(s.T(), api.EventMessageCreated, seen[0].Type)
 	require.Equal(s.T(), "th-1", seen[0].ChannelID)

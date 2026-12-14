@@ -127,6 +127,7 @@ When the thread's branch has a PR/MR, the Git panel gets a **PR** tab (**MR** on
 - **Re-run failed.** Re-runs the failed checks on the forge: each failed GitHub workflow run once, or each failed GitLab job.
 - **Merge when ready**, **Cancel auto-merge** and **Merge now.** Each button shows the merge method it uses.
 - **The failed checks.** Each one links to its job on the forge, and **Log** shows the tail of its log. A runner failure is marked `(runner)`.
+- **History.** What Loop did on this PR/MR, newest first: each prompt it sent the agent, each update of a branch behind its base, and each re-run, stop and merge, with the time and the head commit. An entry that posted a chat message links to it, the way a search match does. A thread keeps its newest 200 entries.
 
 | Why | The tab says |
 |---|---|

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/radutopala/loop/internal/config"
@@ -190,6 +191,23 @@ func (s *Server) handleChannelPRLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeHTTPJSON(w, http.StatusOK, prLogResponse{Log: log}, s.logger)
+}
+
+// handleChannelPRHistory serves GET /api/channels/{id}/pr/history?number=<n>:
+// what Loop did on the thread's PR/MR, newest first, each with the row id
+// of the chat message it posted while that message is still there.
+func (s *Server) handleChannelPRHistory(w http.ResponseWriter, r *http.Request) {
+	number, err := strconv.Atoi(r.URL.Query().Get("number"))
+	if err != nil {
+		http.Error(w, "number must be the PR/MR number", http.StatusBadRequest)
+		return
+	}
+	entries, err := s.store.ListPRLog(r.Context(), r.PathValue("id"), number)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeHTTPJSON(w, http.StatusOK, entries, s.logger)
 }
 
 // handleChannelPREvent serves PUT /api/channels/{id}/pr/events/{event}.

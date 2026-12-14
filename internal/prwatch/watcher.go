@@ -64,6 +64,7 @@ type Store interface {
 	GetPRState(ctx context.Context, channelID string) (*db.PRState, error)
 	SavePRState(ctx context.Context, st *db.PRState) error
 	ListPRStates(ctx context.Context) ([]*db.PRState, error)
+	AddPRLog(ctx context.Context, e *db.PRLogEntry) error
 }
 
 // Deps are what a Watcher works with.
@@ -75,10 +76,12 @@ type Deps struct {
 	// Forges are the forges by Target kind.
 	Forges map[string]forge.Forge
 	Store  Store
-	// Enqueue sends content to the thread's agent.
-	Enqueue func(ctx context.Context, channelID, content string)
-	// Notice posts a system notice in the thread.
-	Notice func(ctx context.Context, channelID, content string)
+	// Enqueue sends content to the thread's agent, returning the msg_id of
+	// its chat message.
+	Enqueue func(ctx context.Context, channelID, content string) string
+	// Notice posts a system notice in the thread, returning the msg_id of
+	// its chat message.
+	Notice func(ctx context.Context, channelID, content string) string
 	// ReadPrompt returns a PR event's own text, for an event with one, and
 	// the file it was read from ("" for text in the config).
 	ReadPrompt func(event string, c config.PREventConfig) (text, file string, err error)
@@ -109,6 +112,7 @@ type entry struct {
 	commit     string    // the checkout's last seen commit
 	fix        int
 	last       *events.PREventData
+	logID      int64 // the newest PR log entry this run added
 }
 
 // Watcher polls the CI of the threads it watches. A thread is watched while
@@ -402,7 +406,7 @@ func (w *Watcher) poll(ctx context.Context, channelID string, e *entry) (bool, t
 		st.Watching = st.MergeArmed != ""
 		if st.MergeVia == viaLoop && ci.MergeState == forge.MergeClean {
 			// Watched until the forge reports it merged.
-			st.Watching = w.mergeArmed(ctx, f, t, st)
+			st.Watching = w.mergeArmed(ctx, f, t, ci, st)
 		}
 	}
 	if st.Open {
@@ -456,18 +460,19 @@ func (w *Watcher) checkArmedHead(ctx context.Context, st *db.PRState, ci *forge.
 		return
 	}
 	st.MergeArmed, st.MergeVia, st.ArmedSHA = "", "", ""
-	w.Notice(ctx, st.ChannelID, fmt.Sprintf("Merge when ready was cancelled: %s was pushed by someone other than this thread's agent.", short(ci.HeadSHA)))
+	w.notice(ctx, st, LogMerge, ci.HeadSHA, fmt.Sprintf("Merge when ready was cancelled: %s was pushed by someone other than this thread's agent.", short(ci.HeadSHA)))
 }
 
 // mergeArmed merges the PR/MR Loop armed, once: it's disarmed whether the
 // merge succeeds or not. It reports whether it merged.
-func (w *Watcher) mergeArmed(ctx context.Context, f forge.Forge, t *Target, st *db.PRState) bool {
+func (w *Watcher) mergeArmed(ctx context.Context, f forge.Forge, t *Target, ci *forge.Status, st *db.PRState) bool {
 	method := st.MergeArmed
 	st.MergeArmed, st.MergeVia, st.ArmedSHA = "", "", ""
 	if err := f.Merge(ctx, t.Ref, method); err != nil {
-		w.Notice(ctx, st.ChannelID, fmt.Sprintf("Merge when ready failed: %v", err))
+		w.notice(ctx, st, LogMerge, ci.HeadSHA, fmt.Sprintf("Merge when ready failed: %v", err))
 		return false
 	}
+	w.record(ctx, st, LogMerge, ci.HeadSHA, fmt.Sprintf("Merged %s (%s) once the checks passed.", label(t), method), "")
 	return true
 }
 
@@ -630,7 +635,7 @@ func (w *Watcher) rerun(ctx context.Context, f forge.Forge, t *Target, ci *forge
 			return false
 		}
 	}
-	w.Notice(ctx, st.ChannelID, fmt.Sprintf("CI failed on %s for infrastructure reasons; re-running it once.", short(ci.HeadSHA)))
+	w.notice(ctx, st, LogRerun, ci.HeadSHA, fmt.Sprintf("CI failed on %s for infrastructure reasons; re-running it once.", short(ci.HeadSHA)))
 	return true
 }
 
@@ -641,7 +646,7 @@ func (w *Watcher) stop(ctx context.Context, t *Target, ci *forge.Status, st *db.
 	st.LastFailedSHA = ci.HeadSHA
 	st.Watching = st.MergeArmed != ""
 	if notice != "" {
-		w.Notice(ctx, st.ChannelID, notice)
+		w.notice(ctx, st, LogStopped, ci.HeadSHA, notice)
 	}
 	return alertText(t, st.Failed)
 }
@@ -649,7 +654,11 @@ func (w *Watcher) stop(ctx context.Context, t *Target, ci *forge.Status, st *db.
 // sendFix sends the failure to the agent, for reason.
 func (w *Watcher) sendFix(ctx context.Context, e *entry, st *db.PRState, sha, hash, prompt, reason string) {
 	st.LastFailedSHA, st.LastLogHash = sha, hash
-	w.sendPrompt(ctx, e, st, prompt, reason)
+	text := fmt.Sprintf("Sent the failed checks on %s to the agent.", short(sha))
+	if reason == events.PRReasonFixAsked {
+		text = fmt.Sprintf("Sent the failed checks on %s to the agent, as asked.", short(sha))
+	}
+	w.sendPrompt(ctx, e, st, config.PREventChecksFailed, sha, prompt, reason, text)
 }
 
 // fixInFlight reports whether the thread's fix is queued or running.
@@ -715,6 +724,7 @@ func (w *Watcher) eventData(ctx context.Context, t *Target, f forge.Forge, st *d
 // carries an alert.
 func (w *Watcher) publish(e *entry, data events.PREventData) {
 	w.mu.Lock()
+	data.LogID = e.logID
 	last := e.last
 	quiet := data
 	quiet.Alert = ""

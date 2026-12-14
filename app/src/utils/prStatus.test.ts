@@ -11,6 +11,7 @@ import {
   prEventSwitch,
   prEventToggle,
   prLabel,
+  prLogKindLabel,
   prMergeActions,
   prMergeMethod,
   prReasonText,
@@ -198,5 +199,17 @@ describe("isPRMessage", () => {
     [{ author_id: "desktop", is_bot: false }, false],
   ])("%o → %s", (m, want) => {
     expect(isPRMessage(m)).toBe(want);
+  });
+});
+
+describe("prLogKindLabel", () => {
+  it.each([
+    ["checks_failed", "failed checks"],
+    ["behind", "update"],
+    ["rerun", "re-run"],
+    ["merge", "merge"],
+    ["later", "later"],
+  ])("%s reads %s", (kind, label) => {
+    expect(prLogKindLabel(kind)).toBe(label);
   });
 });
