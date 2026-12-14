@@ -381,6 +381,52 @@ func (s *TerminalHandlerSuite) TestCreateSessionWorktreePassesParentDirPath() {
 	builder.AssertExpectations(s.T())
 }
 
+// TestCreateSessionWorktreeThreadPassesRootDirPath covers a terminal of a
+// thread in a worktree: the thread has no worktree flag of its own, so the
+// root checkout comes from walking past the worktree channel. Without it the
+// terminal's Claude misses the root project's config (its MCP servers).
+func (s *TerminalHandlerSuite) TestCreateSessionWorktreeThreadPassesRootDirPath() {
+	outCh := make(chan []byte, 1)
+	doneCh := make(chan struct{})
+	s.terminal.On("CreateSession", mock.Anything, "resolved-ctr-th", []string(nil)).
+		Return("sess-th", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
+	inputSent := onSendInputCalled(s.terminal, "sess-th", []byte("claude --thread-cmd\n"))
+	s.terminal.On("DetachSession", mock.Anything, mock.Anything).Return(nil).Maybe()
+
+	store := new(MockChannelLister)
+	store.On("GetChannel", mock.Anything, "th").
+		Return(&db.Channel{ChannelID: "th", DirPath: "/worktrees/wt-1", ParentID: "wt-ch", SessionID: "sess-own"}, nil)
+	store.On("GetChannel", mock.Anything, "wt-ch").
+		Return(&db.Channel{ChannelID: "wt-ch", DirPath: "/worktrees/wt-1", ParentID: "parent-ch", SessionID: "sess-wt", Worktree: true}, nil)
+	store.On("GetChannel", mock.Anything, "parent-ch").
+		Return(&db.Channel{ChannelID: "parent-ch", DirPath: "/projects/app"}, nil)
+	s.srv.store = store
+
+	finder := new(mockContainerManager)
+	finder.On("FindOrCreateShell", mock.Anything, "th", "/worktrees/wt-1", "/projects/app").Return("resolved-ctr-th", nil)
+	s.srv.containerRegistry = finder
+
+	builder := new(MockInteractiveCmdBuilder)
+	builder.On("BuildInteractiveCmd", "th", "/worktrees/wt-1", "/projects/app", "sess-own", "", false).Return("claude --thread-cmd")
+	s.srv.SetInteractiveCmdBuilder(builder)
+
+	conn, ts := s.dialWS()
+	defer ts.Close()
+	defer conn.Close()
+
+	sendControl(s.T(), conn, wsControlMessage{Type: "create", ChannelID: "th"})
+
+	msg := readStatusMsg(s.T(), conn)
+	require.Equal(s.T(), "created", msg.Type)
+	select {
+	case <-inputSent:
+	case <-time.After(time.Second):
+		s.T().Fatal("timed out waiting for SendInput")
+	}
+	finder.AssertExpectations(s.T())
+	builder.AssertExpectations(s.T())
+}
+
 func (s *TerminalHandlerSuite) TestCreateSessionResumesChannelSession() {
 	outCh := make(chan []byte, 1)
 	doneCh := make(chan struct{})

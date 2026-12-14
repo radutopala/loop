@@ -17,7 +17,8 @@ const worktreeChainDepth = 8
 // for a channel that is (or lives under) a worktree chain, or "" when the
 // channel isn't part of one. It handles worktree channels, threads that share a
 // worktree's dir without carrying the worktree flag (e.g. a scheduled task's
-// thread), and arbitrary nesting (a worktree created from another worktree).
+// thread, or a side chat of one), and arbitrary nesting (a worktree created
+// from another worktree).
 //
 // Callers use it to anchor the config merge chain at the root checkout: a
 // worktree's own .loop/config.json is untracked and usually holds nothing but
@@ -40,17 +41,6 @@ func WorktreeRootDirPath(ctx context.Context, store ChannelGetter, ch *Channel) 
 // that need more of the root than its path — its session, say — take it here.
 func WorktreeRootChannel(ctx context.Context, store ChannelGetter, ch *Channel) *Channel {
 	cur := ch
-	if !cur.Worktree {
-		// A thread row under a worktree channel: hop to the worktree itself.
-		if cur.ParentID == "" {
-			return nil
-		}
-		p, err := store.GetChannel(ctx, cur.ParentID)
-		if err != nil || p == nil || !p.Worktree {
-			return nil
-		}
-		cur = p
-	}
 	for range worktreeChainDepth {
 		if cur.ParentID == "" {
 			return nil
@@ -60,7 +50,16 @@ func WorktreeRootChannel(ctx context.Context, store ChannelGetter, ch *Channel) 
 			return nil
 		}
 		if !p.Worktree {
-			return p
+			if cur.Worktree {
+				return p
+			}
+			// A thread or side chat outside any worktree.
+			if p.DirPath != cur.DirPath {
+				return nil
+			}
+			// A thread or side chat sharing its parent's dir, which may
+			// itself be a thread under a worktree (a side chat of a
+			// worktree's thread): keep climbing.
 		}
 		cur = p
 	}

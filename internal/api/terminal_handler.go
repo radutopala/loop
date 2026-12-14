@@ -21,6 +21,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/radutopala/loop/internal/container"
+	"github.com/radutopala/loop/internal/db"
 	"github.com/radutopala/loop/internal/terminal"
 )
 
@@ -721,13 +722,11 @@ func (t *terminalWSConn) handleCreate(ctx context.Context, msg wsControlMessage)
 						}
 					}
 				}
-				// For worktree channels, resolve the parent project dir so
-				// the shell container gets parent config mounts merged in.
-				if ch.Worktree && ch.ParentID != "" {
-					if parent, err := t.store.GetChannel(ctx, ch.ParentID); err == nil && parent != nil {
-						parentDirPath = parent.DirPath
-					}
-				}
+				// For a channel in a worktree (the worktree, a thread in it,
+				// or a side chat of one), resolve the root project dir so the
+				// shell container and its Claude get the root's config (mounts,
+				// MCP servers, model) merged in.
+				parentDirPath = db.WorktreeRootDirPath(ctx, t.store, ch)
 			}
 		}
 		containerID, err := t.containerRegistry.FindOrCreateShell(ctx, msg.ChannelID, dirPath, parentDirPath)
