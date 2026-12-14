@@ -78,6 +78,12 @@ describe("getSections", () => {
 });
 
 describe("schemaToFields", () => {
+  it("uses a field's project description in the project form", () => {
+    const schema: ConfigSchema = { type: "object", properties: { f: { type: "string", description: "global", "x-project-description": "project" }, g: { type: "string", description: "same" } } };
+    expect(schemaToFields(schema, true).map((f) => f.description)).toEqual(["global", "same"]);
+    expect(schemaToFields(schema, false).map((f) => f.description)).toEqual(["project", "same"]);
+  });
+
   it("flattens nested objects under their title and section, inheriting auto-save", () => {
     const schema: ConfigSchema = {
       type: "object",
@@ -490,6 +496,43 @@ describe("ConfigForm", () => {
       expect(start.textContent).toBe("Start from the global one");
       await user.click(start);
       expect(await saveAndRead(ref, onSave)).toEqual({ f: global });
+    });
+
+    describe("textarea with a file field", () => {
+      const event: ConfigSchema["properties"][string] = {
+        type: "object",
+        properties: {
+          prompt: { type: "string", "x-widget": "textarea", "x-builtin": "built-in", "x-file-field": "prompt_path", "x-file-dir": "pr-events", "x-order": 1 },
+          prompt_path: { type: "string", "x-order": 2 },
+        },
+      };
+      const prompt = () => row("e.prompt").querySelector("textarea")!;
+
+      it.each([
+        ["global, its own file", true, null, "Sent from ~/.loop/pr-events/c.md."],
+        ["project, its own file", false, { e: { prompt_path: "g.md" } }, "Sent from .loop/pr-events/c.md in the project, else ~/.loop/pr-events/c.md."],
+      ])("%s: names the file and offers nothing to copy", (_, isGlobal, inheritedConfig, note) => {
+        renderForm({ schema: { type: "object", properties: { e: event } }, config: cfg({ e: { prompt_path: "c.md" } }), isGlobal, inheritedConfig });
+        expect(prompt().placeholder).toBe(note);
+        expect(prompt().rows).toBe(3);
+        expect(screen.queryByTestId("textarea-start-from")).toBeNull();
+      });
+
+      it("project: names the global file it inherits", () => {
+        renderForm({ schema: { type: "object", properties: { e: event } }, config: cfg({}), isGlobal: false, inheritedConfig: { e: { prompt_path: "g.md" } } });
+        expect(prompt().placeholder).toBe("Sent from ~/.loop/pr-events/g.md.");
+        expect(screen.queryByTestId("textarea-start-from")).toBeNull();
+      });
+
+      it.each([
+        ["global without a file", true, null],
+        ["project with no global config", false, null],
+        ["project whose global has no file", false, { e: { prompt_path: 3 } }],
+      ])("%s: shows the built-in text", (_, isGlobal, inheritedConfig) => {
+        renderForm({ schema: { type: "object", properties: { e: event } }, config: cfg({}), isGlobal, inheritedConfig });
+        expect(prompt().placeholder).toBe("built-in");
+        expect(screen.getByTestId("textarea-start-from").textContent).toBe("Start from the built-in one");
+      });
     });
 
     it("textarea: ignores an inherited value that isn't text", () => {

@@ -35,6 +35,10 @@ interface FieldDef {
   widget?: string;
   /** The text Loop uses when the field is empty. */
   builtin?: string;
+  /** The sibling field holding a file sent in place of this text, and the
+   *  dir under .loop/ it's in. */
+  fileField?: string;
+  fileDir?: string;
   defaultValue?: FieldValue;
   autoSave?: boolean;
 }
@@ -98,7 +102,7 @@ export function schemaToFields(schema: ConfigSchema, isGlobal: boolean): FieldDe
       fields.push({
         key: fullKey,
         label,
-        description: prop.description,
+        description: (!isGlobal && prop["x-project-description"]) || prop.description,
         type: inferFieldType(prop),
         options: (prop.enum ?? prop.items?.enum)?.map(String),
         optionLabels: prop["x-enum-labels"],
@@ -108,6 +112,8 @@ export function schemaToFields(schema: ConfigSchema, isGlobal: boolean): FieldDe
         itemProperties: prop.items?.properties ?? prop.additionalProperties?.properties,
         widget: prop["x-widget"],
         builtin: prop["x-builtin"],
+        fileField: prop["x-file-field"],
+        fileDir: prop["x-file-dir"],
         defaultValue: prop.default,
         autoSave,
       });
@@ -546,6 +552,7 @@ export const ConfigForm = forwardRef<ConfigFormHandle, ConfigFormProps>(function
                       field={f}
                       value={getNestedValue(formData, f.key)}
                       inheritedValue={inheritedConfig ? getNestedValue(inheritedConfig, f.key) : undefined}
+                      file={fileOf(f, formData, inheritedConfig, isGlobal)}
                       onChange={(v) => handleFormChange(f.key, v)}
                       colors={colors}
                       inputStyle={inputStyle}
@@ -603,10 +610,40 @@ function JSONView({
 // Field Renderer (dispatcher)
 // ---------------------------------------------------------------------------
 
+// FileSource is the file a text field's sibling sends in its place: its
+// path under .loop/{dir}/, and whether the project's own .loop/ is looked
+// in first.
+export interface FileSource {
+  path: string;
+  dir: string;
+  project: boolean;
+}
+
+// fileOf returns the file field f's sibling names, in the form's own config
+// or, in a project that doesn't set one, the global one; undefined for
+// none.
+export function fileOf(f: FieldDef, data: ConfigData, inherited: ConfigData | null | undefined, isGlobal: boolean): FileSource | undefined {
+  if (!f.fileField || !f.fileDir) return undefined;
+  const siblingKey = [...f.key.split(".").slice(0, -1), f.fileField].join(".");
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const own = str(getNestedValue(data, siblingKey));
+  if (own) return { path: own, dir: f.fileDir, project: !isGlobal };
+  if (isGlobal || !inherited) return undefined;
+  const global = str(getNestedValue(inherited, siblingKey));
+  return global ? { path: global, dir: f.fileDir, project: false } : undefined;
+}
+
+// fileNote says where a FileSource is read from.
+export function fileNote(file: FileSource): string {
+  const global = `~/.loop/${file.dir}/${file.path}`;
+  return file.project ? `Sent from .loop/${file.dir}/${file.path} in the project, else ${global}.` : `Sent from ${global}.`;
+}
+
 function FieldRenderer({
   field,
   value,
   inheritedValue,
+  file,
   onChange,
   colors,
   inputStyle,
@@ -614,6 +651,7 @@ function FieldRenderer({
   field: FieldDef;
   value: ConfigData | FieldValue | ConfigData[] | undefined;
   inheritedValue?: ConfigData | FieldValue | ConfigData[];
+  file?: FileSource;
   onChange: (v: ConfigData | FieldValue | ConfigData[] | undefined) => void;
   colors: ColorPalette;
   inputStyle: React.CSSProperties;
@@ -634,7 +672,15 @@ function FieldRenderer({
   if (field.widget === "stepper") return <StepperFieldRow field={field} value={value as number | undefined} onChange={onStepper} colors={colors} />;
   if (field.widget === "textarea")
     return (
-      <TextareaFieldRow field={field} value={(value ?? "") as string} inherited={typeof inheritedValue === "string" ? inheritedValue : ""} onChange={onStr} colors={colors} inputStyle={inputStyle} />
+      <TextareaFieldRow
+        field={field}
+        value={(value ?? "") as string}
+        inherited={typeof inheritedValue === "string" ? inheritedValue : ""}
+        file={file}
+        onChange={onStr}
+        colors={colors}
+        inputStyle={inputStyle}
+      />
     );
 
   switch (field.type) {
@@ -682,11 +728,13 @@ function TextFieldRow({ field, value, onChange, colors, inputStyle }: { field: F
 
 // TextareaFieldRow edits a multi-line string. While empty it shows the text
 // that applies instead, the global value a project field inherits or the
-// field's built-in text, and offers to copy it in for editing.
+// field's built-in text, and offers to copy it in for editing. When a file
+// is sent instead, it names the file.
 function TextareaFieldRow({
   field,
   value,
   inherited,
+  file,
   onChange,
   colors,
   inputStyle,
@@ -694,18 +742,20 @@ function TextareaFieldRow({
   field: FieldDef;
   value: string;
   inherited: string;
+  file?: FileSource;
   onChange: (v: string) => void;
   colors: ColorPalette;
   inputStyle: React.CSSProperties;
 }) {
-  const fallback = inherited || field.builtin || "";
+  // A file sent in place of the text has nothing to copy in.
+  const fallback = file ? "" : inherited || field.builtin || "";
   return (
     <div style={{ padding: "8px 12px", ...rowBorder(colors) }}>
       <FieldLabel field={field} colors={colors} />
       <textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={fallback || field.placeholder}
+        placeholder={file ? fileNote(file) : fallback || field.placeholder}
         rows={fallback ? Math.min(Math.max(fallback.split("\n").length + 1, 3), 10) : 3}
         style={{ ...inputStyle, width: "100%", boxSizing: "border-box", marginTop: 6, resize: "vertical", fontFamily: fonts.mono, fontSize: 12, lineHeight: 1.5 }}
       />

@@ -36,7 +36,7 @@ Each event has a switch and a prompt:
 
 ### Your own prompts
 
-Each event's text can be replaced, with `prompt` for the text itself or `prompt_path` for a file under `~/.loop/pr-events/`. In Settings, an empty event prompt shows the built-in text, or in a project the global one, and **Start from the built-in one** (**Start from the global one**) copies it in to edit. Left empty, the built-in text keeps following Loop's updates. The text is a Go [template](https://pkg.go.dev/text/template) with these fields:
+Each event's text can be replaced, with `prompt` for the text itself or `prompt_path` for a file. A global `prompt_path` names a file under `~/.loop/pr-events/`. A project's is looked up in the project's own `.loop/pr-events/` first, then in `~/.loop/pr-events/`; a worktree thread looks in its main checkout's. The path can't leave either dir. In Settings, an empty event prompt shows the built-in text, or in a project the global one, and **Start from the built-in one** (**Start from the global one**) copies it in to edit. Left empty, the built-in text keeps following Loop's updates. When a `prompt_path` applies, the empty prompt names the file that's sent instead. The text is a Go [template](https://pkg.go.dev/text/template) with these fields:
 
 | Field | Holds |
 |---|---|
@@ -164,4 +164,4 @@ Merging is owner-only. The routes aren't open to the agent's token, and no MCP t
 }
 ```
 
-The block can be set globally and per project. A project's `pr` block waits for your [trust](configuration.md#project-config-trust), since an event starts agent runs on its own. A project's event `prompt` or `prompt_path` replaces the global one, and `prompt_path` still names a file under `~/.loop/pr-events/`. A `pr.auto_fix` from before events is moved to `pr.events.checks_failed.enabled` when Loop starts. See [Configuration — PR watching](configuration.md#pr-watching).
+The block can be set globally and per project. A project's `pr` block waits for your [trust](configuration.md#project-config-trust), since an event starts agent runs on its own. A project's event `prompt` or `prompt_path` replaces the global one, and its `prompt_path` is looked up in the project's `.loop/pr-events/`, then in `~/.loop/pr-events/`. A `pr.auto_fix` from before events is moved to `pr.events.checks_failed.enabled` when Loop starts. See [Configuration — PR watching](configuration.md#pr-watching).

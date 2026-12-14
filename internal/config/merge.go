@@ -153,6 +153,9 @@ func (l *Loader) loadWorktreeProjectConfig(worktreeDir, parentDir string, mainCo
 	if parentDir != "" && seedsParentDir(seeded, parentDir) {
 		worktreeMerged.ExtraDirs = unionExtraDirs(worktreeMerged.ExtraDirs, []string{parentDir})
 	}
+	if parentDir != "" {
+		worktreeMerged.PR.Events = worktreeMerged.PR.Events.inParent(worktreeDir, parentDir)
+	}
 	return worktreeMerged, nil
 }
 
@@ -681,7 +684,7 @@ func (l *Loader) loadProjectConfig(workDir string, mainConfig *Config) (*Config,
 	merged.Editor = merged.Editor.overlay(pc.Editor, FromProject)
 
 	// CI: each field overrides only when set in the project.
-	merged.PR = merged.PR.overlay(pc.PR)
+	merged.PR = merged.PR.overlay(pc.PR, workDir)
 
 	// Learn: like Review, each field overrides only when set in the project.
 	if pc.Learn != nil {

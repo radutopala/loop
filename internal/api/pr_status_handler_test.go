@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -278,7 +280,7 @@ func (s *ServerSuite) TestPRTarget() {
 }
 
 // TestPREventPrompt reads a PR event's own text: its prompt, or its file
-// under the loop dir's pr-events.
+// under the project's or the loop dir's pr-events.
 func (s *ServerSuite) TestPREventPrompt() {
 	s.srv.loopDir = "/home/test/.loop"
 	text, err := s.srv.PREventPrompt("conflict", config.PREventConfig{Prompt: "Merge it."})
@@ -300,6 +302,14 @@ func (s *ServerSuite) TestPREventPrompt() {
 	s.srv.loopDir = s.T().TempDir()
 	_, err = s.srv.PREventPrompt("conflict", config.PREventConfig{PromptPath: "missing.md"})
 	require.Error(s.T(), err)
+
+	// A project's file is read from its .loop/pr-events/.
+	project := s.T().TempDir()
+	require.NoError(s.T(), os.MkdirAll(filepath.Join(project, ".loop", "pr-events"), 0o755))
+	require.NoError(s.T(), os.WriteFile(filepath.Join(project, ".loop", "pr-events", "conflict.md"), []byte("From the project."), 0o644))
+	text, err = s.srv.PREventPrompt("conflict", config.PREventConfig{PromptPath: "conflict.md", ProjectDir: project})
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), "From the project.", text)
 }
 
 func (s *ServerSuite) TestPRTargetGitLab() {

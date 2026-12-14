@@ -154,6 +154,10 @@ func (s *SchemaSuite) TestPRNestedObject() {
 	for _, ev := range PREvents {
 		require.Equal(s.T(), PREventBuiltinPrompt(ev), events[ev].Properties["prompt"].XBuiltin, ev)
 		require.NotEmpty(s.T(), events[ev].Properties["prompt"].XBuiltin, ev)
+		require.Equal(s.T(), "prompt_path", events[ev].Properties["prompt"].XFileField, ev)
+		require.Equal(s.T(), "pr-events", events[ev].Properties["prompt"].XFileDir, ev)
+		require.Contains(s.T(), events[ev].Properties["prompt_path"].Description, "~/.loop/pr-events/", ev)
+		require.Contains(s.T(), events[ev].Properties["prompt_path"].XProjectDescription, "project's .loop/pr-events/", ev)
 	}
 	require.Equal(s.T(), DefaultPRMaxAttempts, prop.Properties["max_attempts"].Default)
 	require.Equal(s.T(), DefaultPRPollSec, prop.Properties["poll_sec"].Default)

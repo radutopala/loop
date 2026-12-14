@@ -201,9 +201,10 @@
   //],
 
   // PR events and merge when ready for this project (each field overrides
-  // global when set; needs trust; see docs/pr.md)
+  // global when set; needs trust; an event's prompt_path is looked up in
+  // .loop/pr-events/, then ~/.loop/pr-events/; see docs/pr.md)
   //"pr": {
-  //  "events": {"checks_failed": {"enabled": false}, "conflict": {"enabled": true}},
+  //  "events": {"checks_failed": {"enabled": false}, "conflict": {"enabled": true, "prompt_path": "conflict.md"}},
   //  "merge_method": "rebase"
   //},
 
