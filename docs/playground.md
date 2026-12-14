@@ -201,7 +201,7 @@ A playground can be exposed **over the internet** while still being served from 
 - The `cloudflared` binary is downloaded lazily to `~/.loop/bin` on first share and verified against a pinned sha256 (fail-closed). Quick tunnels are anonymous — no Cloudflare account or token.
 - **Multiple playgrounds share in parallel** over a single tunnel, isolated by token. The tunnel + listener start on the first share and stop when the last one is removed (reference-counted).
 - **Idempotent per playground.** A share's identity is the playground's resolved directory, so sharing the same playground again — from another channel, thread, or panel that maps to the same dir — returns the **same** token rather than opening a second tunnel. A global playground resolves to one dir regardless of channel; a project playground resolves to the project root (so sharing it from any thread or worktree of the project collapses to one share).
-- **Unshare** (or the global **Playground Shares** panel, or the MCP tool with `action: unshare`) revokes the token immediately — the URL then returns `404`. Because identity is the dir, any channel/thread mapping to the same playground can unshare it.
+- **Unshare** (or the global **Playground Shares** panel, or the MCP tool with `action: unshare`) revokes the token immediately. While another share keeps the tunnel up, the URL then returns `404`; removing the last share stops the tunnel, so its hostname stops answering, and a later share gets a new URL. A tab that loaded the page before the unshare keeps showing it until it reloads. Because identity is the dir, any channel/thread mapping to the same playground can unshare it.
 
 **Playground Shares panel**
 
