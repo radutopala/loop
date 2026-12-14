@@ -131,10 +131,13 @@ Each config field renders as a typed control based on its schema:
 | `string` with `enum` | Dropdown select |
 | `string` with `format: "password"` | Password input with show/hide toggle |
 | `string` | Text input |
+| `string` with `x-widget: "textarea"` | Multi-line text area. While empty it shows the text that applies instead (the global value in a project, else the field's built-in text from `x-builtin`), with a button that copies it in to edit |
 | `integer` / `number` | Number input |
 | `array` of `string` enum | Multi-select pills |
 | `array` of `string` | Editable list (add/remove items) |
 | `object` (key-value) | Key-value editor rows |
+
+A field's description names a docs page as `docs/<page>.md`, optionally with an `#anchor`; the form makes it a link that opens the published page in the browser.
 
 Nested objects (e.g. `browser`, `memory`, `mcp`, `gates`) render as collapsible groups. `gates` is the deepest-nested example: it contains `agentgate` and `docker_proxy` sub-objects, each with arrays of rules whose items are themselves objects (and `body_rules` items contain a nested `json_checks` array of objects) — all rendered without custom widgets via the generic object-array row.
 

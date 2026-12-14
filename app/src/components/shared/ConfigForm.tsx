@@ -3,6 +3,8 @@ import type { ConfigResponse, ConfigSchema, SchemaProperty } from "../../api/con
 import { useTheme } from "../../ThemeContext";
 import type { ColorPalette } from "../../theme";
 import { builtinThemes, fonts } from "../../theme";
+import { splitDocsLinks } from "../../utils/docsLinks";
+import { openExternalUrl } from "../../utils/openExternal";
 import { mountToggles, syncConfigMounts } from "./configMounts";
 import { JSONCodeEditor } from "./JSONCodeEditor";
 
@@ -31,6 +33,8 @@ interface FieldDef {
   step?: number;
   itemProperties?: Record<string, SchemaProperty>; // for objectarray and objectmap (additionalProperties.properties)
   widget?: string;
+  /** The text Loop uses when the field is empty. */
+  builtin?: string;
   defaultValue?: FieldValue;
   autoSave?: boolean;
 }
@@ -103,6 +107,7 @@ export function schemaToFields(schema: ConfigSchema, isGlobal: boolean): FieldDe
         step: prop["x-step"],
         itemProperties: prop.items?.properties ?? prop.additionalProperties?.properties,
         widget: prop["x-widget"],
+        builtin: prop["x-builtin"],
         defaultValue: prop.default,
         autoSave,
       });
@@ -245,8 +250,38 @@ function FieldLabel({ field, colors }: { field: FieldDef; colors: ColorPalette }
   return (
     <div style={{ minWidth: 0 }}>
       <div style={{ fontSize: 13, color: colors.text }}>{field.label}</div>
-      {field.description && <div style={{ fontSize: 11, color: colors.textDim, marginTop: 1 }}>{field.description}</div>}
+      {field.description && (
+        <div style={{ fontSize: 11, color: colors.textDim, marginTop: 1 }}>
+          <DescriptionText text={field.description} colors={colors} />
+        </div>
+      )}
     </div>
+  );
+}
+
+// DescriptionText renders a field's description, each docs page it names
+// (docs/<page>.md) a link that opens the published page in the browser.
+function DescriptionText({ text, colors }: { text: string; colors: ColorPalette }) {
+  return (
+    <>
+      {splitDocsLinks(text).map((p, i) =>
+        p.url ? (
+          <a
+            key={i}
+            href={p.url}
+            onClick={(e) => {
+              e.preventDefault();
+              openExternalUrl(p.url!);
+            }}
+            style={{ color: colors.active, textDecoration: "underline" }}
+          >
+            {p.text}
+          </a>
+        ) : (
+          <React.Fragment key={i}>{p.text}</React.Fragment>
+        ),
+      )}
+    </>
   );
 }
 
@@ -597,6 +632,10 @@ function FieldRenderer({
   // Custom widget overrides
   if (field.widget === "theme-picker") return <ThemePickerFieldRow field={field} value={(value ?? "") as string} onChange={onStr} colors={colors} />;
   if (field.widget === "stepper") return <StepperFieldRow field={field} value={value as number | undefined} onChange={onStepper} colors={colors} />;
+  if (field.widget === "textarea")
+    return (
+      <TextareaFieldRow field={field} value={(value ?? "") as string} inherited={typeof inheritedValue === "string" ? inheritedValue : ""} onChange={onStr} colors={colors} inputStyle={inputStyle} />
+    );
 
   switch (field.type) {
     case "text":
@@ -633,6 +672,63 @@ function TextFieldRow({ field, value, onChange, colors, inputStyle }: { field: F
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "8px 12px", ...rowBorder(colors) }}>
       <FieldLabel field={field} colors={colors} />
       <input type="text" value={value} onChange={(e) => onChange(e.target.value)} placeholder={field.placeholder} style={{ ...inputStyle, ...wideInput }} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Textarea
+// ---------------------------------------------------------------------------
+
+// TextareaFieldRow edits a multi-line string. While empty it shows the text
+// that applies instead, the global value a project field inherits or the
+// field's built-in text, and offers to copy it in for editing.
+function TextareaFieldRow({
+  field,
+  value,
+  inherited,
+  onChange,
+  colors,
+  inputStyle,
+}: {
+  field: FieldDef;
+  value: string;
+  inherited: string;
+  onChange: (v: string) => void;
+  colors: ColorPalette;
+  inputStyle: React.CSSProperties;
+}) {
+  const fallback = inherited || field.builtin || "";
+  return (
+    <div style={{ padding: "8px 12px", ...rowBorder(colors) }}>
+      <FieldLabel field={field} colors={colors} />
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={fallback || field.placeholder}
+        rows={fallback ? Math.min(Math.max(fallback.split("\n").length + 1, 3), 10) : 3}
+        style={{ ...inputStyle, width: "100%", boxSizing: "border-box", marginTop: 6, resize: "vertical", fontFamily: fonts.mono, fontSize: 12, lineHeight: 1.5 }}
+      />
+      {value === "" && fallback && (
+        <button
+          type="button"
+          data-testid="textarea-start-from"
+          onClick={() => onChange(fallback)}
+          style={{
+            background: "none",
+            border: `1px solid ${colors.border}`,
+            borderRadius: 6,
+            color: colors.textDim,
+            cursor: "pointer",
+            padding: "3px 8px",
+            marginTop: 6,
+            fontSize: 11,
+            fontFamily: "inherit",
+          }}
+        >
+          {inherited ? "Start from the global one" : "Start from the built-in one"}
+        </button>
+      )}
     </div>
   );
 }

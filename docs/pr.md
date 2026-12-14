@@ -36,7 +36,7 @@ Each event has a switch and a prompt:
 
 ### Your own prompts
 
-Each event's text can be replaced, with `prompt` for the text itself or `prompt_path` for a file under `~/.loop/pr-events/`. The text is a Go [template](https://pkg.go.dev/text/template) with these fields:
+Each event's text can be replaced, with `prompt` for the text itself or `prompt_path` for a file under `~/.loop/pr-events/`. In Settings, an empty event prompt shows the built-in text, or in a project the global one, and **Start from the built-in one** (**Start from the global one**) copies it in to edit. Left empty, the built-in text keeps following Loop's updates. The text is a Go [template](https://pkg.go.dev/text/template) with these fields:
 
 | Field | Holds |
 |---|---|

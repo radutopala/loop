@@ -37,20 +37,6 @@ type PromptData struct {
 	Comments string
 }
 
-// builtinPrompts are each event's text when the config has none.
-// One line per paragraph: the chat renders each newline as a line break.
-var builtinPrompts = map[string]string{
-	config.PREventChecksFailed: "CI failed on {{short .HeadSHA}} for {{.Label}}.\n{{.Failures}}\n" +
-		"Fix the cause, commit and push. If the failure is unrelated to this branch " +
-		"(flaky test, infra, base branch), don't change code — re-run it with {{.RerunCommand}} and say why.\n",
-	config.PREventConflict: "{{.Label}} conflicts with {{.Base}}.\n\n" +
-		"Merge the latest {{.Base}} into {{.Branch}}, resolve the conflicts, run the tests, commit and push. " +
-		"If both sides changed the same behaviour and the right result isn't clear, don't guess: stop and say what needs deciding.\n",
-	config.PREventComments: "New review comments on {{.Label}}:\n{{.Comments}}\n" +
-		"Address each: where it's right, change the code, commit and push. " +
-		"Reply on its thread with what you did, or why you didn't.\n",
-}
-
 // promptFuncs are the functions a prompt can call.
 var promptFuncs = template.FuncMap{"short": short}
 
@@ -82,7 +68,7 @@ func (w *Watcher) promptText(ctx context.Context, t *Target, channelID, event st
 		w.Notice(ctx, channelID, fmt.Sprintf("The %s prompt in the config couldn't be used, so the built-in one was sent: %v", event, err))
 	}
 	// The built-in texts only use PromptData's fields: they always render.
-	text, _ := renderPrompt(event, builtinPrompts[event], data)
+	text, _ := renderPrompt(event, config.PREventBuiltinPrompt(event), data)
 	return text
 }
 

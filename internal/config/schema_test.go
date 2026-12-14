@@ -151,6 +151,10 @@ func (s *SchemaSuite) TestPRNestedObject() {
 	require.Equal(s.T(), true, events[PREventChecksFailed].Properties["enabled"].Default)
 	require.Equal(s.T(), false, events[PREventConflict].Properties["enabled"].Default)
 	require.Equal(s.T(), "textarea", events[PREventComments].Properties["prompt"].XWidget)
+	for _, ev := range PREvents {
+		require.Equal(s.T(), PREventBuiltinPrompt(ev), events[ev].Properties["prompt"].XBuiltin, ev)
+		require.NotEmpty(s.T(), events[ev].Properties["prompt"].XBuiltin, ev)
+	}
 	require.Equal(s.T(), DefaultPRMaxAttempts, prop.Properties["max_attempts"].Default)
 	require.Equal(s.T(), DefaultPRPollSec, prop.Properties["poll_sec"].Default)
 	require.Equal(s.T(), []any{"", "squash", "merge", "rebase"}, prop.Properties["merge_method"].Enum)

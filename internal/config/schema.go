@@ -29,7 +29,10 @@ type SchemaProperty struct {
 	XStep                float64                    `json:"x-step,omitempty"`
 	XPlaceholder         string                     `json:"x-placeholder,omitempty"`
 	XWidget              string                     `json:"x-widget,omitempty"`
-	XAutoSave            bool                       `json:"x-auto-save,omitempty"`
+	// XBuiltin is the text Loop uses when the field is empty. The settings
+	// form shows it in the empty field and can copy it in for editing.
+	XBuiltin  string `json:"x-builtin,omitempty"`
+	XAutoSave bool   `json:"x-auto-save,omitempty"`
 	// XMount is the mounts entry a boolean field adds when on and removes
 	// when off; XMountSource names a field whose value, when set, replaces
 	// the entry's host path.
@@ -553,9 +556,9 @@ func buildSchema(goos string) *ConfigSchema {
 						Title:  "Events",
 						XOrder: 1,
 						Properties: map[string]*SchemaProperty{
-							PREventChecksFailed: prEventSchema("Failed checks", "Send a failing check on the agent's own commit back to the thread's agent to fix. On by default.", true, 1),
-							PREventConflict:     prEventSchema("Conflict", "Send the agent a prompt when its PR/MR conflicts with the base branch. Off by default.", false, 2),
-							PREventComments:     prEventSchema("Review comments", "Send the agent new review comments from people with write access to the repo. Off by default.", false, 3),
+							PREventChecksFailed: prEventSchema(PREventChecksFailed, "Failed checks", "Send a failing check on the agent's own commit back to the thread's agent to fix. On by default.", true, 1),
+							PREventConflict:     prEventSchema(PREventConflict, "Conflict", "Send the agent a prompt when its PR/MR conflicts with the base branch. Off by default.", false, 2),
+							PREventComments:     prEventSchema(PREventComments, "Review comments", "Send the agent new review comments from people with write access to the repo. Off by default.", false, 3),
 						},
 					},
 					"max_attempts": {
@@ -1546,8 +1549,9 @@ func buildSchema(goos string) *ConfigSchema {
 	}
 }
 
-// prEventSchema is the schema of one PR event: its switch and its text.
-func prEventSchema(title, description string, on bool, order int) *SchemaProperty {
+// prEventSchema is the schema of one PR event: its switch and its text,
+// which shows the event's built-in prompt while empty.
+func prEventSchema(event, title, description string, on bool, order int) *SchemaProperty {
 	return &SchemaProperty{
 		Type:   "object",
 		Title:  title,
@@ -1557,8 +1561,9 @@ func prEventSchema(title, description string, on bool, order int) *SchemaPropert
 			"prompt": {
 				Type:        "string",
 				Title:       "Prompt",
-				Description: "The prompt the agent gets, a Go template (see docs/pr.md). Empty: the built-in one.",
+				Description: "The prompt the agent gets, a Go template (see docs/pr.md#your-own-prompts). Empty: the built-in one, shown in the field.",
 				XWidget:     "textarea",
+				XBuiltin:    PREventBuiltinPrompt(event),
 				XOrder:      2,
 			},
 			"prompt_path": {

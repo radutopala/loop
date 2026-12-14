@@ -89,6 +89,14 @@ func (s *PRConfigSuite) TestEvent() {
 	require.Equal(s.T(), PREventConfig{}, c.Event("nope"))
 }
 
+func (s *PRConfigSuite) TestBuiltinPrompt() {
+	for _, ev := range PREvents {
+		require.NotEmpty(s.T(), PREventBuiltinPrompt(ev), ev)
+	}
+	require.Contains(s.T(), PREventBuiltinPrompt(PREventConflict), "{{.Base}}")
+	require.Empty(s.T(), PREventBuiltinPrompt("nope"))
+}
+
 func (s *PRConfigSuite) TestResolvePrompt() {
 	read := func(path string) ([]byte, error) { return []byte("from " + path), nil }
 	tests := []struct {
