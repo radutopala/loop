@@ -54,7 +54,9 @@ type Target struct {
 	URL  string
 	// Title is the PR/MR's title, kept for the sidebar's search.
 	Title string
-	PR    config.PRConfig
+	// Branch is the thread's branch, the PR/MR's head.
+	Branch string
+	PR     config.PRConfig
 }
 
 // Store keeps each thread's CI state.
@@ -77,12 +79,14 @@ type Deps struct {
 	Enqueue func(ctx context.Context, channelID, content string)
 	// Notice posts a system notice in the thread.
 	Notice func(ctx context.Context, channelID, content string)
+	// ReadPrompt returns a PR event's own text, for an event with one.
+	ReadPrompt func(event string, c config.PREventConfig) (string, error)
 	// Broadcast tells the UI of a thread's CI.
 	Broadcast func(data events.PREventData)
 	Logger    *slog.Logger
 }
 
-// fix states of a thread's auto-fix run.
+// fix states of the run a prompt from the watcher started.
 const (
 	fixNone = iota
 	fixQueued
@@ -300,7 +304,7 @@ func (w *Watcher) target(ctx context.Context, st *db.PRState) (*Target, forge.Fo
 		return nil, nil, fmt.Errorf("no forge for %q", t.Kind)
 	}
 	if st.Forge != t.Kind || st.Number != t.Ref.Number {
-		*st = db.PRState{ChannelID: st.ChannelID, AgentSHAs: st.AgentSHAs, AutoFix: st.AutoFix, Forge: t.Kind, Number: t.Ref.Number}
+		*st = db.PRState{ChannelID: st.ChannelID, AgentSHAs: st.AgentSHAs, EventOverrides: st.EventOverrides, Forge: t.Kind, Number: t.Ref.Number}
 	}
 	st.Title = t.Title
 	return t, f, nil
@@ -344,6 +348,7 @@ func (w *Watcher) poll(ctx context.Context, channelID string, e *entry) (bool, t
 	}
 
 	st.Open = !ci.Merged && !ci.Closed
+	clearConflict(st, ci)
 	if st.Attention == events.PRAttentionFixing && !w.fixInFlight(e) {
 		st.Attention = ""
 	}
@@ -364,8 +369,11 @@ func (w *Watcher) poll(ctx context.Context, channelID string, e *entry) (bool, t
 			st.Watching = true
 			break
 		}
-		// A conflict is the owner's to resolve: it lights the thread's
-		// conflict pill and alerts no one.
+		if w.conflict(ctx, e, t, ci, st, agent) {
+			break
+		}
+		// A conflict not sent to the agent is the owner's to resolve: it
+		// lights the thread's conflict pill and alerts no one.
 		st.Attention, st.Reason, st.Failed = events.PRAttentionConflict, "", nil
 		st.Watching = st.MergeArmed != ""
 	case ci.Checks.Pending > 0:
@@ -396,7 +404,9 @@ func (w *Watcher) poll(ctx context.Context, channelID string, e *entry) (bool, t
 		}
 	}
 	if st.Open {
-		w.threads(ctx, t, f, st)
+		if threads, ok := w.threads(ctx, t, f, st); ok {
+			w.comments(ctx, e, t, f, ci, st, threads, agent)
+		}
 	} else {
 		st.Threads = nil
 	}
@@ -408,14 +418,19 @@ func (w *Watcher) poll(ctx context.Context, channelID string, e *entry) (bool, t
 }
 
 // threads keeps the PR/MR's unresolved review threads in st. They light
-// the thread's cmt pill and alert no one; on an error the last ones stay.
-func (w *Watcher) threads(ctx context.Context, t *Target, f forge.Forge, st *db.PRState) {
-	ids, err := f.UnresolvedThreads(ctx, t.Ref)
+// the thread's cmt pill; on an error the last ones stay. It returns the
+// threads, and whether it could list them.
+func (w *Watcher) threads(ctx context.Context, t *Target, f forge.Forge, st *db.PRState) ([]forge.ReviewThread, bool) {
+	threads, err := f.UnresolvedThreads(ctx, t.Ref)
 	if err != nil {
 		w.Logger.Warn("pr: listing unresolved review threads", "channel_id", st.ChannelID, "error", err)
-		return
+		return nil, false
 	}
-	st.Threads = ids
+	st.Threads = nil
+	for _, th := range threads {
+		st.Threads = append(st.Threads, th.ID)
+	}
+	return threads, true
 }
 
 // openIdle is how often the thread's PR/MR is polled while it isn't
@@ -482,7 +497,7 @@ func (w *Watcher) failure(ctx context.Context, e *entry, t *Target, f forge.Forg
 	}
 	st.Failed = fcs
 	if ci.HeadSHA == st.LastFailedSHA && st.Attempts > 0 {
-		return w.stop(ctx, t, ci, st, events.PRReasonNoNewCommit, "Auto-fix stopped: the last fix pushed no new commit.")
+		return w.stop(ctx, t, ci, st, events.PRReasonNoNewCommit, "Stopped sending failures to the agent: the last fix pushed no new commit.")
 	}
 	if allInfra(fcs) {
 		if st.InfraRetriedSHA != ci.HeadSHA && w.rerun(ctx, f, t, ci, st, fcs) {
@@ -495,13 +510,18 @@ func (w *Watcher) failure(ctx context.Context, e *entry, t *Target, f forge.Forg
 	if reason := flagReason(t, st, agent); reason != "" {
 		notice := ""
 		if reason == events.PRReasonMaxAttempts {
-			notice = fmt.Sprintf("Auto-fix stopped: CI still fails after %d attempts.", st.Attempts)
+			notice = fmt.Sprintf("Stopped sending failures to the agent: CI still fails after %d attempts.", st.Attempts)
 		}
 		return w.stop(ctx, t, ci, st, reason, notice)
 	}
-	prompt, hash := w.prompt(ctx, f, t, ci.HeadSHA, fcs)
+	if w.busy(e) {
+		// Sent once the agent's run ends: it may push a fix itself.
+		st.Watching = true
+		return ""
+	}
+	prompt, hash := w.prompt(ctx, f, t, st, ci, fcs)
 	if st.Attempts > 0 && hash == st.LastLogHash {
-		return w.stop(ctx, t, ci, st, events.PRReasonSameFailure, "Auto-fix stopped: the same failure came back after the fix.")
+		return w.stop(ctx, t, ci, st, events.PRReasonSameFailure, "Stopped sending failures to the agent: the same failure came back after the fix.")
 	}
 	w.sendFix(ctx, e, st, ci.HeadSHA, hash, prompt, events.PRReasonFixSent)
 	return ""
@@ -561,7 +581,7 @@ func flagReason(t *Target, st *db.PRState, agent bool) string {
 	switch {
 	case !agent:
 		return events.PRReasonNotAgent
-	case !autoFix(t, st):
+	case !eventOn(t, st, config.PREventChecksFailed):
 		return events.PRReasonAutoFixOff
 	case st.Attempts >= t.PR.MaxAttempts:
 		return events.PRReasonMaxAttempts
@@ -625,14 +645,8 @@ func (w *Watcher) stop(ctx context.Context, t *Target, ci *forge.Status, st *db.
 
 // sendFix sends the failure to the agent, for reason.
 func (w *Watcher) sendFix(ctx context.Context, e *entry, st *db.PRState, sha, hash, prompt, reason string) {
-	st.Attempts++
 	st.LastFailedSHA, st.LastLogHash = sha, hash
-	st.Attention, st.Reason = events.PRAttentionFixing, reason
-	st.Watching = true
-	w.mu.Lock()
-	e.fix = fixQueued
-	w.mu.Unlock()
-	w.Enqueue(ctx, st.ChannelID, prompt)
+	w.sendPrompt(ctx, e, st, prompt, reason)
 }
 
 // fixInFlight reports whether the thread's fix is queued or running.
@@ -642,12 +656,22 @@ func (w *Watcher) fixInFlight(e *entry) bool {
 	return e.fix == fixQueued || e.fix == fixRunning
 }
 
-// autoFix is the thread's effective auto-fix setting.
-func autoFix(t *Target, st *db.PRState) bool {
-	if st.AutoFix != nil {
-		return *st.AutoFix
+// eventOn reports whether the PR event sends the thread's agent a prompt:
+// the thread's override, or else the config's.
+func eventOn(t *Target, st *db.PRState, event string) bool {
+	if on, ok := st.EventOverrides[event]; ok {
+		return on
 	}
-	return t.PR.AutoFix
+	return t.PR.Events.Event(event).Enabled
+}
+
+// eventSwitches are the thread's PR event switches.
+func eventSwitches(t *Target, st *db.PRState) map[string]events.PREventSwitch {
+	out := make(map[string]events.PREventSwitch, len(config.PREvents))
+	for _, ev := range config.PREvents {
+		out[ev] = events.PREventSwitch{Enabled: eventOn(t, st, ev), Default: t.PR.Events.Event(ev).Enabled}
+	}
+	return out
 }
 
 // eventData is the channel.pr payload for the thread.
@@ -667,8 +691,7 @@ func (w *Watcher) eventData(ctx context.Context, t *Target, f forge.Forge, st *d
 		Closed:            ci.Closed,
 		MergeArmed:        st.MergeArmed,
 		Attention:         st.Attention,
-		AutoFix:           autoFix(t, st),
-		AutoFixDefault:    t.PR.AutoFix,
+		Events:            eventSwitches(t, st),
 		Attempts:          st.Attempts,
 		MaxAttempts:       t.PR.MaxAttempts,
 		Failed:            st.Failed,
@@ -702,9 +725,8 @@ func (w *Watcher) publish(e *entry, data events.PREventData) {
 
 // prompt is the message that sends the failure to the agent, with the
 // hash of the failure's logs.
-func (w *Watcher) prompt(ctx context.Context, f forge.Forge, t *Target, sha string, fcs []forge.FailedCheck) (string, string) {
+func (w *Watcher) prompt(ctx context.Context, f forge.Forge, t *Target, st *db.PRState, ci *forge.Status, fcs []forge.FailedCheck) (string, string) {
 	var b, logs strings.Builder
-	fmt.Fprintf(&b, "CI failed on %s for %s.\n", short(sha), label(t))
 	for i, fc := range fcs {
 		fmt.Fprintf(&b, "\n%s", fc.Label())
 		if fc.URL != "" {
@@ -727,10 +749,9 @@ func (w *Watcher) prompt(ctx context.Context, f forge.Forge, t *Target, sha stri
 		logs.WriteString(log + "\n")
 		fmt.Fprintf(&b, "```\n%s\n```\n", log)
 	}
-	// One line: the chat renders each newline as a line break.
-	fmt.Fprintf(&b, "\nFix the cause, commit and push. If the failure is unrelated to this branch "+
-		"(flaky test, infra, base branch), don't change code — re-run it with %s and say why.\n", rerunHint(t.Kind, fcs))
-	return b.String(), forge.LogHash(logs.String())
+	data := promptData(t, ci)
+	data.Failures, data.RerunCommand = b.String(), rerunHint(t.Kind, fcs)
+	return w.promptText(ctx, t, st.ChannelID, config.PREventChecksFailed, data), forge.LogHash(logs.String())
 }
 
 // rerunHint is the command that re-runs the failed checks.

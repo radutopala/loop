@@ -135,16 +135,23 @@
   //  "addr": "127.0.0.1:6060"
   //},
 
-  // PR: Loop watches a thread's PR/MR checks. A failure on a commit the
-  // thread's agent made goes back to that agent to fix (auto_fix, on by
-  // default), at most max_attempts times per PR/MR; any other failure lights
-  // the thread's ci pill, and a merge conflict its conflict pill.
-  // merge_method is how "merge when ready" merges (squash, merge or rebase;
-  // empty picks the first the repo allows, squash first). poll_sec is how
-  // often running checks are polled, idle_poll_sec an open PR/MR otherwise.
-  // See docs/pr.md.
+  // PR: Loop watches a thread's PR/MR. An event on it sends the thread's
+  // agent a prompt: failed checks on a commit the agent made (on by
+  // default), a merge conflict with the base, and new review comments from
+  // people with write access (both off). Each event's prompt can be replaced
+  // with prompt, or a file under ~/.loop/pr-events/ with prompt_path; a
+  // project can override both. Fixes stop after max_attempts per PR/MR; any
+  // other failure lights the thread's ci pill, and a merge conflict its
+  // conflict pill. merge_method is how "merge when ready" merges (squash,
+  // merge or rebase; empty picks the first the repo allows, squash first).
+  // poll_sec is how often running checks are polled, idle_poll_sec an open
+  // PR/MR otherwise. See docs/pr.md.
   //"pr": {
-  //  "auto_fix": true,
+  //  "events": {
+  //    "checks_failed": {"enabled": true},
+  //    "conflict": {"enabled": false},
+  //    "comments": {"enabled": false, "prompt_path": "comments.md"}
+  //  },
   //  "max_attempts": 3,
   //  "merge_method": "squash",
   //  "poll_sec": 30,
@@ -304,7 +311,8 @@
   //    "editor": 13,
   //    "panels": 12
   //  },
-  //  "hidden_pills": [] // sidebar pills to hide: gate, rev, ask, plan, trust, ci, conflict, comment
+  //  "hidden_pills": [], // sidebar pills to hide: gate, rev, ask, plan, trust, ci, conflict, comment
+  //  "send_mode": "queue" // how a message meets a running agent: "queue", "add", "steer"; another agent's send_message adds instead of steering
   //},
 
   // Extra environment variables passed to all containers

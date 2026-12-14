@@ -363,6 +363,7 @@ func registerFrontendSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^the focus is in "([^"]*)"$`, tc.assertFocusIn)
 	ctx.Step(`^I press Shift\+Enter$`, tc.pressShiftEnter)
 	ctx.Step(`^I press Ctrl\+([A-Z])$`, tc.pressCtrlKey)
+	ctx.Step(`^the composer's send mode is unset$`, tc.clearSendMode)
 	ctx.Step(`^I tap the send mode cycle key$`, tc.tapSendModeCycleKey)
 	ctx.Step(`^I clear the "([^"]*)" field$`, tc.clearField)
 

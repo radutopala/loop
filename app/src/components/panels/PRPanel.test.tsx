@@ -1,17 +1,18 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cancelMerge, fixPR, getPRCheckLog, mergePR, type PRStatus, rerunPRChecks, setPRAutoFix } from "../../api/pr";
+import { cancelMerge, fixPR, getPRCheckLog, mergePR, type PRStatus, rerunPRChecks, setPREvent } from "../../api/pr";
 import { darkColors } from "../../theme";
 import { PRPanel, prToneColor } from "./PRPanel";
 
-vi.mock("../../api/pr", () => ({
+vi.mock("../../api/pr", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/pr")>()),
   cancelMerge: vi.fn(),
   fixPR: vi.fn(),
   getPRCheckLog: vi.fn(),
   mergePR: vi.fn(),
   rerunPRChecks: vi.fn(),
-  setPRAutoFix: vi.fn(),
+  setPREvent: vi.fn(),
 }));
 
 const status = (over: Partial<PRStatus> = {}): PRStatus => ({
@@ -24,8 +25,11 @@ const status = (over: Partial<PRStatus> = {}): PRStatus => ({
   merge_state: "clean",
   auto_merge: false,
   pr_attention: "",
-  auto_fix: false,
-  auto_fix_default: false,
+  events: {
+    checks_failed: { enabled: true, default: true },
+    conflict: { enabled: false, default: false },
+    comments: { enabled: false, default: true },
+  },
   attempts: 0,
   max_attempts: 3,
   ...over,
@@ -111,8 +115,8 @@ describe("PRPanel", () => {
     expect(screen.getByText("abcdef1")).toBeTruthy();
     expect(screen.getByTestId("git-panel-pr-threads").textContent).toBe("2 unresolved review threads");
     expect(screen.getByTestId("git-panel-pr-stale").textContent).toContain("1234567");
-    expect(screen.getByTestId("git-panel-pr-reason").textContent).toBe("Auto-fix is off for this thread.");
-    expect(screen.getByText("Auto-fix attempts: 1/3")).toBeTruthy();
+    expect(screen.getByTestId("git-panel-pr-reason").textContent).toBe("Sending failed checks to the agent is off for this thread.");
+    expect(screen.getByText("Fix attempts: 1/3")).toBeTruthy();
     await userEvent.click(screen.getByTestId("git-panel-pr-threads"));
     expect(openSpy).toHaveBeenCalledWith("https://forge.example/pr/42", "_blank", "noopener,noreferrer");
   });
@@ -134,14 +138,32 @@ describe("PRPanel", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("toggles auto-fix and refetches", async () => {
+  it("shows a toggle per PR event", () => {
+    renderPanel(status());
+    expect(screen.getAllByRole("checkbox").map((b) => (b as HTMLInputElement).checked)).toEqual([true, false, false]);
+    expect(screen.getByTestId("git-panel-pr-event-checks_failed").textContent).toBe("Send failed checks: on");
+    expect(screen.getByTestId("git-panel-pr-event-conflict").textContent).toBe("Send conflicts: off");
+    expect(screen.getByTestId("git-panel-pr-event-comments").textContent).toBe("Send review comments: off (default on)");
+  });
+
+  it.each([
+    { ev: "conflict", want: true },
+    { ev: "comments", want: null },
+    { ev: "checks_failed", want: false },
+  ] as const)("sets $ev to $want", async ({ ev, want }) => {
+    vi.mocked(setPREvent).mockResolvedValue();
+    renderPanel(status());
+    await userEvent.click(screen.getByTestId(`git-panel-pr-event-${ev}`).querySelector("input")!);
+    expect(setPREvent).toHaveBeenCalledWith("ch1", ev, want);
+  });
+
+  it("toggles an event and refetches", async () => {
     let resolve: () => void = () => {};
-    vi.mocked(setPRAutoFix).mockReturnValue(new Promise<void>((r) => (resolve = r)));
+    vi.mocked(setPREvent).mockReturnValue(new Promise<void>((r) => (resolve = r)));
     const { onChanged } = renderPanel(status());
-    const box = screen.getByRole("checkbox") as HTMLInputElement;
-    expect(screen.getByText("Auto-fix failed checks: off")).toBeTruthy();
+    const box = screen.getByTestId("git-panel-pr-event-conflict").querySelector("input")!;
     await userEvent.click(box);
-    expect(setPRAutoFix).toHaveBeenCalledWith("ch1", true);
+    expect(setPREvent).toHaveBeenCalledWith("ch1", "conflict", true);
     // Busy: controls disable while the action runs.
     expect(box.disabled).toBe(true);
     await act(async () => resolve());

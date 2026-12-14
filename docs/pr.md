@@ -1,7 +1,7 @@
 ---
 title: PR Watching
 ---
-Loop watches the checks, merge state and review threads of a thread's pull request (GitHub) or merge request (GitLab). When a check fails on a commit the thread's agent made, Loop sends it back to that agent to fix. Any other failure lights a red `ci` pill on the thread, and a merge conflict with the base a red `cnf` pill, so you know it needs you. Unresolved review threads on the PR/MR light a yellow `cmt` pill. Hovering the thread says why each pill is lit. You can also arm **merge when ready**, so the PR/MR merges once its checks pass.
+Loop watches the checks, merge state and review threads of a thread's pull request (GitHub) or merge request (GitLab). Events on it send the thread's agent a prompt: failed checks on a commit the agent made, and, when you turn them on, a merge conflict with the base and new review comments (see [Events](#events)). A failure the agent isn't sent lights a red `ci` pill on the thread, and such a merge conflict a red `cnf` pill, so you know it needs you. Unresolved review threads on the PR/MR light a yellow `cmt` pill. Hovering the thread says why each pill is lit. You can also arm **merge when ready**, so the PR/MR merges once its checks pass.
 
 **Related docs:** [Git Panel](git.md) | [Sidebar](sidebar.md) | [Configuration — PR watching](configuration.md#pr-watching) | [HTTP API — PR watching](api.md#pr-watching) | [Events — `channel.pr`](events.md#channelpr)
 
@@ -22,6 +22,52 @@ Otherwise an open PR/MR is polled every `pr.idle_poll_sec` seconds (300 by defau
 
 Loop acts only once all of a head's checks are done.
 
+## Events
+
+Each event has a switch and a prompt:
+
+| Event | On by default | Sends the agent |
+|---|---|---|
+| `checks_failed` | yes | The failed checks on its own commit, with the tail of each failed log (up to five checks). |
+| `conflict` | no | A merge conflict with the base on its own commit, asking it to merge the base and resolve it. |
+| `comments` | no | New review comments from people who can push to the repo, asking it to address each and reply on its thread. |
+
+`pr.events` in the config sets them (see [Configuration](#configuration)), and the PR/MR tab's toggles override them per thread. A prompt goes only for a head the thread's agent made, and waits while the agent is running: an event seen mid-run is sent once the run ends. Every prompt comes from `loop-pr`, and the thread shows `ci…` while the agent works on a failure or a conflict.
+
+### Your own prompts
+
+Each event's text can be replaced, with `prompt` for the text itself or `prompt_path` for a file under `~/.loop/pr-events/`. The text is a Go [template](https://pkg.go.dev/text/template) with these fields:
+
+| Field | Holds |
+|---|---|
+| `.Label` | `PR #342` or `MR !57` |
+| `.Number`, `.URL`, `.Title` | The PR/MR's number, link and title |
+| `.Branch`, `.Base` | The head branch and the base branch |
+| `.HeadSHA` | The head commit; `{{short .HeadSHA}}` gives its first seven characters |
+| `.Failures` | `checks_failed`: the failed checks and their logs |
+| `.RerunCommand` | `checks_failed`: the command that re-runs the failed checks, if the forge has one |
+| `.Comments` | `comments`: the review threads with new comments, each with its file, line, link and comments |
+
+For example, in `~/.loop/pr-events/conflict.md`:
+
+```
+{{.Label}} ({{.Title}}) conflicts with {{.Base}}. Rebase {{.Branch}} on {{.Base}}, run make test, then force-push.
+```
+
+When the file can't be read or the template doesn't render, Loop sends the built-in text and posts a notice in the thread saying why.
+
+### Conflicts
+
+A conflict goes to the agent once per head, and counts toward `pr.max_attempts`. If the agent pushes nothing that resolves it, the next poll lights the `cnf` pill instead, as it does with `conflict` off. A new head that still conflicts is sent again.
+
+### Review comments
+
+Only comments by people with write access to the repo count, so a drive-by comment doesn't start a run. A review comes in as several comments, so Loop waits for a poll that finds nothing newer and sends them in one prompt. The prompt asks the agent to end each reply it posts with `<!-- loop-agent -->`, a marker that hides in the forge's view, so its own replies aren't sent back to it. Comments don't count toward `pr.max_attempts`.
+
+### A known limit
+
+A `checks_failed` prompt of your own that starts a [workflow](workflows.md) instead of fixing in the thread looks, to the guards, like a fix that pushed nothing, so the next failure stops the fixes.
+
 ## Whose commit failed
 
 A commit counts as the agent's when the thread's checkout moved to it while the agent was running, or within 15 seconds after the run ended. Every other commit is yours: one you pushed by hand, a merge from the base branch, a push from another machine.
@@ -30,9 +76,9 @@ A commit counts as the agent's when the thread's checkout moved to it while the 
 
 | Failure | What Loop does |
 |---|---|
-| On the agent's commit, auto-fix on | Sends the agent a message from `loop-pr` that names the PR/MR, the commit and the failed checks, with the tail of each failed log (up to five checks). The thread shows `ci…` while the agent works on it. |
+| On the agent's commit, `checks_failed` on | Sends the agent a message from `loop-pr` that names the PR/MR, the commit and the failed checks, with the tail of each failed log (up to five checks). The thread shows `ci…` while the agent works on it. |
 | On someone else's commit | Lights the `ci` pill. Nothing is sent. |
-| Auto-fix off for the thread | Lights the `ci` pill. |
+| `checks_failed` off for the thread | Lights the `ci` pill. |
 | Only infrastructure failures (GitLab runner failures such as `runner_system_failure`) | Re-runs the failed jobs once for that head, with a notice in the thread. If they fail again, it lights the `ci` pill. |
 
 Every failure a pill lights also adds a notification ("PR #342: lint failed", "MR !57: test failed"). That bumps the unread count and fires the desktop notification, even when you aren't viewing the thread.
@@ -41,7 +87,7 @@ Threads without their own worktree share their channel's checkout, so the channe
 
 ### Guards
 
-Auto-fix stops, lights the `ci` pill and posts a notice in the thread when:
+Loop stops sending failures to the agent, lights the `ci` pill and posts a notice in the thread when:
 
 - the checks still fail after `pr.max_attempts` fixes (3 by default);
 - the last fix pushed no new commit;
@@ -55,20 +101,21 @@ The `ci` and `ci…` pills clear when the checks pass, when the PR/MR is merged 
 
 ## Merge conflicts
 
-When the PR/MR conflicts with its base (GitHub's `DIRTY`, GitLab's `conflict`), the thread's `cnf` pill lights and the PR/MR tab shows "Merge conflicts with main." It takes precedence over failing checks, which GitHub doesn't run on a conflicting PR. A conflict is always yours to resolve: Loop sends it to no agent, raises no notification, and **Fix it** doesn't send it either. The pill clears once the PR/MR no longer conflicts.
+When the PR/MR conflicts with its base (GitHub's `DIRTY`, GitLab's `conflict`), the PR/MR tab shows "Merge conflicts with main." It takes precedence over failing checks, which GitHub doesn't run on a conflicting PR. With the `conflict` event on and the agent's commit at the head, Loop sends the conflict to the agent (see [Conflicts](#conflicts)). Otherwise it's yours to resolve: the thread's `cnf` pill lights, no notification is raised, and **Fix it** doesn't send it either. The pill clears once the PR/MR no longer conflicts.
 
 ## Unresolved review threads
 
-Each poll of an open PR/MR also counts its unresolved review threads: GitHub review threads not marked resolved, or GitLab discussions with a resolvable note not yet resolved (the first 100 of either). They raise no notification: they light the yellow `cmt` pill, show their count in the thread's hover popup and the Git panel's PR/MR tab until they're resolved. Auto-fix doesn't send them to the agent.
+Each poll of an open PR/MR also counts its unresolved review threads: GitHub review threads not marked resolved, or GitLab discussions with a resolvable note not yet resolved (the first 100 of either). They raise no notification: they light the yellow `cmt` pill, show their count in the thread's hover popup and the Git panel's PR/MR tab until they're resolved. With the `comments` event on, new comments in them also go to the agent (see [Review comments](#review-comments)).
 
 ## The Git panel
 
 When the thread's branch has a PR/MR, the Git panel gets a **PR** tab (**MR** on GitLab). Its label carries the state, so it reads from any other tab: `PR ⚠` (a merge conflict), `PR ✗ 2`, `PR ◌ 3/7`, `PR ✓`, `PR merged` or `PR closed`. The tab shows:
 
 - **The chip.** It reads `PR #342` or `MR !57`, then the state: `⚠ conflicts`, `✓ checks`, `✗ 2 failing`, `◌ 3/7 running`, `merging when ready`, `merged` or `closed`. Clicking it opens the PR/MR. Below it are the check counts, the head commit and the count of unresolved review threads, which links to the PR/MR.
-- **A stale checkout.** When the thread's checkout is at another commit than the head, the tab says so: the head was pushed from elsewhere, or the checkout has commits not pushed yet. Auto-fix leaves a head pushed from elsewhere to you.
+- **A stale checkout.** When the thread's checkout is at another commit than the head, the tab says so: the head was pushed from elsewhere, or the checkout has commits not pushed yet. Loop sends no event for a head pushed from elsewhere.
 - **Why.** What the watcher last did about the failure, and why (see the table below).
-- **Auto-fix failed checks.** This toggle overrides `pr.auto_fix` for the thread: whether failed checks on the agent's commits go back to it. Merge conflicts and review threads never do. Its label shows the config's default when the thread differs from it, and flipping it back to the default clears the override.
+- **Send failed checks**, **Send conflicts** and **Send review comments.** Each toggle overrides its event's `enabled` for the thread. Its label shows the config's default when the thread differs from it, and flipping it back to the default clears the override.
+- **Fix attempts.** The prompts sent for failures and conflicts on this PR/MR, out of `pr.max_attempts`.
 - **Fix it.** Sends the current failure to the agent now, whoever made the commit and whatever the guards say.
 - **Re-run failed.** Re-runs the failed checks on the forge: each failed GitHub workflow run once, or each failed GitLab job.
 - **Merge when ready**, **Cancel auto-merge** and **Merge now.** Each button shows the merge method it uses.
@@ -76,14 +123,15 @@ When the thread's branch has a PR/MR, the Git panel gets a **PR** tab (**MR** on
 
 | Why | The tab says |
 |---|---|
-| `not_agent_commit` | The head commit isn't one this thread's agent made, so auto-fix leaves it to you. |
-| `auto_fix_off` | Auto-fix is off for this thread. |
-| `max_attempts` | Auto-fix stopped after N attempts. |
+| `not_agent_commit` | The head commit isn't one this thread's agent made, so it's left to you. |
+| `auto_fix_off` | Sending failed checks to the agent is off for this thread. |
+| `max_attempts` | Loop stopped sending fixes after N attempts. |
 | `no_new_commit` | The last fix pushed no new commit. |
 | `same_failure` | The same failure came back after a fix. |
 | `infra_rerun` | The checks failed for runner reasons, so Loop re-ran them. |
 | `infra_again` | The checks failed for runner reasons again after a re-run. |
-| `fix_sent` | Auto-fix sent the failure to the agent. |
+| `fix_sent` | Loop sent the failure to the agent. |
+| `conflict_sent` | Loop sent the conflict to the agent. |
 | `fix_asked` | Fix it sent the failure to the agent. |
 | `alerted_elsewhere` | Another thread that shares this PR/MR shows the failure. |
 
@@ -104,12 +152,16 @@ Merging is owner-only. The routes aren't open to the agent's token, and no MCP t
 
 ```jsonc
 "pr": {
-  "auto_fix": true,      // send failures on the agent's commits back to it
-  "max_attempts": 3,     // fixes per PR/MR before auto-fix stops
+  "events": {
+    "checks_failed": {"enabled": true},
+    "conflict": {"enabled": false, "prompt": "Rebase {{.Branch}} on {{.Base}} and force-push."},
+    "comments": {"enabled": false, "prompt_path": "comments.md"}  // ~/.loop/pr-events/comments.md
+  },
+  "max_attempts": 3,     // failure and conflict prompts per PR/MR before they stop
   "merge_method": "",    // squash, merge or rebase; empty picks the first the repo allows
   "poll_sec": 30,        // how often a watched PR/MR is polled
   "idle_poll_sec": 300   // how often an open PR/MR is polled otherwise
 }
 ```
 
-The block can be set globally and per project. A project's `pr` block waits for your [trust](configuration.md#project-config-trust), since an auto-fix starts agent runs on its own. See [Configuration — PR watching](configuration.md#pr-watching).
+The block can be set globally and per project. A project's `pr` block waits for your [trust](configuration.md#project-config-trust), since an event starts agent runs on its own. A project's event `prompt` or `prompt_path` replaces the global one, and `prompt_path` still names a file under `~/.loop/pr-events/`. A `pr.auto_fix` from before events is moved to `pr.events.checks_failed.enabled` when Loop starts. See [Configuration — PR watching](configuration.md#pr-watching).

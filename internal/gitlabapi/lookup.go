@@ -88,6 +88,8 @@ type Client struct {
 	// now is the clock the merge settings cache reads; nil is time.Now.
 	now      func() time.Time
 	settings forge.SettingsCache
+	// perms keeps who can push to each project.
+	perms forge.Cache[bool]
 
 	mu       sync.Mutex
 	projects map[string]string // project id per checkout dir

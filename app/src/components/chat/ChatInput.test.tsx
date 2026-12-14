@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchAgentConfig, fetchComposerHistory, pasteImage, resolveAsk, resolvePlan } from "../../api/channels";
-import { fetchShortcuts, type PromptShortcut } from "../../api/configApi";
+import { fetchShortcuts, type PromptShortcut, setGlobalConfigValue } from "../../api/configApi";
 import { fetchDictationStatus } from "../../api/dictation";
 import { type FileSearchResult, type RootEntry, searchFiles } from "../../api/files";
 import { resolveGateApproval, sendCommand, sendMessage } from "../../api/loopApi";
@@ -26,6 +26,7 @@ vi.mock("../../api/channels", () => ({
 vi.mock("../../api/configApi", () => ({
   GLOBAL_CONFIG_SAVED_EVENT: "loop:global-config-saved",
   fetchShortcuts: vi.fn(),
+  setGlobalConfigValue: vi.fn(),
 }));
 
 vi.mock("../../api/dictation", () => ({
@@ -61,6 +62,7 @@ const gateMock = vi.mocked(resolveGateApproval);
 const commandMock = vi.mocked(sendCommand);
 const messageMock = vi.mocked(sendMessage);
 const shortcutsMock = vi.mocked(fetchShortcuts);
+const saveConfigMock = vi.mocked(setGlobalConfigValue);
 
 function msg(content: string, extra: Partial<Message> = {}): Message {
   return {
@@ -81,6 +83,17 @@ function props(overrides: Partial<ChatInputProps> = {}): ChatInputProps {
   return { channelId: "ch-1", messages: [], mode: "agent", setMode: vi.fn(), onSent: vi.fn(), onDismissGate: vi.fn(), ...overrides };
 }
 
+/** Mounts a second composer on a click, to see what a later one starts from. */
+function Remount() {
+  const [on, setOn] = useState(false);
+  if (on) return <ChatInput {...props({ isRunning: true })} />;
+  return (
+    <button type="button" onClick={() => setOn(true)}>
+      remount
+    </button>
+  );
+}
+
 function renderInput(overrides: Partial<ChatInputProps> = {}) {
   const user = userEvent.setup();
   const p = props(overrides);
@@ -96,6 +109,7 @@ beforeEach(() => {
   vi.mocked(fetchAgentConfig).mockResolvedValue({ model: "", effort: "", default_model: "", default_effort: "", models: [] } as never);
   vi.mocked(fetchDictationStatus).mockRejectedValue(new Error("offline"));
   shortcutsMock.mockResolvedValue([]);
+  saveConfigMock.mockResolvedValue(undefined as never);
   askMock.mockResolvedValue(undefined);
   planMock.mockResolvedValue(undefined);
   gateMock.mockResolvedValue(undefined);
@@ -241,6 +255,8 @@ describe("ChatInput send routing", () => {
       await user.click(screen.getByTestId(`send-mode-${key}`));
       expect(screen.getByTestId("send-mode-chip").textContent).toContain(key.toUpperCase());
       expect(localStorage.getItem("loop-send-mode")).toBe(JSON.stringify(key));
+      // The global config holds it, where another agent's send_message reads it.
+      expect(saveConfigMock).toHaveBeenCalledExactlyOnceWith(["desktop", "send_mode"], key);
       await user.type(box, "now{Enter}");
       await waitFor(() => expect(p.onSent).toHaveBeenCalledOnce());
       expect(messageMock).toHaveBeenCalledWith("ch-1", "now", "agent", delivery);
@@ -259,6 +275,41 @@ describe("ChatInput send routing", () => {
       await user.keyboard(keys);
       await waitFor(() => expect(p.onSent).toHaveBeenCalledOnce());
       expect(messageMock).toHaveBeenCalledWith("ch-1", "hey", "agent", delivery);
+    });
+
+    it("starts from the global config's send mode over this browser's, and shares a picked one", async () => {
+      localStorage.setItem("loop-send-mode", JSON.stringify("steer"));
+      const user = userEvent.setup();
+      const first = props({ isRunning: true });
+      const { unmount } = render(
+        <ThemeProvider initialSendMode="add">
+          <ChatInput {...first} />
+        </ThemeProvider>,
+      );
+      expect(screen.getByTestId("send-mode-chip").textContent).toContain("ADD");
+      unmount();
+
+      // A pick reaches composers mounted later under the same provider.
+      render(
+        <ThemeProvider initialSendMode="add">
+          <ChatInput {...props({ isRunning: true })} />
+          <Remount />
+        </ThemeProvider>,
+      );
+      await user.click(screen.getAllByTestId("send-mode-chip")[0]!);
+      await user.click(screen.getByTestId("send-mode-queue"));
+      await user.click(screen.getByRole("button", { name: "remount" }));
+      expect(screen.getAllByTestId("send-mode-chip")[1]!.textContent).toContain("QUEUE");
+    });
+
+    it("logs a send mode the config won't save", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      saveConfigMock.mockRejectedValue(new Error("read-only"));
+      const { user } = renderInput({ isRunning: true });
+      await user.click(screen.getByTestId("send-mode-chip"));
+      await user.click(screen.getByTestId("send-mode-add"));
+      await waitFor(() => expect(warn).toHaveBeenCalledWith("[loop] saving the send mode:", expect.any(Error)));
+      expect(screen.getByTestId("send-mode-chip").textContent).toContain("ADD");
     });
 
     it("reads the old 'interrupt' send mode as steer", async () => {

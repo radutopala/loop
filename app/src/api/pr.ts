@@ -4,7 +4,30 @@ import { apiFetch, getApiUrl } from "./api";
 export type PRAttention = "failed" | "fixing" | "conflict";
 
 /** Why the watcher last acted as it did on a failure. */
-export type PRReason = "not_agent_commit" | "auto_fix_off" | "max_attempts" | "no_new_commit" | "same_failure" | "infra_rerun" | "infra_again" | "fix_sent" | "fix_asked" | "alerted_elsewhere";
+export type PRReason =
+  | "not_agent_commit"
+  | "auto_fix_off"
+  | "max_attempts"
+  | "no_new_commit"
+  | "same_failure"
+  | "infra_rerun"
+  | "infra_again"
+  | "fix_sent"
+  | "fix_asked"
+  | "conflict_sent"
+  | "alerted_elsewhere";
+
+/** What on a PR/MR can send the thread's agent a prompt. */
+export type PREvent = "checks_failed" | "conflict" | "comments";
+
+/** The PR events, in the order the PR/MR tab lists them. */
+export const PR_EVENTS: PREvent[] = ["checks_failed", "conflict", "comments"];
+
+/** Whether a PR event sends the thread's agent a prompt, and whether the config has it do so. */
+export interface PREventSwitch {
+  enabled: boolean;
+  default: boolean;
+}
 
 /** A head's checks: cancelled or skipped ones count only toward total. */
 export interface PRChecks {
@@ -48,9 +71,8 @@ export interface PRStatus {
   /** The method a merge would use now. */
   merge_method?: string;
   pr_attention: PRAttention | "";
-  /** The effective auto-fix setting, and the config's. */
-  auto_fix: boolean;
-  auto_fix_default: boolean;
+  /** The thread's PR event switches. */
+  events?: Partial<Record<PREvent, PREventSwitch>>;
   attempts: number;
   max_attempts: number;
   reason?: PRReason;
@@ -96,9 +118,9 @@ export async function getPRCheckLog(channelId: string, checkId: string): Promise
   return data.log;
 }
 
-/** Overrides pr.auto_fix for the thread; null goes back to the config's. */
-export function setPRAutoFix(channelId: string, autoFix: boolean | null): Promise<void> {
-  return send(`/api/channels/${channelId}/pr/auto-fix`, "PUT", "set auto-fix", { auto_fix: autoFix });
+/** Turns a PR event on or off for the thread; null goes back to the config's. */
+export function setPREvent(channelId: string, event: PREvent, enabled: boolean | null): Promise<void> {
+  return send(`/api/channels/${channelId}/pr/events/${event}`, "PUT", "set the PR event", { enabled });
 }
 
 /** Merges the thread's PR/MR now, or arms "merge when ready". */

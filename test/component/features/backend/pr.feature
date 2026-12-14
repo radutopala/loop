@@ -1,9 +1,10 @@
-@backend
+@backend @pr
 Feature: PR watching
   Loop watches the checks of a thread's PR/MR. A failure on a commit the
   thread's agent didn't make lights the thread's ci pill, any merge conflict
   its cnf pill and the PR/MR tab only, unresolved review threads its cmt
-  pill only, and the owner can arm "merge when ready". The forge is a fake gh or glab on the daemon's PATH.
+  pill only, and the owner can arm "merge when ready". Each PR event's
+  prompt can be the config's own, and a thread can switch an event off. The forge is a fake gh or glab on the daemon's PATH.
 
   Scenario Outline: A failure on a commit that isn't the agent's needs the owner
     Given I set up a test channel via API for git repo "bdd-pr-fail-<cli>"
@@ -99,6 +100,49 @@ Feature: PR watching
       | cli  | origin                                               | label | check | rerun                                                                    |
       | gh   | https://github.com/example/repo.git                  | PR #7 | 123   | run rerun 9 --failed                                                     |
       | glab | https://gitlab.example.com/example/group/project.git | MR !7 | 981   | api --method POST projects/example%2Fgroup%2Fproject/jobs/981/retry |
+
+  Scenario: An event's own prompt is what the thread gets, and a thread can switch it off
+    Given I set the global PR config to:
+      """
+      {"events": {"checks_failed": {"prompt": "Fix {{.Label}} ({{.Title}}) into {{.Base}} at {{short .HeadSHA}}."}}}
+      """
+    And I set up a test channel via API for git repo "bdd-pr-events"
+    And the channel's repo has origin "https://github.com/example/repo.git"
+    And gh reports PR #7 with a failing "lint" check
+    And a GET to "/api/channels/{channel_id}/pr/status" should soon have JSON "pr.pr_attention" equal to "failed"
+
+    When I send a POST request to "/api/channels/{channel_id}/pr/fix" with body:
+      """
+      {}
+      """
+    Then the response status should be 204
+    And the channel should soon have a message from "loop-pr" that reads:
+      """
+      Fix PR #7 (Fix the build) into main at 4f1c2d9.
+      """
+
+    When I send a PUT request to "/api/channels/{channel_id}/pr/events/checks_failed" with body:
+      """
+      {"enabled": false}
+      """
+    Then the response status should be 204
+    And a GET to "/api/channels/{channel_id}/pr/status" should soon have JSON "pr.events.checks_failed.enabled" equal to "false"
+    And the response JSON "pr.events.checks_failed.default" should be "true"
+    And the response JSON "pr.events.comments.enabled" should be "false"
+
+    When I send a PUT request to "/api/channels/{channel_id}/pr/events/checks_failed" with body:
+      """
+      {"enabled": null}
+      """
+    Then the response status should be 204
+    And a GET to "/api/channels/{channel_id}/pr/status" should soon have JSON "pr.events.checks_failed.enabled" equal to "true"
+
+    When I send a PUT request to "/api/channels/{channel_id}/pr/events/reviews" with body:
+      """
+      {"enabled": true}
+      """
+    Then the response status should be 404
+    And I remove the global PR config
 
   Scenario: A branch without a PR has no CI
     Given I set up a test channel via API for git repo "bdd-pr-none"

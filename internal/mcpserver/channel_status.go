@@ -64,7 +64,15 @@ type statusPR struct {
 	MergeArmed string `json:"merge_armed"`
 	Attempts   int    `json:"attempts"`
 	Reason     string `json:"reason"`
+	// Events are the thread's PR event switches, by event.
+	Events map[string]struct {
+		Enabled bool `json:"enabled"`
+		Default bool `json:"default"`
+	} `json:"events"`
 }
+
+// prEvents are the PR events, in the order they're listed.
+var prEvents = []string{"checks_failed", "conflict", "comments"}
 
 // statusChecks counts a PR/MR's checks.
 type statusChecks struct {
@@ -234,6 +242,9 @@ func channelStatusLines(ch *statusChannel, pr *statusPR) []string {
 			ref = "!"
 		}
 		lines = append(lines, strings.Join(nonEmpty(fmt.Sprintf("pr: %s%d %s", ref, pr.Number, prChip(pr)), pr.URL), " · "))
+		if line := prEventsLine(pr); line != "" {
+			lines = append(lines, line)
+		}
 	}
 	lines = append(lines, prAttentionLines(ch, pr)...)
 	if commit != "" {
@@ -269,12 +280,45 @@ func channelStatusLines(ch *statusChannel, pr *statusPR) []string {
 	return lines
 }
 
+// prEventsLine lists which PR events send the agent a prompt, marking
+// the ones set for the thread alone. An open PR/MR has one.
+func prEventsLine(pr *statusPR) string {
+	if pr.Merged || pr.Closed {
+		return ""
+	}
+	var parts []string
+	for _, ev := range prEvents {
+		sw, ok := pr.Events[ev]
+		if !ok {
+			continue
+		}
+		part := ev + " off"
+		if sw.Enabled {
+			part = ev + " on"
+		}
+		if sw.Enabled != sw.Default {
+			part += " (this thread)"
+		}
+		parts = append(parts, part)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "events: " + strings.Join(parts, ", ")
+}
+
 // prAttentionLines say why a row's PR/MR pills are lit: its CI failure,
 // merge conflict and unresolved review threads.
 func prAttentionLines(ch *statusChannel, pr *statusPR) []string {
 	var lines []string
-	switch ch.PRAttention {
-	case "failed", "fixing":
+	base := "its base"
+	if pr != nil && pr.BaseRef != "" {
+		base = pr.BaseRef
+	}
+	switch {
+	case ch.PRAttention == "fixing" && pr != nil && pr.Reason == "conflict_sent":
+		lines = append(lines, "conflict: with "+base+", agent fixing")
+	case ch.PRAttention == "failed" || ch.PRAttention == "fixing":
 		fixing := ""
 		if ch.PRAttention == "fixing" {
 			fixing = "agent fixing"
@@ -300,11 +344,7 @@ func prAttentionLines(ch *statusChannel, pr *statusPR) []string {
 			value = "failed"
 		}
 		lines = append(lines, strings.Join(nonEmpty("ci: "+value, detail), " "))
-	case "conflict":
-		base := "its base"
-		if pr != nil && pr.BaseRef != "" {
-			base = pr.BaseRef
-		}
+	case ch.PRAttention == "conflict":
 		lines = append(lines, "conflict: with "+base+", yours to resolve")
 	}
 	if n := ch.UnresolvedThreads; n > 0 {
@@ -344,11 +384,11 @@ func prChip(pr *statusPR) string {
 func prReasonText(pr *statusPR) string {
 	switch pr.Reason {
 	case "not_agent_commit":
-		return "The head commit isn't one this thread's agent made, so auto-fix leaves it to you."
+		return "The head commit isn't one this thread's agent made, so it's left to you."
 	case "auto_fix_off":
-		return "Auto-fix is off for this thread."
+		return "Sending failed checks to the agent is off for this thread."
 	case "max_attempts":
-		return fmt.Sprintf("Auto-fix stopped after %d attempts.", pr.Attempts)
+		return fmt.Sprintf("Loop stopped sending fixes after %d attempts.", pr.Attempts)
 	case "no_new_commit":
 		return "The last fix pushed no new commit."
 	case "same_failure":
@@ -358,7 +398,9 @@ func prReasonText(pr *statusPR) string {
 	case "infra_again":
 		return "The checks failed for runner reasons again after a re-run."
 	case "fix_sent":
-		return "Auto-fix sent the failure to the agent."
+		return "Loop sent the failure to the agent."
+	case "conflict_sent":
+		return "Loop sent the conflict to the agent."
 	case "fix_asked":
 		return "Fix it sent the failure to the agent."
 	case "alerted_elsewhere":

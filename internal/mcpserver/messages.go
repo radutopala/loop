@@ -38,11 +38,19 @@ func (s *Server) handleSendMessage(_ context.Context, _ *mcp.CallToolRequest, in
 		return errorResult("content is required"), nil, nil
 	}
 
-	data, _ := json.Marshal(map[string]string{
+	body := map[string]string{
 		"channel_id":      channelID,
 		"content":         input.Content,
 		"from_channel_id": s.channelID,
-	})
+	}
+	// Another channel's message meets its running agent the way the
+	// composer's send mode says (queued or added to the turn; never steering
+	// it). A message to the agent's own channel stays a follow-up turn: adding
+	// it would land in the very turn that sent it.
+	if channelID != s.channelID {
+		body["delivery"] = "chosen"
+	}
+	data, _ := json.Marshal(body)
 
 	if errResult, err := doAPICallNoBody(s, "POST", s.apiURL+"/api/messages", http.StatusNoContent, data); errResult != nil || err != nil {
 		return errResult, nil, err

@@ -215,10 +215,23 @@ func (s *GithubForgeSuite) TestMergeCommands() {
 func (s *GithubForgeSuite) TestUnresolvedThreads() {
 	cmd := "api graphql -f query=" + unresolvedThreadsQuery + " -F owner={owner} -F name={repo} -F number=7" +
 		" --jq .data.repository.pullRequest.reviewThreads.nodes"
-	r := &scriptRunner{out: map[string]string{cmd: `[{"id": "T1", "isResolved": false}, {"id": "T2", "isResolved": true}, {"id": "T3", "isResolved": false}]`}}
-	ids, err := NewClientWithRunner(r).UnresolvedThreads(context.Background(), s.ref)
+	r := &scriptRunner{out: map[string]string{cmd: `[
+		{"id": "T1", "isResolved": false, "path": "a.go", "line": 4, "comments": {"nodes": [
+			{"databaseId": 11, "author": {"login": "rev"}, "body": "why?", "url": "https://x/pull/7#discussion_r11", "createdAt": "2026-12-01T10:00:00Z"},
+			{"databaseId": 12, "author": null, "body": "ghost", "url": "https://x/pull/7#discussion_r12", "createdAt": "2026-12-01T11:00:00Z"}
+		]}},
+		{"id": "T2", "isResolved": true, "comments": {"nodes": [{"databaseId": 21}]}},
+		{"id": "T3", "isResolved": false, "comments": {"nodes": []}}
+	]`}}
+	threads, err := NewClientWithRunner(r).UnresolvedThreads(context.Background(), s.ref)
 	require.NoError(s.T(), err)
-	require.Equal(s.T(), []string{"T1", "T3"}, ids)
+	require.Equal(s.T(), []forge.ReviewThread{
+		{ID: "T1", Path: "a.go", Line: 4, Comments: []forge.ReviewComment{
+			{ID: "11", Author: "rev", AuthorID: "rev", Body: "why?", URL: "https://x/pull/7#discussion_r11", CreatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+			{ID: "12", Body: "ghost", URL: "https://x/pull/7#discussion_r12", CreatedAt: time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)},
+		}},
+		{ID: "T3"},
+	}, threads)
 
 	_, err = NewClientWithRunner(&scriptRunner{errs: map[string]error{cmd: errors.New("boom")}}).UnresolvedThreads(context.Background(), s.ref)
 	require.ErrorContains(s.T(), err, "boom")
@@ -226,6 +239,58 @@ func (s *GithubForgeSuite) TestUnresolvedThreads() {
 	require.ErrorContains(s.T(), err, "parsing gh review threads")
 	_, err = NewClientWithRunner(&scriptRunner{errs: map[string]error{"auth token --user u": errors.New("no user")}}).
 		UnresolvedThreads(context.Background(), forge.Ref{Dir: "/w", Account: "u", Number: 7})
+	require.ErrorContains(s.T(), err, "no user")
+}
+
+func (s *GithubForgeSuite) TestCanWrite() {
+	perm := func(login string) string {
+		return "api repos/{owner}/{repo}/collaborators/" + login + "/permission --jq .permission"
+	}
+	tests := []struct {
+		name  string
+		login string
+		out   string
+		err   error
+		want  bool
+		fails string
+	}{
+		{name: "admin", login: "a", out: "admin\n", want: true},
+		{name: "write", login: "a", out: "write\n", want: true},
+		{name: "read", login: "a", out: "read\n"},
+		{name: "none", login: "a", out: "none\n"},
+		{name: "not a user", login: "bot", err: errors.New("gh: bot is not a user (HTTP 404)")},
+		{name: "not found", login: "bot", err: errors.New("gh: Not Found")},
+		{name: "a deleted account", login: ""},
+		{name: "a login to escape", login: "a/b", out: "write", want: true},
+		{name: "api error", login: "a", err: errors.New("boom"), fails: "boom"},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			cmd := perm(strings.ReplaceAll(tc.login, "/", "%2F"))
+			r := &scriptRunner{out: map[string]string{cmd: tc.out}, errs: map[string]error{cmd: tc.err}}
+			got, err := NewClientWithRunner(r).CanWrite(context.Background(), s.ref, tc.login)
+			if tc.fails != "" {
+				require.ErrorContains(s.T(), err, tc.fails)
+				return
+			}
+			require.NoError(s.T(), err)
+			require.Equal(s.T(), tc.want, got)
+		})
+	}
+
+	r := &scriptRunner{out: map[string]string{perm("a"): "write"}}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := NewClientWithRunner(r)
+	c.now = func() time.Time { return now }
+	for range 2 {
+		ok, err := c.CanWrite(context.Background(), s.ref, "a")
+		require.NoError(s.T(), err)
+		require.True(s.T(), ok)
+	}
+	require.Len(s.T(), r.calls, 1, "cached")
+
+	_, err := NewClientWithRunner(&scriptRunner{errs: map[string]error{"auth token --user u": errors.New("no user")}}).
+		CanWrite(context.Background(), forge.Ref{Dir: "/w", Account: "u"}, "a")
 	require.ErrorContains(s.T(), err, "no user")
 }
 

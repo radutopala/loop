@@ -147,7 +147,10 @@ func (s *SchemaSuite) TestPRNestedObject() {
 	require.NotNil(s.T(), prop)
 	require.Equal(s.T(), "object", prop.Type)
 	require.Equal(s.T(), "PR", prop.XSection)
-	require.Equal(s.T(), true, prop.Properties["auto_fix"].Default)
+	events := prop.Properties["events"].Properties
+	require.Equal(s.T(), true, events[PREventChecksFailed].Properties["enabled"].Default)
+	require.Equal(s.T(), false, events[PREventConflict].Properties["enabled"].Default)
+	require.Equal(s.T(), "textarea", events[PREventComments].Properties["prompt"].XWidget)
 	require.Equal(s.T(), DefaultPRMaxAttempts, prop.Properties["max_attempts"].Default)
 	require.Equal(s.T(), DefaultPRPollSec, prop.Properties["poll_sec"].Default)
 	require.Equal(s.T(), []any{"", "squash", "merge", "rebase"}, prop.Properties["merge_method"].Enum)
@@ -369,6 +372,12 @@ func (s *SchemaSuite) TestDesktopNestedObject() {
 	require.NotNil(s.T(), pills)
 	require.Equal(s.T(), "array", pills.Type)
 	require.Equal(s.T(), []any{"gate", "rev", "ask", "plan", "trust", "ci", "conflict", "comment"}, pills.Items.Enum)
+
+	// The composer's send modes, as app/src/api/channels.ts MessageDelivery lists them.
+	sendMode := prop.Properties["send_mode"]
+	require.NotNil(s.T(), sendMode)
+	require.Equal(s.T(), []any{"queue", "add", "steer"}, sendMode.Enum)
+	require.Equal(s.T(), "queue", sendMode.Default)
 }
 
 func (s *SchemaSuite) TestGatesNestedObject() {

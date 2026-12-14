@@ -30,6 +30,9 @@ interface ThemeContextValue {
   /** The sidebar pill kinds turned off (desktop.hidden_pills). */
   hiddenPills: string[];
   setHiddenPills: (kinds: string[]) => void;
+  /** The composer's send mode (desktop.send_mode), unset until one is picked. */
+  sendMode?: string;
+  setSendMode: (mode: string | undefined) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
@@ -43,6 +46,7 @@ const ThemeContext = createContext<ThemeContextValue>({
   setIslands: () => {},
   hiddenPills: [],
   setHiddenPills: () => {},
+  setSendMode: () => {},
 });
 
 export function ThemeProvider({
@@ -51,6 +55,7 @@ export function ThemeProvider({
   initialFontSizes,
   initialIslands,
   initialHiddenPills,
+  initialSendMode,
   customThemes,
 }: {
   children: ReactNode;
@@ -58,6 +63,7 @@ export function ThemeProvider({
   initialFontSizes?: Partial<FontSizes>;
   initialIslands?: boolean;
   initialHiddenPills?: string[];
+  initialSendMode?: string;
   customThemes?: Record<string, ColorPalette>;
 }) {
   const allThemes = { ...builtinThemes, ...customThemes };
@@ -67,6 +73,7 @@ export function ThemeProvider({
   const [fontSizes, setFontSizes] = useState<FontSizes>({ ...DEFAULT_FONT_SIZES, ...initialFontSizes });
   const [islands, setIslands] = useState(initialIslands ?? true);
   const [hiddenPills, setHiddenPills] = useState<string[]>(initialHiddenPills ?? []);
+  const [sendMode, setSendMode] = useState<string | undefined>(initialSendMode);
 
   const baseColors = allThemes[themeName] ?? darkColors;
   const colors = islands
@@ -133,7 +140,9 @@ export function ThemeProvider({
   }, [themeName, colors, islands]);
 
   return (
-    <ThemeContext.Provider value={{ themeName, colors, setThemeName, availableThemes, fontSizes, setFontSizes, islands, setIslands, hiddenPills, setHiddenPills }}>{children}</ThemeContext.Provider>
+    <ThemeContext.Provider value={{ themeName, colors, setThemeName, availableThemes, fontSizes, setFontSizes, islands, setIslands, hiddenPills, setHiddenPills, sendMode, setSendMode }}>
+      {children}
+    </ThemeContext.Provider>
   );
 }
 

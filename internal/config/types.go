@@ -958,6 +958,10 @@ type DesktopConfig struct {
 	// HiddenPills are the sidebar pill kinds that neither show nor count as
 	// needing you.
 	HiddenPills []string `json:"hidden_pills,omitempty"`
+	// SendMode is how the composer delivers a message while a run is active:
+	// "queue" (the default), "add" or "steer". A send_message from another
+	// agent follows it too, reading "steer" as "add".
+	SendMode string `json:"send_mode,omitempty"`
 }
 
 // DesktopFontSizes holds per-area font size preferences.

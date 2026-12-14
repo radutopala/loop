@@ -104,7 +104,7 @@ export function Settings({
   initialSection,
   onProjectTrusted,
 }: SettingsProps) {
-  const { colors, setThemeName, setFontSizes, setIslands, setHiddenPills } = useTheme();
+  const { colors, setThemeName, setFontSizes, setIslands, setHiddenPills, setSendMode } = useTheme();
   const [daemonInfo, setDaemonInfo] = useState<DaemonInfo | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [schema, setSchema] = useState<ConfigSchema | null>(null);
@@ -275,13 +275,14 @@ export function Settings({
   };
 
   // applyDesktop applies a global config's desktop settings (theme, font
-  // sizes, islands, hidden sidebar pills) live.
+  // sizes, islands, hidden sidebar pills, the composer's send mode) live.
   const applyDesktop = (desktop: any) => {
     if (!desktop) return;
     setThemeName(desktop.theme || "dark");
     setFontSizes(desktop.font_sizes ? { ...DEFAULT_FONT_SIZES, ...desktop.font_sizes } : { ...DEFAULT_FONT_SIZES });
     setIslands(desktop.islands ?? false);
     setHiddenPills(desktop.hidden_pills ?? []);
+    setSendMode(desktop.send_mode);
   };
 
   // Re-fetches the global config into the forms, queued behind the saves.

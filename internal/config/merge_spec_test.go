@@ -467,7 +467,21 @@ var mergeFields = []mergeField{
 		apply: editorFlag(func(c *Config) (*bool, *string) { return &c.Editor.CodeIntelligence, &c.Editor.CodeIntelligenceFrom }), reason: "replaces the one below, and records the project as where it came from"},
 	{path: "editor.language_servers", kind: mergeOverlay, field: func(c *Config) any { return &c.Editor.LanguageServers }, global: `{"go": true, "rust": true}`, project: `{"rust": false, "python": false}`, worktree: `{"python": true}`},
 	{path: "editor.search_exclude", kind: mergePrepend, field: func(c *Config) any { return &c.Editor.SearchExclude }, global: `["g"]`, project: `["p"]`, worktree: `["w"]`},
-	{path: "pr.auto_fix", kind: mergeReplace, field: func(c *Config) any { return &c.PR.AutoFix }, global: `true`, project: `false`, worktree: `true`},
+	{path: "pr.events.checks_failed.enabled", kind: mergeReplace, field: func(c *Config) any { return &c.PR.Events.ChecksFailed.Enabled }, global: `true`, project: `false`, worktree: `true`},
+	{path: "pr.events.checks_failed.prompt", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.ChecksFailed.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.ChecksFailed }, false), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+	{path: "pr.events.checks_failed.prompt_path", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.ChecksFailed.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.ChecksFailed }, true), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+	{path: "pr.events.conflict.enabled", kind: mergeReplace, field: func(c *Config) any { return &c.PR.Events.Conflict.Enabled }, global: `false`, project: `true`, worktree: `false`},
+	{path: "pr.events.conflict.prompt", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.Conflict.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Conflict }, false), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+	{path: "pr.events.conflict.prompt_path", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.Conflict.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Conflict }, true), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+	{path: "pr.events.comments.enabled", kind: mergeReplace, field: func(c *Config) any { return &c.PR.Events.Comments.Enabled }, global: `false`, project: `true`, worktree: `false`},
+	{path: "pr.events.comments.prompt", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.Comments.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Comments }, false), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
+	{path: "pr.events.comments.prompt_path", kind: mergeCustom, field: func(c *Config) any { return &c.PR.Events.Comments.Prompt }, global: `"g"`, project: `"p"`, worktree: `"w"`,
+		apply: prEventText(func(c *Config) *PREventConfig { return &c.PR.Events.Comments }, true), reason: "replaces the text below, prompt or prompt_path, which the event keeps whole"},
 	{path: "pr.max_attempts", kind: mergeReplace, field: func(c *Config) any { return &c.PR.MaxAttempts }, global: `1`, project: `2`, worktree: `3`},
 	{path: "pr.merge_method", kind: mergeReplace, field: func(c *Config) any { return &c.PR.MergeMethod }, global: `"merge"`, project: `"squash"`, worktree: `"rebase"`},
 	{path: "pr.poll_sec", kind: mergeReplace, field: func(c *Config) any { return &c.PR.PollSec }, global: `1`, project: `2`, worktree: `3`},
@@ -689,5 +703,21 @@ func (s *MergeSpecSuite) TestMergeRulesCanFail() {
 			}
 			require.True(s.T(), caught, "the broken merge passes")
 		})
+	}
+}
+
+// prEventText sets a PR event's text from a layer: a prompt or prompt_path
+// replaces both, so the event never holds one of each. The global layer
+// sets prompt, so a project prompt_path is seen replacing it.
+func prEventText(event func(*Config) *PREventConfig, isPath bool) func(*Config, string, mergeLayer) {
+	return func(c *Config, raw string, _ mergeLayer) {
+		e := event(c)
+		text := decodeJSON[string](raw)
+		e.Prompt, e.PromptPath = "", ""
+		if isPath {
+			e.PromptPath = text
+		} else {
+			e.Prompt = text
+		}
 	}
 }

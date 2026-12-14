@@ -56,7 +56,7 @@ vi.mock("../../hooks/useEventStream", () => ({ useEventStream: vi.fn() }));
 
 // Settings applies a saved config's desktop settings through the theme
 // context's setters.
-const theme = vi.hoisted(() => ({ setThemeName: vi.fn(), setFontSizes: vi.fn(), setIslands: vi.fn(), setHiddenPills: vi.fn() }));
+const theme = vi.hoisted(() => ({ setThemeName: vi.fn(), setFontSizes: vi.fn(), setIslands: vi.fn(), setHiddenPills: vi.fn(), setSendMode: vi.fn() }));
 vi.mock("../../ThemeContext", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../../ThemeContext")>();
   const { darkColors: colors } = await import("../../theme");
@@ -351,6 +351,7 @@ describe("Settings", () => {
       expect(theme.setFontSizes).toHaveBeenCalledWith(DEFAULT_FONT_SIZES);
       expect(theme.setIslands).toHaveBeenCalledWith(false);
       expect(theme.setHiddenPills).toHaveBeenCalledWith([]);
+      expect(theme.setSendMode).toHaveBeenCalledWith(undefined);
       expect(globalMock).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     });
@@ -818,12 +819,13 @@ describe("Settings", () => {
       backupKeyMock.mockResolvedValue({ recipient: "age1", identity: "AGE-SECRET" } as never);
       const { user } = renderSettings({ initialSection: "Backup" });
       const btn = await screen.findByTestId("backup-create-key");
-      globalMock.mockResolvedValue(cfg({ desktop: { theme: "light", font_sizes: { chat: 20 }, islands: true, hidden_pills: ["pr"] } }));
+      globalMock.mockResolvedValue(cfg({ desktop: { theme: "light", font_sizes: { chat: 20 }, islands: true, hidden_pills: ["pr"], send_mode: "add" } }));
       await user.click(btn);
       await waitFor(() => expect(theme.setThemeName).toHaveBeenCalledWith("light"));
       expect(theme.setFontSizes).toHaveBeenCalledWith({ ...DEFAULT_FONT_SIZES, chat: 20 });
       expect(theme.setIslands).toHaveBeenCalledWith(true);
       expect(theme.setHiddenPills).toHaveBeenCalledWith(["pr"]);
+      expect(theme.setSendMode).toHaveBeenCalledWith("add");
     });
 
     it("re-fetches the config after a plugin toggle wrote it", async () => {

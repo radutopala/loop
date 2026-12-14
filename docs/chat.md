@@ -377,7 +377,9 @@ After sending, the textarea is cleared and re-focused via `requestAnimationFrame
 
 ### Send Mode (Queue, Add, Steer)
 
-While the agent is running, a small chip beside the send button selects what `Enter` does. Click the chip to pick one of the three modes; the choice is persisted in `localStorage` under `loop-send-mode`.
+While the agent is running, a small chip beside the send button selects what `Enter` does. Click the chip to pick one of the three modes; the choice is saved in the global config's [`desktop.send_mode`](configuration.md#desktop-electron-app), so every composer and window uses it, and Settings → Desktop edits it too. A mode picked before it moved there, kept in `localStorage` under `loop-send-mode`, is used until you pick one.
+
+A message another agent sends with [`send_message`](mcpserver.md) meets a running agent the same way: queued in Queue mode, added to its turn in Add mode. In Steer mode it is added, not steered, so one agent can't stop another's run. A `send_message` to the agent's own channel or thread is always queued, as a follow-up turn.
 
 | Mode | Behavior |
 |------|----------|

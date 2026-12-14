@@ -1,6 +1,6 @@
-import type { PRStatus } from "../api/pr";
+import type { PREvent, PREventSwitch, PRStatus } from "../api/pr";
 
-/** The author of the messages that send a CI failure to the agent. */
+/** The author of the messages the PR watcher sends the agent. */
 export const PR_AUTHOR_ID = "loop-pr";
 
 /** How the PR/MR chip reads: its color follows the tone. */
@@ -74,11 +74,11 @@ export function prConflictText(d: PRStatus): string {
 export function prReasonText(d: PRStatus): string {
   switch (d.reason) {
     case "not_agent_commit":
-      return "The head commit isn't one this thread's agent made, so auto-fix leaves it to you.";
+      return "The head commit isn't one this thread's agent made, so it's left to you.";
     case "auto_fix_off":
-      return "Auto-fix is off for this thread.";
+      return "Sending failed checks to the agent is off for this thread.";
     case "max_attempts":
-      return `Auto-fix stopped after ${d.attempts} attempts.`;
+      return `Loop stopped sending fixes after ${d.attempts} attempts.`;
     case "no_new_commit":
       return "The last fix pushed no new commit.";
     case "same_failure":
@@ -88,7 +88,9 @@ export function prReasonText(d: PRStatus): string {
     case "infra_again":
       return "The checks failed for runner reasons again after a re-run.";
     case "fix_sent":
-      return "Auto-fix sent the failure to the agent.";
+      return "Loop sent the failure to the agent.";
+    case "conflict_sent":
+      return "Loop sent the conflict to the agent.";
     case "fix_asked":
       return "Fix it sent the failure to the agent.";
     case "alerted_elsewhere":
@@ -113,19 +115,44 @@ export function prCanFix(d: PRStatus): boolean {
   return !d.merged && !d.closed && d.checks.failed > 0 && d.pr_attention !== "fixing";
 }
 
-/** The auto-fix toggle's label: the effective setting, and the config's when the thread overrides it. */
-export function prAutoFixLabel(d: PRStatus): string {
+const prEventNames: Record<PREvent, string> = {
+  checks_failed: "Send failed checks",
+  conflict: "Send conflicts",
+  comments: "Send review comments",
+};
+
+const prEventHints: Record<PREvent, string> = {
+  checks_failed: "Send failed checks\nWhen the checks fail on the agent's own commit, send the failures with their logs to the agent to fix.",
+  conflict: "Send conflicts\nWhen the PR/MR conflicts with its base on the agent's own commit, ask the agent to merge the base and resolve it.",
+  comments: "Send review comments\nSend new review comments from people who can push to the agent, once a review is done.",
+};
+
+/** A PR event's switch: the thread's, or off before the watcher has told it. */
+export function prEventSwitch(d: PRStatus, ev: PREvent): PREventSwitch {
+  return d.events?.[ev] ?? { enabled: false, default: false };
+}
+
+/** A PR event toggle's label: the effective setting, and the config's when the thread overrides it. */
+export function prEventLabel(d: PRStatus, ev: PREvent): string {
   const on = (v: boolean) => (v ? "on" : "off");
-  return d.auto_fix === d.auto_fix_default ? `Auto-fix failed checks: ${on(d.auto_fix)}` : `Auto-fix failed checks: ${on(d.auto_fix)} (default ${on(d.auto_fix_default)})`;
+  const sw = prEventSwitch(d, ev);
+  const label = `${prEventNames[ev]}: ${on(sw.enabled)}`;
+  return sw.enabled === sw.default ? label : `${label} (default ${on(sw.default)})`;
+}
+
+/** What a PR event's toggle does, for its hover. */
+export function prEventHint(ev: PREvent): string {
+  return prEventHints[ev];
 }
 
 /**
- * The auto-fix override that flips the toggle: back to the config's (null)
+ * The override that flips a PR event's toggle: back to the config's (null)
  * when that's what flipping gives, else the flipped value.
  */
-export function prAutoFixToggle(d: PRStatus): boolean | null {
-  const next = !d.auto_fix;
-  return next === d.auto_fix_default ? null : next;
+export function prEventToggle(d: PRStatus, ev: PREvent): boolean | null {
+  const sw = prEventSwitch(d, ev);
+  const next = !sw.enabled;
+  return next === sw.default ? null : next;
 }
 
 /** Whether a chat message is one the PR watcher sent the agent. */

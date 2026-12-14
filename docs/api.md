@@ -556,8 +556,8 @@ Send a message to a channel. When an orchestrator is configured, routes through 
 | `content`       | string | yes      | Message text |
 | `from_channel_id` | string | no     | Channel the message is sent from, for an owner token. Any other token's own channel replaces it. When it isn't `channel_id`, the message gets [origin tags](#message-tags). |
 | `mode`          | string | no       | Agent mode hint (e.g. `"plan"`) |
-| `delivery`      | string | no       | How the message meets an active run. `"queue"` (default) waits behind it. `"add"` writes the message into the turn the channel's [live session](chat.md#live-sessions) runs, which answers it in that turn. The row is stored first, untriggered and carrying the uuid its line is written with, so it shows in the [queue](#get-apichannelsidqueued) as `"adding": true` until the agent takes it in: then it is marked processed and moved to the end of the timeline ([`message.taken`](events.md#messagetaken)). If the session ends or restarts before that, or the daemon restarts, the row becomes an ordinary queued message ([`messages.requeued`](events.md#messagesrequeued)). With no live session, no turn running, a channel parked on an ask or plan card, or `mode` set, an added message is queued instead. `"steer"` cancels the active run and inserts this message with `priority = MaxQueuedPriority(channel_id) + 1` so it claims next ahead of any queued rows; queued rows are preserved (not deleted). Used by the chat UI's send modes and its "Deny with prompt" gate flow. |
-| `interrupt`     | bool   | no       | Older name for `"delivery": "steer"`, still accepted. With `delivery` set to `"queue"` or `"add"` it is a `400`. |
+| `delivery`      | string | no       | How the message meets an active run. `"queue"` (default) waits behind it. `"add"` writes the message into the turn the channel's [live session](chat.md#live-sessions) runs, which answers it in that turn. The row is stored first, untriggered and carrying the uuid its line is written with, so it shows in the [queue](#get-apichannelsidqueued) as `"adding": true` until the agent takes it in: then it is marked processed and moved to the end of the timeline ([`message.taken`](events.md#messagetaken)). If the session ends or restarts before that, or the daemon restarts, the row becomes an ordinary queued message ([`messages.requeued`](events.md#messagesrequeued)). With no live session, no turn running, a channel parked on an ask or plan card, or `mode` set, an added message is queued instead. `"steer"` cancels the active run and inserts this message with `priority = MaxQueuedPriority(channel_id) + 1` so it claims next ahead of any queued rows; queued rows are preserved (not deleted). `"chosen"` takes the [composer's send mode](chat.md#send-mode-queue-add-steer) from the global config's `desktop.send_mode`, with `"steer"` read as `"add"` and `"queue"` when it is unset or the config can't be read; the `send_message` MCP tool sends it for any channel but the agent's own. Used by the chat UI's send modes and its "Deny with prompt" gate flow. |
+| `interrupt`     | bool   | no       | Older name for `"delivery": "steer"`, still accepted. With `delivery` set to `"queue"`, `"add"` or `"chosen"` it is a `400`. |
 | `delay_seconds` | int    | no       | When `> 0`, holds the message back for that many seconds. The row is inserted with `not_before = now + delay_seconds` (unix seconds); `ClaimNextPending` skips it until then and a background poller drains the channel once it comes due. Takes precedence over `delivery` (steering or adding would be pointless if the message runs later). Set by the [`queue_message`](mcpserver.md) MCP tool. |
 
 **Response:** `204 No Content`, or with `delay_seconds > 0`, `200 OK` with the queued message's id, so the caller can remove it with [`DELETE /api/messages/{id}`](#delete-apimessagesid) before it runs:
@@ -573,7 +573,7 @@ Send a message to a channel. When an orchestrator is configured, routes through 
 - `delivery: "add"` routes through `HandleIncomingMessageAdded`, which sets `AddToTurn` on the incoming message for the orchestrator.
 - `delay_seconds > 0` routes through `HandleIncomingMessageDelayed` with a `msg_id` picked by the handler, which stamps `not_before` on the inserted row. Because the row is not yet due, the immediate drain claims nothing; the orchestrator's delay poller re-drains the channel once `not_before` passes (this also recovers pending delays across a daemon restart, since the drain is event-driven).
 
-**Errors:** `400` if `channel_id` or `content` is empty, `delivery` is not `"queue"`, `"add"` or `"steer"`, or it contradicts `interrupt`. `404` if the channel doesn't exist, for example because it was deleted. `501` if message sending is not configured and no handler is set.
+**Errors:** `400` if `channel_id` or `content` is empty, `delivery` is not `"queue"`, `"add"`, `"steer"` or `"chosen"`, or it contradicts `interrupt`. `404` if the channel doesn't exist, for example because it was deleted. `501` if message sending is not configured and no handler is set.
 
 ---
 
@@ -2540,8 +2540,11 @@ The status of the channel's PR/MR, as the last [`channel.pr`](events.md#channelp
     "merge_methods": ["squash", "merge"],
     "merge_method": "squash",
     "pr_attention": "fixing",
-    "auto_fix": true,
-    "auto_fix_default": true,
+    "events": {
+      "checks_failed": {"enabled": true, "default": true},
+      "conflict": {"enabled": false, "default": false},
+      "comments": {"enabled": true, "default": false}
+    },
     "attempts": 1,
     "max_attempts": 3,
     "reason": "fix_sent",
@@ -2555,7 +2558,7 @@ The status of the channel's PR/MR, as the last [`channel.pr`](events.md#channelp
 
 ### `POST /api/channels/{id}/pr/fix`
 
-Sends the PR/MR's current failure to the thread's agent now, whoever made the commit and whatever the auto-fix guards say. Returns `204`.
+Sends the PR/MR's current failure to the thread's agent now, whoever made the commit and whatever the guards say. Returns `204`.
 
 **Errors:** `404` when the branch has no PR/MR, `409` when no check failed (a merge conflict alone is never sent), `502` when the forge can't be read.
 
@@ -2576,18 +2579,18 @@ The tail of the log of a failed check, one of the `failed` the status last repor
 
 **Errors:** `404` when the branch has no PR/MR or `check` isn't one of the failed checks, `502` when the forge can't be read.
 
-### `PUT /api/channels/{id}/pr/auto-fix`
+### `PUT /api/channels/{id}/pr/events/{event}`
 
-Overrides `pr.auto_fix` for the thread. Returns `204`.
+Turns a [PR event](pr.md#events) on or off for the thread, overriding `pr.events.{event}.enabled`. `event` is `checks_failed`, `conflict` or `comments`. Returns `204`.
 
 **Request body:**
 ```json
-{"auto_fix": false}
+{"enabled": false}
 ```
 
 `null` drops the override, so the config's setting applies again.
 
-**Errors:** `400` for a malformed body, `502` when the setting can't be saved.
+**Errors:** `400` for a malformed body, `404` for an unknown event, `502` when the setting can't be saved.
 
 ### `POST /api/channels/{id}/pr/merge`
 

@@ -102,6 +102,8 @@ type Client struct {
 	// now is the clock the merge settings cache reads; nil is time.Now.
 	now      func() time.Time
 	settings forge.SettingsCache
+	// perms keeps who can push to each repo.
+	perms forge.Cache[bool]
 }
 
 // NewClient builds a Client backed by the real gh binary. proxyEnv, if

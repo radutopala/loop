@@ -16,6 +16,7 @@ function Probe() {
       <output aria-label="fonts">{JSON.stringify(t.fontSizes)}</output>
       <output aria-label="islands">{String(t.islands)}</output>
       <output aria-label="pills">{t.hiddenPills.join(",")}</output>
+      <output aria-label="send">{t.sendMode ?? ""}</output>
       <button type="button" onClick={() => t.setThemeName("light")}>
         light
       </button>
@@ -30,6 +31,9 @@ function Probe() {
       </button>
       <button type="button" onClick={() => t.setHiddenPills(["pr"])}>
         pills
+      </button>
+      <button type="button" onClick={() => t.setSendMode("steer")}>
+        send
       </button>
     </div>
   );
@@ -53,16 +57,17 @@ describe("ThemeContext", () => {
     expect(out("themes")).toBe("dark,light");
     expect(out("fonts")).toBe(JSON.stringify(DEFAULT_FONT_SIZES));
     expect(out("islands")).toBe("true");
-    for (const name of ["light", "fonts", "islands", "pills"]) await user.click(screen.getByRole("button", { name }));
+    for (const name of ["light", "fonts", "islands", "pills", "send"]) await user.click(screen.getByRole("button", { name }));
     expect(out("theme")).toBe("dark");
     expect(out("islands")).toBe("true");
     expect(out("pills")).toBe("");
+    expect(out("send")).toBe("");
   });
 
   it("starts from the initial values and persists the theme and islands", () => {
     const custom: ColorPalette = { ...lightColors, canvas: "#abcdef" };
     render(
-      <ThemeProvider initialTheme="mine" initialFontSizes={{ chat: 15 }} initialIslands={false} initialHiddenPills={["git"]} customThemes={{ mine: custom }}>
+      <ThemeProvider initialTheme="mine" initialFontSizes={{ chat: 15 }} initialIslands={false} initialHiddenPills={["git"]} initialSendMode="add" customThemes={{ mine: custom }}>
         <Probe />
       </ThemeProvider>,
     );
@@ -70,6 +75,7 @@ describe("ThemeContext", () => {
     expect(out("themes")).toBe([...Object.keys(builtinThemes), "mine"].join(","));
     expect(out("fonts")).toBe(JSON.stringify({ ...DEFAULT_FONT_SIZES, chat: 15 }));
     expect(out("pills")).toBe("git");
+    expect(out("send")).toBe("add");
     // Without islands the canvas is the plain background, with no rounding.
     expect(out("canvas")).toBe(custom.bg);
     expect(out("radius")).toBe("0");
@@ -109,6 +115,8 @@ describe("ThemeContext", () => {
     expect(out("islands")).toBe("false");
     await user.click(screen.getByRole("button", { name: "pills" }));
     expect(out("pills")).toBe("pr");
+    await user.click(screen.getByRole("button", { name: "send" }));
+    expect(out("send")).toBe("steer");
   });
 
   it("uses the dark colors for a theme name it doesn't know", async () => {

@@ -128,6 +128,7 @@ var migrationClasses = []migrationClass{
 	{description: "refresh container/ files: Chrome sidecar without HeadlessChrome in its user agent"},
 	{description: "refresh container/ files: basedpyright and tsgo for the editor's code intelligence"},
 	{description: "refresh container/ files: a channel's Docker shell history"},
+	{description: "move pr.auto_fix to pr.events.checks_failed.enabled"},
 }
 
 // --- generated trees ---

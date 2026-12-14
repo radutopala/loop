@@ -369,11 +369,15 @@ Both prompt fields empty (the default) uses the daemon's built-in default prompt
 
 #### PR watching
 
-How Loop watches a thread's PR/MR checks (see [pr.md](pr.md)).
+How Loop watches a thread's PR/MR, and which events on it send the agent a prompt (see [pr.md](pr.md)).
 
 ```jsonc
 "pr": {
-  "auto_fix": true,
+  "events": {
+    "checks_failed": {"enabled": true},
+    "conflict": {"enabled": false},
+    "comments": {"enabled": false, "prompt_path": "comments.md"}
+  },
   "max_attempts": 3,
   "merge_method": "squash",
   "poll_sec": 30,
@@ -383,8 +387,11 @@ How Loop watches a thread's PR/MR checks (see [pr.md](pr.md)).
 
 | Field | Type | Description |
 |---|---|---|
-| `auto_fix` | `bool` | Send a failure on a commit the thread's agent made back to that agent to fix. `true` by default. The Git panel's *Auto-fix* toggle overrides it per thread. With it off, a failure lights the thread's `ci` pill instead. |
-| `max_attempts` | `int` | Fixes a PR/MR gets before auto-fix stops and lights the `ci` pill (default `3`). The count resets when the checks pass. |
+| `events.checks_failed` | `object` | Failed checks on a commit the thread's agent made go to that agent to fix. `enabled` is `true` by default; with it off, a failure lights the thread's `ci` pill instead. |
+| `events.conflict` | `object` | A merge conflict with the base on the agent's commit goes to the agent, once per head. Off by default, which lights the `cnf` pill instead. |
+| `events.comments` | `object` | New review comments from people who can push go to the agent, once a review is done. Off by default. |
+| `events.*.prompt` / `events.*.prompt_path` | `string` | The event's own prompt: the text, or a file under `~/.loop/pr-events/`, not both. It's a Go template; see [Your own prompts](pr.md#your-own-prompts) for its fields. With neither, the built-in text is sent. The PR/MR tab's toggles override each `enabled` per thread. |
+| `max_attempts` | `int` | Failure and conflict prompts a PR/MR gets before they stop and the `ci` pill lights (default `3`). The count resets when the checks pass. |
 | `merge_method` | `string` | `squash`, `merge` or `rebase`: the method "merge when ready" and *Merge now* use when the repo allows it. Empty (the default) picks the first the repo allows, in that order. Any other value is ignored. |
 | `poll_sec` | `int` | Seconds between polls of a watched PR/MR (default `30`). |
 | `idle_poll_sec` | `int` | Seconds between polls of an open PR/MR that isn't watched (default `300`), to catch a merge conflict with its moving base. |
@@ -794,7 +801,8 @@ The desktop app's [editor](editor.md#editor-settings): whether the file tree fol
     "editor": 13,
     "panels": 12
   },
-  "hidden_pills": []
+  "hidden_pills": [],
+  "send_mode": "queue"
 }
 ```
 
@@ -805,6 +813,7 @@ The desktop app's [editor](editor.md#editor-settings): whether the file tree fol
 | `desktop.stop_daemon_on_quit` | `bool` | `false` | Uninstalls the daemon service on quit. Re-installed on next app launch. |
 | `desktop.font_sizes` | `object` | See above | Per-area font size overrides (in px). Keys: `sidebar`, `chat`, `terminal`, `editor`, `panels`. |
 | `desktop.hidden_pills` | `[]string` | `[]` | Sidebar pills that neither show nor count as [needing you](sidebar.md#showing-only-what-needs-you). Any of `gate`, `rev`, `ask`, `plan`, `trust`, `ci`, `conflict`, `comment`. Also set by right-clicking the sidebar's bell. |
+| `desktop.send_mode` | `string` | `"queue"` | How a message meets a running agent: `"queue"`, `"add"` or `"steer"` (see [Send Mode](chat.md#send-mode-queue-add-steer)). Also set from the composer's send chip. A message another agent sends with `send_message` follows it too, with `"steer"` read as `"add"`. |
 
 These settings are global-only (not available in project configs). Changes are applied live when saving the config — no restart required. `preview_tabs` and `auto_save_on_blur` were desktop settings before; they are [editor settings](#editor) now, and an upgrade moves them there.
 
@@ -862,7 +871,7 @@ Not all global fields are available in project configs. The following fields can
 | `github.mount_gh_config` | **Overrides** global value when set, once the project config is trusted. Set to `false`, it also drops the global mounts at `~/.config/gh`. |
 | `gitlab.glab_config_dir` / `gitlab.mount_glab_config` | Each **overrides** the global value when set, once the project config is trusted. `mount_glab_config: false` also drops the global mounts at `~/.config/glab-cli`. |
 | `review.enabled` / `review.prompt` / `review.prompt_path` / `review.verify` / `review.verify_prompt` / `review.max_iterations` / `review.update_base` | Each field **overrides** the global value only when explicitly set (see [Review](#review)). |
-| `pr.auto_fix` / `pr.max_attempts` / `pr.merge_method` / `pr.poll_sec` / `pr.idle_poll_sec` | Each field **overrides** the global value when set, once the project config is trusted: `auto_fix` when present, the counts when positive, `merge_method` when it's a known value (see [PR watching](#pr-watching)). |
+| `pr.events.*` / `pr.max_attempts` / `pr.merge_method` / `pr.poll_sec` / `pr.idle_poll_sec` | Each field **overrides** the global value when set, once the project config is trusted: an event's `enabled` when present, its `prompt` or `prompt_path` replacing the global one's text, the counts when positive, `merge_method` when it's a known value (see [PR watching](#pr-watching)). |
 | `learn.enabled` / `learn.min_turns` / `learn.model` / `learn.effort` / `learn.prompt` | Each field **overrides** the global value only when set: `enabled` and `min_turns` when present, the strings when non-empty (see [Learn](#learn)). |
 | `explain.enabled` / `explain.model` / `explain.effort` / `explain.prompt` | Each field **overrides** the global value only when set: `enabled` when present, the strings when non-empty (see [Explain](#explain)). |
 | `editor.*` | The flags and `tab_size` **override** the global value when set. The formatters are **added** before the global ones, once the project config is trusted (see [Format on save](editor.md#format-on-save)); the `search_exclude` globs are **added** to the global ones. |

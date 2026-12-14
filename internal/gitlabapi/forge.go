@@ -115,11 +115,28 @@ type glMR struct {
 	} `json:"head_pipeline"`
 }
 
-// glNote is a discussion's note, as far as resolving goes.
+// glNote is a discussion's note.
 type glNote struct {
-	Resolvable bool `json:"resolvable"`
-	Resolved   bool `json:"resolved"`
+	ID         int64  `json:"id"`
+	Body       string `json:"body"`
+	System     bool   `json:"system"`
+	Resolvable bool   `json:"resolvable"`
+	Resolved   bool   `json:"resolved"`
+	Author     struct {
+		ID       int64  `json:"id"`
+		Username string `json:"username"`
+	} `json:"author"`
+	CreatedAt time.Time `json:"created_at"`
+	Position  *struct {
+		NewPath string `json:"new_path"`
+		NewLine int    `json:"new_line"`
+		OldPath string `json:"old_path"`
+		OldLine int    `json:"old_line"`
+	} `json:"position"`
 }
+
+// developerAccess is the GitLab access level that can push.
+const developerAccess = 30
 
 // glJob is a pipeline job.
 type glJob struct {
@@ -274,9 +291,9 @@ func (c *Client) Rerun(ctx context.Context, ref forge.Ref, fc forge.FailedCheck)
 	return err
 }
 
-// UnresolvedThreads returns the ids of the MR's unresolved discussions,
-// among its first 100.
-func (c *Client) UnresolvedThreads(ctx context.Context, ref forge.Ref) ([]string, error) {
+// UnresolvedThreads returns the MR's unresolved discussions, among its
+// first 100, with their notes; system notes are left out.
+func (c *Client) UnresolvedThreads(ctx context.Context, ref forge.Ref) ([]forge.ReviewThread, error) {
 	pid, err := c.projectID(ctx, ref.Dir)
 	if err != nil {
 		return nil, err
@@ -292,13 +309,60 @@ func (c *Client) UnresolvedThreads(ctx context.Context, ref forge.Ref) ([]string
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, fmt.Errorf("parsing the merge request's discussions: %w", err)
 	}
-	var ids []string
+	var threads []forge.ReviewThread
 	for _, d := range raw {
-		if slices.ContainsFunc(d.Notes, func(n glNote) bool { return n.Resolvable && !n.Resolved }) {
-			ids = append(ids, d.ID)
+		if !slices.ContainsFunc(d.Notes, func(n glNote) bool { return n.Resolvable && !n.Resolved }) {
+			continue
 		}
+		th := forge.ReviewThread{ID: d.ID}
+		for _, n := range d.Notes {
+			if n.System {
+				continue
+			}
+			if th.Path == "" && n.Position != nil {
+				th.Path, th.Line = n.Position.NewPath, n.Position.NewLine
+				if th.Line == 0 { // a removed line
+					th.Path, th.Line = n.Position.OldPath, n.Position.OldLine
+				}
+			}
+			id := strconv.FormatInt(n.ID, 10)
+			rc := forge.ReviewComment{ID: id, Author: n.Author.Username, AuthorID: strconv.FormatInt(n.Author.ID, 10), Body: n.Body, CreatedAt: n.CreatedAt}
+			if ref.URL != "" {
+				rc.URL = ref.URL + "#note_" + id
+			}
+			th.Comments = append(th.Comments, rc)
+		}
+		threads = append(threads, th)
 	}
-	return ids, nil
+	return threads, nil
+}
+
+// CanWrite reports whether the user, by id, can push to the project:
+// Developer or above, directly or through a group. Reused for ten minutes.
+func (c *Client) CanWrite(ctx context.Context, ref forge.Ref, userID string) (bool, error) {
+	if _, err := strconv.ParseInt(userID, 10, 64); err != nil {
+		return false, nil
+	}
+	pid, err := c.projectID(ctx, ref.Dir)
+	if err != nil {
+		return false, err
+	}
+	return c.perms.Get(pid+"\x00"+ref.Account+"\x00"+userID, c.clock(), func() (bool, error) {
+		out, err := c.api(ctx, ref, "", fmt.Sprintf("projects/%s/members/all/%s", pid, userID))
+		if err != nil {
+			if strings.Contains(err.Error(), "404") {
+				return false, nil // not a member
+			}
+			return false, err
+		}
+		var raw struct {
+			AccessLevel int `json:"access_level"`
+		}
+		if err := json.Unmarshal(out, &raw); err != nil {
+			return false, fmt.Errorf("parsing the project member: %w", err)
+		}
+		return raw.AccessLevel >= developerAccess, nil
+	})
 }
 
 // MergeSettings returns the project's merge methods: squash unless the

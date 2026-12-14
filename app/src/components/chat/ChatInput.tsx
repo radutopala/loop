@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchComposerHistory, resolveAsk, resolvePlan } from "../../api/channels";
-import { fetchShortcuts, type PromptShortcut } from "../../api/configApi";
+import { fetchShortcuts, type PromptShortcut, setGlobalConfigValue } from "../../api/configApi";
 import { type FileSearchResult, type RootEntry, searchFiles } from "../../api/files";
 import { resolveGateApproval, sendCommand, sendMessage } from "../../api/loopApi";
 import { editPrompt } from "../../api/promptEdit";
@@ -12,6 +12,7 @@ import type { ColorPalette } from "../../theme";
 import { fonts } from "../../theme";
 import type { Message } from "../../types";
 import { firstClipboardImage, uploadPastedImage } from "../../utils/clipboardImage";
+import { logErr } from "../../utils/log";
 import { storageGetJSON, storageSetJSON } from "../../utils/storage";
 import { AgentConfigPill } from "./AgentConfigPill";
 import { ComposerSwitchPills } from "./ComposerSwitchPills";
@@ -295,7 +296,7 @@ export function ChatInput({
   onDismissEditNotice,
   suggestion,
 }: ChatInputProps) {
-  const { colors } = useTheme();
+  const { colors, sendMode: savedSendMode, setSendMode: saveSendMode } = useTheme();
   const { styles, modeStyles, commandStyles, mentionStyles } = useMemo(
     () => ({
       styles: buildInputStyles(colors),
@@ -326,7 +327,11 @@ export function ChatInput({
   // Set while the # the button typed is all the composer holds, so closing
   // the picker without picking takes it back out.
   const buttonHashRef = useRef(false);
-  const [sendMode, setSendMode] = useState<SendMode>(() => normalizeSendMode(storageGetJSON<string>(SEND_MODE_KEY)));
+  // The send mode lives in the global config (desktop.send_mode), where an
+  // agent's send_message reads it too, and follows it when Settings changes
+  // it. A mode only this browser stored is the fallback until one is picked.
+  const [localSendMode, setLocalSendMode] = useState<SendMode>(() => normalizeSendMode(storageGetJSON<string>(SEND_MODE_KEY)));
+  const sendMode = savedSendMode === undefined ? localSendMode : normalizeSendMode(savedSendMode);
   const [showSendMenu, setShowSendMenu] = useState(false);
   // Optimistic stop: flip to true on stop press, so the UI updates instantly
   // without waiting for the backend round-trip. Reset when isRunning prop changes.
@@ -535,11 +540,16 @@ export function ChatInput({
     if (quotedMessage) inputRef.current?.focus();
   }, [quotedMessage]);
 
-  const changeSendMode = useCallback((m: SendMode) => {
-    setSendMode(m);
-    storageSetJSON(SEND_MODE_KEY, m);
-    setShowSendMenu(false);
-  }, []);
+  const changeSendMode = useCallback(
+    (m: SendMode) => {
+      setLocalSendMode(m);
+      saveSendMode(m);
+      storageSetJSON(SEND_MODE_KEY, m);
+      setGlobalConfigValue(["desktop", "send_mode"], m).catch(logErr("saving the send mode"));
+      setShowSendMenu(false);
+    },
+    [saveSendMode],
+  );
 
   // A lone ⌘ tap (Ctrl elsewhere) in the composer cycles Queue → Add → Steer.
   const modifierTap = useRef(new ModifierTap(navigator.platform.includes("Mac") ? "Meta" : "Control"));

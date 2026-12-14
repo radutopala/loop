@@ -29,7 +29,7 @@ type PRFlags struct {
 const (
 	// PRReasonNotAgent: the head isn't a commit the thread's agent made.
 	PRReasonNotAgent = "not_agent_commit"
-	// PRReasonAutoFixOff: auto-fix is off for the thread.
+	// PRReasonAutoFixOff: the checks_failed event is off for the thread.
 	PRReasonAutoFixOff = "auto_fix_off"
 	// PRReasonMaxAttempts: the fixes sent reached ci.max_attempts.
 	PRReasonMaxAttempts = "max_attempts"
@@ -45,13 +45,22 @@ const (
 	PRReasonFixSent = "fix_sent"
 	// PRReasonFixAsked: the owner sent the failure to the agent.
 	PRReasonFixAsked = "fix_asked"
+	// PRReasonConflictSent: the conflict with the base went to the agent.
+	PRReasonConflictSent = "conflict_sent"
 	// PRReasonElsewhere: another thread sharing the PR/MR shows the failure.
 	PRReasonElsewhere = "alerted_elsewhere"
 )
 
+// PREventSwitch is whether a PR event sends the thread's agent a prompt:
+// Enabled for the thread, Default as configured.
+type PREventSwitch struct {
+	Enabled bool `json:"enabled"`
+	Default bool `json:"default"`
+}
+
 // PREventData is the payload for channel.pr events: the status of the thread's
-// PR (Kind "pr") or MR (Kind "mr"). AutoFix is the effective auto-fix
-// setting, AutoFixDefault the config's. MergeArmed is the method "merge
+// PR (Kind "pr") or MR (Kind "mr"). Events are the thread's PR event
+// switches, by event name. MergeArmed is the method "merge
 // when ready" was armed with, MergeMethod the one a merge would use now.
 // Reason says why the watcher acted as it did on a failure (a PRReason*),
 // and CheckoutSHA is the commit the thread's checkout is on.
@@ -59,29 +68,28 @@ const (
 // when set, is a new failure the owner is told of in a notification; a
 // merge conflict and review threads show in the sidebar and PR/MR tab only.
 type PREventData struct {
-	ChannelID         string              `json:"channel_id"`
-	Kind              string              `json:"kind"`
-	Number            int                 `json:"number"`
-	URL               string              `json:"url,omitempty"`
-	Title             string              `json:"title,omitempty"`
-	HeadSHA           string              `json:"head_sha"`
-	BaseRef           string              `json:"base_ref,omitempty"`
-	Checks            forge.CheckSummary  `json:"checks"`
-	Failed            []forge.FailedCheck `json:"failed,omitempty"`
-	MergeState        string              `json:"merge_state"`
-	AutoMerge         bool                `json:"auto_merge"`
-	Merged            bool                `json:"merged,omitempty"`
-	Closed            bool                `json:"closed,omitempty"`
-	MergeArmed        string              `json:"merge_armed,omitempty"`
-	MergeMethods      []string            `json:"merge_methods,omitempty"`
-	MergeMethod       string              `json:"merge_method,omitempty"`
-	Attention         string              `json:"pr_attention"`
-	AutoFix           bool                `json:"auto_fix"`
-	AutoFixDefault    bool                `json:"auto_fix_default"`
-	Attempts          int                 `json:"attempts"`
-	MaxAttempts       int                 `json:"max_attempts"`
-	Reason            string              `json:"reason,omitempty"`
-	CheckoutSHA       string              `json:"checkout_sha,omitempty"`
-	UnresolvedThreads int                 `json:"unresolved_threads,omitempty"`
-	Alert             string              `json:"alert,omitempty"`
+	ChannelID         string                   `json:"channel_id"`
+	Kind              string                   `json:"kind"`
+	Number            int                      `json:"number"`
+	URL               string                   `json:"url,omitempty"`
+	Title             string                   `json:"title,omitempty"`
+	HeadSHA           string                   `json:"head_sha"`
+	BaseRef           string                   `json:"base_ref,omitempty"`
+	Checks            forge.CheckSummary       `json:"checks"`
+	Failed            []forge.FailedCheck      `json:"failed,omitempty"`
+	MergeState        string                   `json:"merge_state"`
+	AutoMerge         bool                     `json:"auto_merge"`
+	Merged            bool                     `json:"merged,omitempty"`
+	Closed            bool                     `json:"closed,omitempty"`
+	MergeArmed        string                   `json:"merge_armed,omitempty"`
+	MergeMethods      []string                 `json:"merge_methods,omitempty"`
+	MergeMethod       string                   `json:"merge_method,omitempty"`
+	Attention         string                   `json:"pr_attention"`
+	Events            map[string]PREventSwitch `json:"events,omitempty"`
+	Attempts          int                      `json:"attempts"`
+	MaxAttempts       int                      `json:"max_attempts"`
+	Reason            string                   `json:"reason,omitempty"`
+	CheckoutSHA       string                   `json:"checkout_sha,omitempty"`
+	UnresolvedThreads int                      `json:"unresolved_threads,omitempty"`
+	Alert             string                   `json:"alert,omitempty"`
 }

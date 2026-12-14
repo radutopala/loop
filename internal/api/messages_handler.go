@@ -24,7 +24,9 @@ type sendMessageRequest struct {
 	Mode          string `json:"mode,omitempty"`
 	// Delivery says how the message meets an active run: "queue" (the
 	// default) waits behind it, "add" goes into its running turn, "steer"
-	// cancels it and runs next.
+	// cancels it and runs next. "chosen" takes the composer's send mode
+	// (desktop.send_mode), reading "steer" as "add": the send_message MCP tool
+	// uses it, so another agent's message never stops the run it lands in.
 	Delivery string `json:"delivery,omitempty"`
 	// Interrupt is the older name for delivery "steer", still accepted.
 	Interrupt bool `json:"interrupt,omitempty"`
@@ -40,6 +42,8 @@ const (
 	deliveryQueue = "queue"
 	deliveryAdd   = "add"
 	deliverySteer = "steer"
+	// deliveryChosen resolves to the composer's send mode, see chosenDelivery.
+	deliveryChosen = "chosen"
 )
 
 // delivery resolves the request's delivery, reading interrupt as "steer".
@@ -54,10 +58,23 @@ func (req *sendMessageRequest) delivery() (string, bool) {
 		return deliveryQueue, true
 	case deliverySteer:
 		return deliverySteer, true
-	case deliveryQueue, deliveryAdd:
+	case deliveryQueue, deliveryAdd, deliveryChosen:
 		return req.Delivery, !req.Interrupt
 	}
 	return "", false
+}
+
+// chosenDelivery is the delivery the composer's send mode (desktop.send_mode)
+// picks for a message from another agent: "add" for add and steer, "queue"
+// otherwise, including when the global config can't be loaded.
+func (s *Server) chosenDelivery() string {
+	if cfg := s.configs.merged("", ""); cfg != nil {
+		switch cfg.Desktop.SendMode {
+		case deliveryAdd, deliverySteer:
+			return deliveryAdd
+		}
+	}
+	return deliveryQueue
 }
 
 // queuedMessageResponse answers a delayed send with the queued message's id,
@@ -82,8 +99,12 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	delivery, ok := req.delivery()
 	if !ok {
-		http.Error(w, `delivery must be "queue", "add" or "steer", and agree with interrupt`, http.StatusBadRequest)
+		http.Error(w, `delivery must be "queue", "add", "steer" or "chosen", and agree with interrupt`, http.StatusBadRequest)
 		return
+	}
+
+	if delivery == deliveryChosen {
+		delivery = s.chosenDelivery()
 	}
 
 	tags := s.originTags(r.Context(), req.FromChannelID, req.ChannelID)

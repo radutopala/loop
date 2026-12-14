@@ -754,6 +754,18 @@ var migrations = []migration{
 		SELECT channel_id, branch, pr, checked_at, checked_at FROM channel_prs WHERE true
 		ON CONFLICT(channel_id) DO UPDATE SET branch = excluded.branch, pr = excluded.pr, checked_at = excluded.checked_at`),
 	sqlMigration(`DROP TABLE channel_prs`),
+	// Failed checks are one of the PR events that send the agent a prompt:
+	// a thread's on/off for each is in event_overrides, as JSON, and its
+	// auto-fix override moves there. conflict_sent_sha is the head a
+	// conflict prompt went out on, comments_sent_at the newest review
+	// comment sent and comments_seen_at the newest the last poll saw.
+	sqlMigration(`ALTER TABLE pr_state ADD COLUMN event_overrides TEXT NOT NULL DEFAULT ''`),
+	sqlMigration(`UPDATE pr_state SET event_overrides = json_object('checks_failed', json(CASE WHEN auto_fix_override THEN 'true' ELSE 'false' END))
+		WHERE auto_fix_override IS NOT NULL`),
+	sqlMigration(`ALTER TABLE pr_state DROP COLUMN auto_fix_override`),
+	sqlMigration(`ALTER TABLE pr_state ADD COLUMN conflict_sent_sha TEXT NOT NULL DEFAULT ''`),
+	sqlMigration(`ALTER TABLE pr_state ADD COLUMN comments_sent_at DATETIME`),
+	sqlMigration(`ALTER TABLE pr_state ADD COLUMN comments_seen_at DATETIME`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

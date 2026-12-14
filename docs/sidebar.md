@@ -230,8 +230,8 @@ Hovering a channel, thread or worktree thread shows a popup beside the row (`Row
 | **path** | The row's directory. For a worktree thread, that's the worktree's checkout. |
 | **branch** | The checked-out branch, e.g. `main`, picked out in the theme's accent color. A worktree thread adds the branch it was cut from, e.g. `worktree/fix (from main)`. A detached checkout shows `detached`. |
 | **pr** | The [pull request](#pull-request) open on the branch, e.g. `#42 Fix the login (open)`. Left out when there's none. |
-| **ci** | Why the `ci` or `ci…` pill is lit: the failing count and checks, then why auto-fix acted as it did, e.g. `✗ 2 failing (lint, test) The head commit isn't one this thread's agent made, so auto-fix leaves it to you.`, or `agent fixing`. |
-| **conflict** | Why the `cnf` pill is lit: `with main yours to resolve`. |
+| **ci** | Why the `ci` or `ci…` pill is lit: the failing count and checks, then why the watcher acted as it did, e.g. `✗ 2 failing (lint, test) The head commit isn't one this thread's agent made, so it's left to you.`, or `agent fixing`. |
+| **conflict** | Why the `cnf` pill is lit: `with main yours to resolve`, or, while the agent was sent the conflict and the `ci…` pill shows, `with main agent fixing`. |
 | **cmt** | Why the `cmt` pill is lit: `2 unresolved review threads`. |
 | **commit** | The short commit hash and its subject line. |
 | **sync** | How far the branch is from its base (worktree threads) and its upstream, e.g. `↑3 ↓1 vs main · ↑1 vs origin/main`, or `even with main`. |

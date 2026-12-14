@@ -15,7 +15,11 @@ import (
 // the PR/MR it last saw; AgentSHAs are the commits the thread's agent made,
 // recorded before a PR exists too. Attempts counts the fixes sent for the
 // current failure streak, LastFailedSHA and LastLogHash the failure the last
-// fix was for. AutoFix overrides the config's auto_fix when set. MergeArmed
+// fix was for. EventOverrides turn PR events (config.PREvents) on or off
+// for the thread, over the config. ConflictSentSHA is the head a conflict
+// prompt was sent on, "" once the conflict is gone; CommentsSentAt is when
+// the newest review comment sent was made, CommentsSeenAt the newest the
+// last poll saw. MergeArmed
 // is the merge method the owner armed, MergeVia whether the forge ("forge")
 // or Loop ("loop") merges and ArmedSHA the head it was armed on. Attention
 // is "", "failed", "fixing" or "conflict"; Reason says why, and Failed are the failed
@@ -32,7 +36,10 @@ type PRState struct {
 	Attempts        int
 	LastFailedSHA   string
 	LastLogHash     string
-	AutoFix         *bool
+	EventOverrides  map[string]bool
+	ConflictSentSHA string
+	CommentsSentAt  time.Time
+	CommentsSeenAt  time.Time
 	MergeArmed      string
 	MergeVia        string
 	ArmedSHA        string
@@ -53,28 +60,27 @@ type PRState struct {
 // prStateWriteColumns are the columns SavePRState writes; prStateColumns
 // adds the lookup's.
 const (
-	prStateWriteColumns = `channel_id, forge, number, agent_shas, attempts, last_failed_sha, last_log_hash, auto_fix_override, merge_armed, merge_via, armed_sha, attention, watching, infra_retried_sha, reason, failed, open, threads, title, updated_at`
+	prStateWriteColumns = `channel_id, forge, number, agent_shas, attempts, last_failed_sha, last_log_hash, event_overrides, conflict_sent_sha, comments_sent_at, comments_seen_at, merge_armed, merge_via, armed_sha, attention, watching, infra_retried_sha, reason, failed, open, threads, title, updated_at`
 	prStateColumns      = prStateWriteColumns + `, branch, pr, checked_at`
 )
 
 // SavePRState stores st, replacing the channel's row.
 func (s *SQLiteStore) SavePRState(ctx context.Context, st *PRState) error {
-	var autoFix sql.NullBool
-	if st.AutoFix != nil {
-		autoFix = sql.NullBool{Bool: *st.AutoFix, Valid: true}
-	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO pr_state (`+prStateWriteColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO pr_state (`+prStateWriteColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(channel_id) DO UPDATE SET
 		   forge = excluded.forge, number = excluded.number, agent_shas = excluded.agent_shas,
 		   attempts = excluded.attempts, last_failed_sha = excluded.last_failed_sha,
-		   last_log_hash = excluded.last_log_hash, auto_fix_override = excluded.auto_fix_override,
+		   last_log_hash = excluded.last_log_hash, event_overrides = excluded.event_overrides,
+		   conflict_sent_sha = excluded.conflict_sent_sha, comments_sent_at = excluded.comments_sent_at,
+		   comments_seen_at = excluded.comments_seen_at,
 		   merge_armed = excluded.merge_armed, merge_via = excluded.merge_via, armed_sha = excluded.armed_sha,
 		   attention = excluded.attention, watching = excluded.watching,
 		   infra_retried_sha = excluded.infra_retried_sha, reason = excluded.reason,
 		   failed = excluded.failed, open = excluded.open, threads = excluded.threads, title = excluded.title, updated_at = excluded.updated_at`,
 		st.ChannelID, st.Forge, st.Number, strings.Join(st.AgentSHAs, "\n"), st.Attempts,
-		st.LastFailedSHA, st.LastLogHash, autoFix, st.MergeArmed, st.MergeVia, st.ArmedSHA,
+		st.LastFailedSHA, st.LastLogHash, overridesJSON(st.EventOverrides), st.ConflictSentSHA,
+		nullTime(st.CommentsSentAt), nullTime(st.CommentsSeenAt), st.MergeArmed, st.MergeVia, st.ArmedSHA,
 		st.Attention, st.Watching, st.InfraRetriedSHA, st.Reason, failedJSON(st.Failed), st.Open, strings.Join(st.Threads, "\n"), st.Title, s.nowFunc(),
 	)
 	return err
@@ -124,15 +130,19 @@ func (s *SQLiteStore) ListPRStates(ctx context.Context) ([]*PRState, error) {
 
 func scanPRState(r interface{ Scan(...any) error }) (*PRState, error) {
 	var st PRState
-	var shas, failed, threads string
-	var autoFix sql.NullBool
-	var checked sql.NullTime
+	var shas, failed, threads, overrides string
+	var checked, sent, seen sql.NullTime
 	if err := r.Scan(&st.ChannelID, &st.Forge, &st.Number, &shas, &st.Attempts, &st.LastFailedSHA,
-		&st.LastLogHash, &autoFix, &st.MergeArmed, &st.MergeVia, &st.ArmedSHA, &st.Attention, &st.Watching,
+		&st.LastLogHash, &overrides, &st.ConflictSentSHA, &sent, &seen, &st.MergeArmed, &st.MergeVia, &st.ArmedSHA, &st.Attention, &st.Watching,
 		&st.InfraRetriedSHA, &st.Reason, &failed, &st.Open, &threads, &st.Title, &st.UpdatedAt, &st.Branch, &st.PR, &checked); err != nil {
 		return nil, err
 	}
-	st.CheckedAt = checked.Time
+	st.CheckedAt, st.CommentsSentAt, st.CommentsSeenAt = checked.Time, sent.Time, seen.Time
+	if overrides != "" {
+		// A row that doesn't parse reads as no overrides: the config's
+		// switches apply.
+		_ = json.Unmarshal([]byte(overrides), &st.EventOverrides)
+	}
 	if failed != "" {
 		// A row that doesn't parse reads as no failed checks: the next poll
 		// lists them again.
@@ -144,9 +154,6 @@ func scanPRState(r interface{ Scan(...any) error }) (*PRState, error) {
 	if threads != "" {
 		st.Threads = strings.Split(threads, "\n")
 	}
-	if autoFix.Valid {
-		st.AutoFix = &autoFix.Bool
-	}
 	return &st, nil
 }
 
@@ -156,5 +163,14 @@ func failedJSON(fcs []forge.FailedCheck) string {
 		return ""
 	}
 	b, _ := json.Marshal(fcs) // a slice of plain structs always marshals
+	return string(b)
+}
+
+// overridesJSON is the event overrides as stored, "" for none.
+func overridesJSON(o map[string]bool) string {
+	if len(o) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(o) // a map of bools always marshals
 	return string(b)
 }
