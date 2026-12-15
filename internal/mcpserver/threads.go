@@ -158,14 +158,21 @@ func (s *Server) handleForkThread(_ context.Context, _ *mcp.CallToolRequest, inp
 }
 
 type renameThreadInput struct {
-	ThreadID string `json:"thread_id" jsonschema:"required,The ID of the thread to rename"`
+	ThreadID string `json:"thread_id,omitempty" jsonschema:"The ID of the thread or channel to rename; defaults to the current thread"`
 	Name     string `json:"name" jsonschema:"required,New display name for the thread"`
 }
 
+// handleRenameThread renames the given thread or channel, or without one the
+// thread this agent runs in: an ID the agent recalls from earlier in its
+// session may be another's, as when the session began in the parent channel.
 func (s *Server) handleRenameThread(_ context.Context, _ *mcp.CallToolRequest, input renameThreadInput) (*mcp.CallToolResult, any, error) {
-	s.logger.Info("mcp tool call", "tool", "rename_thread", "thread_id", input.ThreadID)
+	threadID := input.ThreadID
+	if threadID == "" {
+		threadID = s.channelID
+	}
+	s.logger.Info("mcp tool call", "tool", "rename_thread", "thread_id", threadID)
 
-	if input.ThreadID == "" {
+	if threadID == "" {
 		return errorResult("thread_id is required"), nil, nil
 	}
 	if input.Name == "" {
@@ -173,13 +180,13 @@ func (s *Server) handleRenameThread(_ context.Context, _ *mcp.CallToolRequest, i
 	}
 
 	data, _ := json.Marshal(map[string]string{"name": input.Name})
-	if errResult, err := doAPICallNoBody(s, "POST", fmt.Sprintf("%s/api/channels/%s/rename", s.apiURL, input.ThreadID), http.StatusOK, data); errResult != nil || err != nil {
+	if errResult, err := doAPICallNoBody(s, "POST", fmt.Sprintf("%s/api/channels/%s/rename", s.apiURL, threadID), http.StatusOK, data); errResult != nil || err != nil {
 		return errResult, nil, err
 	}
 
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{
-			&mcp.TextContent{Text: fmt.Sprintf("Thread %s renamed to %q successfully.", input.ThreadID, input.Name)},
+			&mcp.TextContent{Text: fmt.Sprintf("Thread %s renamed to %q successfully.", threadID, input.Name)},
 		},
 	}, nil, nil
 }
