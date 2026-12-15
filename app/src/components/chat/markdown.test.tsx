@@ -192,6 +192,49 @@ describe("MarkdownContent", () => {
       expect(block.querySelector("pre div")).toBeNull();
     });
 
+    it("opens a block larger, its lines wrapped, and closes it on Esc, the close button or a click outside", async () => {
+      const long = "x".repeat(400);
+      const { user } = renderMarkdown("```go\n" + long + "\nshort\n```");
+      const block = screen.getByTestId("code-block");
+      const expand = within(block).getByRole("button", { name: "Open larger" });
+      expect(opacity(expand)).toBe("0");
+      await user.hover(block);
+      expect(opacity(expand)).toBe("1");
+
+      const openViewer = async () => {
+        await user.click(expand);
+        return screen.getByRole("dialog", { name: "go code" });
+      };
+
+      let viewer = await openViewer();
+      expect(viewer.querySelector("code")?.textContent).toBe(`${long}\nshort`);
+      expect(viewer.querySelector("pre")?.style.whiteSpace).toBe("pre-wrap");
+      expect(viewer.parentElement).toBe(screen.getByTestId("code-viewer-backdrop"));
+      expect(block.contains(viewer)).toBe(false); // portalled out of the bubble
+      await user.click(within(viewer).getByRole("button", { name: "Copy as text" }));
+      expect(await navigator.clipboard.readText()).toBe(`${long}\nshort`);
+      await user.click(viewer); // inside the panel: stays open
+      expect(screen.getByTestId("code-viewer")).toBeTruthy();
+      fireEvent.keyDown(window, { key: "a" });
+      expect(screen.getByTestId("code-viewer")).toBeTruthy();
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByTestId("code-viewer")).toBeNull();
+
+      viewer = await openViewer();
+      await user.click(within(viewer).getByTestId("code-viewer-close"));
+      expect(screen.queryByTestId("code-viewer")).toBeNull();
+
+      await openViewer();
+      await user.click(screen.getByTestId("code-viewer-backdrop"));
+      expect(screen.queryByTestId("code-viewer")).toBeNull();
+    });
+
+    it("names a block without a language plainly when opened larger", async () => {
+      const { user } = renderMarkdown("```\nline\n```");
+      await user.click(screen.getByRole("button", { name: "Open larger" }));
+      expect(screen.getByRole("dialog", { name: "Code" }).querySelector("code")?.textContent).toBe("line");
+    });
+
     it("renders a closed component fence as a chat component", () => {
       renderMarkdown("```loop-component chart Sales\n<p>hi</p>\n```");
       const component = screen.getByTestId("chat-component");
