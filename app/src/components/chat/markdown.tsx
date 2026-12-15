@@ -1,12 +1,13 @@
 import "katex/dist/katex.min.css";
 import "./math.css";
-import { useContext, useState } from "react";
+import { useCallback, useContext, useState } from "react";
 import { useTheme } from "../../ThemeContext";
 import { BARE_URL, trimUrl } from "../../utils/bareUrl";
 import { codeSpanPath, findCandidatePaths, markdownFileTarget } from "../../utils/fileLinks";
 import { inAppHref } from "../../utils/messageLinks";
 import { CopyButton } from "../shared/CopyButton";
 import { ChatComponent } from "./ChatComponent";
+import { CodeViewer, expandIcon } from "./CodeViewer";
 import { buildMessageStyles, ChannelContext } from "./chatShared";
 import { codeToFence, codeToHTML } from "./codeBlock";
 import { parseComponentInfo, readFence } from "./componentFence";
@@ -237,26 +238,59 @@ function MarkdownTable({
 }
 
 /**
- * A fenced code block with two hover-revealed copy buttons in a gutter on its
- * right, as tables have:
+ * A fenced code block with hover-revealed buttons in a gutter on its right:
+ * two copy buttons, as tables have,
  *
  *   - the text, as is, for pasting where it's used (a shell, a message box);
  *   - a code block: the fence as text, for anywhere that speaks markdown, with
  *     a <pre><code> block alongside as rich text, for targets that keep a
- *     block's monospace only from HTML (Teams, docs, mail).
+ *     block's monospace only from HTML (Teams, docs, mail);
+ *
+ * and one that opens the block larger, its lines wrapped, for reading a block
+ * too wide or too long for the chat in full.
  */
 function CodeBlock({ body, info, s }: { body: string; info: string; s: Record<string, React.CSSProperties> }) {
+  const { colors } = useTheme();
   const [hovered, setHovered] = useState(false);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   return (
     // The right padding is the buttons' gutter, so they never cover the code;
-    // minHeight keeps the lower one off whatever follows a one-line block.
-    <div data-testid="code-block" style={{ position: "relative", paddingRight: 24, minHeight: 54 }} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    // minHeight keeps the lowest one off whatever follows a one-line block.
+    <div data-testid="code-block" style={{ position: "relative", paddingRight: 24, minHeight: 77 }} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <CopyButton text={body} visible={hovered} title="Copy as text" style={{ position: "absolute", top: 8, right: 0 }} />
       <CopyButton text={codeToFence(body, info)} html={codeToHTML(body, info)} icon={markupIcon} visible={hovered} title="Copy as code block" style={{ position: "absolute", top: 31, right: 0 }} />
+      <button
+        type="button"
+        data-testid="code-block-expand"
+        aria-label="Open larger"
+        onClick={() => setOpen(true)}
+        style={{
+          position: "absolute",
+          top: 54,
+          right: 0,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 20,
+          height: 20,
+          padding: 0,
+          background: "none",
+          border: "none",
+          borderRadius: 4,
+          cursor: "pointer",
+          color: colors.textDim,
+          opacity: hovered ? 1 : 0,
+          transition: "opacity 0.12s ease",
+        }}
+      >
+        {expandIcon}
+      </button>
       <pre style={s.codeBlock}>
         {info && <div style={s.codeLang}>{info}</div>}
         <code>{body}</code>
       </pre>
+      {open && <CodeViewer body={body} info={info} codeStyle={s.codeBlock!} onClose={close} />}
     </div>
   );
 }
