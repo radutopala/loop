@@ -166,19 +166,23 @@ describe("ThreadItem", () => {
     });
   });
 
-  it.each<[string, Partial<Props>, Partial<Channel>, string]>([
-    ["its container", {}, { container_running: true }, "auto"],
-    ["its agent", {}, { agent_running: true }, "auto"],
-    ["the chat store", { isRunningMapRef: { current: new Map([["t1", "running"]]) } }, {}, "auto"],
-    ["its agent beside a diff", {}, { agent_running: true, diff_additions: 1 }, "4px"],
-    ["its agent beside a deletion", {}, { agent_running: true, diff_deletions: 1 }, "4px"],
-    ["its agent beside a pill", { pillsRef: pillsRef([["gate", ["t1"]]]) }, { agent_running: true }, "4px"],
-    ["its agent on an unread row", { unreadIdsRef: { current: new Set(["t1"]) } }, { agent_running: true }, "4px"],
-  ])("shows a running dot from %s", (_, props, fields, margin) => {
+  it.each<[string, Partial<Props>, Partial<Channel>, string, string]>([
+    ["its container", {}, { container_running: true }, "auto", "sidebar-thread-container"],
+    ["its agent", {}, { agent_running: true }, "auto", "sidebar-thread-working"],
+    ["a review", {}, { review_running: true }, "4px", "sidebar-thread-working"],
+    ["the chat store", { isRunningMapRef: { current: new Map([["t1", "running"]]) } }, {}, "auto", "sidebar-thread-working"],
+    ["its agent beside a diff", {}, { agent_running: true, diff_additions: 1 }, "4px", "sidebar-thread-working"],
+    ["its agent beside a deletion", {}, { agent_running: true, diff_deletions: 1 }, "4px", "sidebar-thread-working"],
+    ["its agent beside a pill", { pillsRef: pillsRef([["gate", ["t1"]]]) }, { agent_running: true }, "4px", "sidebar-thread-working"],
+    ["its agent on an unread row", { unreadIdsRef: { current: new Set(["t1"]) } }, { agent_running: true }, "4px", "sidebar-thread-working"],
+    ["its container beside a diff", {}, { container_running: true, diff_additions: 1 }, "4px", "sidebar-thread-container"],
+  ])("shows it's running from %s", (_, props, fields, margin, testId) => {
     renderThread({ ...props, thread: thread(fields) });
-    const running = dots().filter((d) => d.style.backgroundColor === css(darkColors.active));
-    expect(running).toHaveLength(1);
-    expect(running[0]!.style.marginLeft).toBe(margin);
+    const shown = screen.getByTestId(testId);
+    expect(shown.style.marginLeft).toBe(margin);
+    // Working turns a spinner; a container alone is a still dot.
+    expect(shown.style.animation).toBe(testId === "sidebar-thread-working" ? "spin 1s linear infinite" : "");
+    expect(screen.queryByTestId(testId === "sidebar-thread-working" ? "sidebar-thread-container" : "sidebar-thread-working")).toBeNull();
   });
 
   describe("select mode", () => {

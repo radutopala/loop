@@ -12,6 +12,7 @@ import { NewThreadInput } from "./NewThreadInput";
 import type { PillKind } from "./pills";
 import { fixingPill, pluginBadgeTitle, REVIEWING_PILL, useShownPills } from "./pills";
 import { RowInfoPopup } from "./RowInfoPopup";
+import { RunningSpinner } from "./RunningSpinner";
 import { useExpandToSelected, useRevealSelected } from "./reveal";
 import { SidebarWorktreeButton } from "./SidebarWorktreeButton";
 import { PillDeck, RollupPills, StatusPill } from "./StatusPill";
@@ -247,16 +248,21 @@ export function ChannelItem({
               background={selected ? colors.selectedBg : colors.sidebar}
             />
           )}
-          {(channel.container_running || channel.agent_running || isRunningMapRef?.current?.get(channel.id) || channel.review_running) && (
-            <span
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: "50%",
-                backgroundColor: colors.active,
-                flexShrink: 0,
-              }}
-            />
+          {channel.agent_running || isRunningMapRef?.current?.get(channel.id) || channel.review_running ? (
+            <RunningSpinner color={colors.active} testId="sidebar-channel-working" />
+          ) : (
+            channel.container_running && (
+              <span
+                data-testid="sidebar-channel-container"
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: "50%",
+                  backgroundColor: colors.active,
+                  flexShrink: 0,
+                }}
+              />
+            )
           )}
           {(channel.diff_additions > 0 || channel.diff_deletions > 0) && (
             <span style={{ flexShrink: 0, fontSize: 9, fontFamily: fonts.mono, marginLeft: "auto" }}>

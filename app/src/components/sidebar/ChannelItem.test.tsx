@@ -103,13 +103,15 @@ describe("ChannelItem", () => {
     expect(pillLabels()).toEqual([]);
   });
 
-  it.each<[string, Partial<Props>, Partial<Channel>]>([
-    ["its container", {}, { container_running: true }],
-    ["its agent", {}, { agent_running: true }],
-    ["the chat store", { isRunningMapRef: { current: new Map([["c1", "running"]]) } }, {}],
-  ])("shows a running dot from %s", (_, props, fields) => {
+  it.each<[string, Partial<Props>, Partial<Channel>, string]>([
+    ["its container", {}, { container_running: true }, "sidebar-channel-container"],
+    ["its agent", {}, { agent_running: true, container_running: true }, "sidebar-channel-working"],
+    ["a review", {}, { review_running: true }, "sidebar-channel-working"],
+    ["the chat store", { isRunningMapRef: { current: new Map([["c1", "running"]]) } }, {}, "sidebar-channel-working"],
+  ])("shows it's running from %s", (_, props, fields, testId) => {
     renderItem({ ...props, channel: project(fields) });
-    expect(runningDots()).toHaveLength(1);
+    expect(screen.getByTestId(testId)).toBeTruthy();
+    expect(screen.queryByTestId(testId === "sidebar-channel-working" ? "sidebar-channel-container" : "sidebar-channel-working")).toBeNull();
   });
 
   it("shows no running dot when idle", () => {
