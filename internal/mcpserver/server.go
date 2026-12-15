@@ -167,12 +167,12 @@ func New(channelID, apiURL, authorID string, httpClient HTTPClient, logger *slog
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "rename_thread",
-		Description: "Rename a thread or channel's display name. Only updates the name — sessions and directory are preserved.",
+		Description: "Rename a thread or channel's display name. Only updates the name — sessions and directory are preserved. thread_id is optional — omit it to rename the thread this agent is running in; pass one only to rename another thread or channel, since an ID from earlier in the session may not be this thread's.",
 	}, s.handleRenameThread)
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "set_thread_description",
-		Description: "Set a thread or worktree thread's description: a line or two on what it's for, shown when hovering it in the desktop app's sidebar. thread_id is optional — omit it to describe the thread this agent is running in. An empty description clears it. At most 500 characters.",
+		Description: "Set a thread or worktree thread's description: a line or two on what it's for, shown when hovering it in the desktop app's sidebar. thread_id is optional — omit it to describe the thread this agent is running in; pass one only to describe another thread, since an ID from earlier in the session may not be this thread's. An empty description clears it. At most 500 characters.",
 	}, s.handleSetThreadDescription)
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{

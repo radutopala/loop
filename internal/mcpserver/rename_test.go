@@ -11,31 +11,55 @@ import (
 
 // --- rename_thread ---
 
-func (s *MCPServerSuite) TestRenameThreadSuccess() {
-	s.httpClient.doFunc = func(req *http.Request) (*http.Response, error) {
-		require.Equal(s.T(), "POST", req.Method)
-		require.Contains(s.T(), req.URL.String(), "/api/channels/thread-1/rename")
-		body, _ := io.ReadAll(req.Body)
-		require.Contains(s.T(), string(body), `"name":"my-new-name"`)
-		return jsonResponse(http.StatusOK, `{"channel_id":"thread-1","name":"my-new-name"}`), nil
+func (s *MCPServerSuite) TestRenameThread() {
+	tests := []struct {
+		name     string
+		args     map[string]any
+		wantPath string
+		wantText string
+	}{
+		{
+			name:     "given thread",
+			args:     map[string]any{"thread_id": "thread-1", "name": "my-new-name"},
+			wantPath: "/api/channels/thread-1/rename",
+			wantText: `Thread thread-1 renamed to "my-new-name" successfully.`,
+		},
+		{
+			name:     "defaults to the current thread",
+			args:     map[string]any{"name": "my-new-name"},
+			wantPath: "/api/channels/test-channel/rename",
+			wantText: `Thread test-channel renamed to "my-new-name" successfully.`,
+		},
+		{
+			name:     "an empty thread_id is the current thread",
+			args:     map[string]any{"thread_id": "", "name": "my-new-name"},
+			wantPath: "/api/channels/test-channel/rename",
+			wantText: `Thread test-channel renamed to "my-new-name" successfully.`,
+		},
 	}
-
-	text, isError := s.callTool("rename_thread", map[string]any{
-		"thread_id": "thread-1",
-		"name":      "my-new-name",
-	})
-	require.False(s.T(), isError)
-	require.Contains(s.T(), text, "thread-1")
-	require.Contains(s.T(), text, "my-new-name")
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.httpClient.doFunc = func(req *http.Request) (*http.Response, error) {
+				require.Equal(s.T(), "POST", req.Method)
+				require.Equal(s.T(), tt.wantPath, req.URL.Path)
+				body, _ := io.ReadAll(req.Body)
+				require.JSONEq(s.T(), `{"name":"my-new-name"}`, string(body))
+				return jsonResponse(http.StatusOK, `{}`), nil
+			}
+			text, isError := s.callTool("rename_thread", tt.args)
+			require.False(s.T(), isError, text)
+			require.Equal(s.T(), tt.wantText, text)
+		})
+	}
 }
 
-func (s *MCPServerSuite) TestRenameThreadEmptyID() {
-	text, isError := s.callTool("rename_thread", map[string]any{
-		"thread_id": "",
-		"name":      "my-new-name",
-	})
-	require.True(s.T(), isError)
-	require.Contains(s.T(), text, "thread_id is required")
+// A server with no thread of its own and no thread_id has nothing to rename.
+func (s *MCPServerSuite) TestRenameThreadNoThread() {
+	srv := New("", "http://localhost:8222", "", s.httpClient, nil)
+	res, _, err := srv.handleRenameThread(context.Background(), nil, renameThreadInput{Name: "x"})
+	require.NoError(s.T(), err)
+	require.True(s.T(), res.IsError)
+	require.Contains(s.T(), res.Content[0].(*mcp.TextContent).Text, "thread_id is required")
 }
 
 func (s *MCPServerSuite) TestRenameThreadEmptyName() {
