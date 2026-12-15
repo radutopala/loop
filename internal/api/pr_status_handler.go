@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -124,6 +125,44 @@ func (s *Server) ChannelHead(ctx context.Context, channelID string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// PullCheckout moves the channel's checkout from commit from to commit to,
+// fetched from its branch's remote: a head the forge made, such as Loop's
+// update of the branch with its base. Uncommitted changes are kept, and
+// it fails rather than lose one; it fails too when the checkout is no
+// longer at from.
+func (s *Server) PullCheckout(ctx context.Context, channelID, from, to string) error {
+	ch, err := s.store.GetChannel(ctx, channelID)
+	if err != nil {
+		return err
+	}
+	if ch == nil {
+		return errors.New("no such channel")
+	}
+	dir := channelDir(ch, s.loopDir)
+	branch := gitBranch(ctx, dir)
+	if branch == "" || branch == "HEAD" {
+		return errors.New("the checkout is on no branch")
+	}
+	if head := s.ChannelHead(ctx, channelID); head != from {
+		return fmt.Errorf("the checkout moved to %s", head)
+	}
+	remote := "origin"
+	if out, err := gitutil.Command(ctx, dir, "config", "branch."+branch+".remote").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
+		remote = strings.TrimSpace(string(out))
+	}
+	steps := [][]string{
+		{"fetch", "--quiet", remote, "refs/heads/" + branch},
+		{"rev-parse", "--verify", "--quiet", to + "^{commit}"},
+		{"reset", "--keep", to},
+	}
+	for _, args := range steps {
+		if out, err := gitutil.Command(ctx, dir, args...).CombinedOutput(); err != nil {
+			return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
 }
 
 // prStatusResponse is GET /api/channels/{id}/pr/status: the status of the channel's

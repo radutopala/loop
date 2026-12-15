@@ -102,6 +102,17 @@ describe("PRPanel", () => {
     expect(openSpy).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["main", "the latest main"],
+    [undefined, "the latest base"],
+  ])("says a checkout behind Loop's update of %s is behind", (base_ref, want) => {
+    renderPanel(status({ head_sha: "abcdef1234", checkout_sha: "1234567890", checkout_updated: true, base_ref }));
+    const text = screen.getByTestId("git-panel-pr-stale").textContent;
+    expect(text).toContain("1234567, behind the head");
+    expect(text).toContain(want);
+    expect(text).not.toContain("pushed from elsewhere");
+  });
+
   it("summarises checks, head, threads, staleness, reason and attempts", async () => {
     renderPanel(
       failing({
@@ -116,7 +127,7 @@ describe("PRPanel", () => {
     expect(screen.getByText("2/6 passed · 1 failed · 1 running · 2 skipped")).toBeTruthy();
     expect(screen.getByText("abcdef1")).toBeTruthy();
     expect(screen.getByTestId("git-panel-pr-threads").textContent).toBe("2 unresolved review threads");
-    expect(screen.getByTestId("git-panel-pr-stale").textContent).toContain("1234567");
+    expect(screen.getByTestId("git-panel-pr-stale").textContent).toContain("pushed from elsewhere");
     expect(screen.getByTestId("git-panel-pr-reason").textContent).toBe("Sending failed checks to the agent is off for this thread.");
     expect(screen.getByText("Fix attempts: 1/3")).toBeTruthy();
     await userEvent.click(screen.getByTestId("git-panel-pr-threads"));

@@ -63,7 +63,9 @@ type PREventSwitch struct {
 // switches, by event name. MergeArmed is the method "merge
 // when ready" was armed with, MergeMethod the one a merge would use now.
 // Reason says why the watcher acted as it did on a failure (a PRReason*),
-// and CheckoutSHA is the commit the thread's checkout is on.
+// and CheckoutSHA is the commit the thread's checkout is on. CheckoutUpdated
+// is set when the checkout is on the commit Loop updated with the base, and
+// so is behind the head that update made.
 // UnresolvedThreads counts the PR/MR's unresolved review threads. Alert,
 // when set, is a new failure the owner is told of in a notification; a
 // merge conflict and review threads show in the sidebar and PR/MR tab only.
@@ -92,6 +94,7 @@ type PREventData struct {
 	MaxAttempts       int                      `json:"max_attempts"`
 	Reason            string                   `json:"reason,omitempty"`
 	CheckoutSHA       string                   `json:"checkout_sha,omitempty"`
+	CheckoutUpdated   bool                     `json:"checkout_updated,omitempty"`
 	UnresolvedThreads int                      `json:"unresolved_threads,omitempty"`
 	Alert             string                   `json:"alert,omitempty"`
 	LogID             int64                    `json:"log_id,omitempty"`
