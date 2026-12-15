@@ -73,6 +73,9 @@ type Deps struct {
 	Resolve func(ctx context.Context, channelID string) (*Target, error)
 	// Head returns the commit the thread's checkout is on, "" if unknown.
 	Head func(ctx context.Context, channelID string) string
+	// Pull moves the thread's checkout from commit from to commit to,
+	// fetched from the branch's remote, keeping uncommitted changes.
+	Pull func(ctx context.Context, channelID, from, to string) error
 	// Forges are the forges by Target kind.
 	Forges map[string]forge.Forge
 	Store  Store
@@ -112,7 +115,8 @@ type entry struct {
 	commit     string    // the checkout's last seen commit
 	fix        int
 	last       *events.PREventData
-	logID      int64 // the newest PR log entry this run added
+	logID      int64  // the newest PR log entry this run added
+	pulled     string // the head of Loop's update last pulled into the checkout
 }
 
 // Watcher polls the CI of the threads it watches. A thread is watched while
@@ -410,6 +414,7 @@ func (w *Watcher) poll(ctx context.Context, channelID string, e *entry) (bool, t
 		}
 	}
 	if st.Open {
+		w.pullUpdate(ctx, e, st, ci)
 		w.update(ctx, e, t, f, ci, st, agent)
 		if threads, ok := w.threads(ctx, t, f, st); ok {
 			w.comments(ctx, e, t, f, ci, st, threads, agent)
@@ -711,6 +716,7 @@ func (w *Watcher) eventData(ctx context.Context, t *Target, f forge.Forge, st *d
 		CheckoutSHA:       w.Head(ctx, st.ChannelID),
 		UnresolvedThreads: len(st.Threads),
 	}
+	d.CheckoutUpdated = checkoutUpdated(st, d.CheckoutSHA, ci.HeadSHA)
 	if !ci.Merged && !ci.Closed {
 		if s, err := f.MergeSettings(ctx, t.Ref); err == nil {
 			d.MergeMethods = s.Methods

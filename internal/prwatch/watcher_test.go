@@ -193,6 +193,8 @@ type WatcherSuite struct {
 	target      *Target
 	resolveErr  error
 	head        string
+	pullErr     error
+	pulls       []string
 	prompts     map[string]string
 	promptFiles map[string]string
 	promptErr   error
@@ -220,12 +222,19 @@ func (s *WatcherSuite) setup(kind string) {
 	s.kind = kind
 	s.target = &Target{Kind: kind, Ref: forge.Ref{Dir: "/w", Number: 12}, URL: "https://example.com/pr/12", PR: config.DefaultPRConfig()}
 	s.resolveErr = nil
-	s.head = ""
+	s.head, s.pullErr, s.pulls = "", nil, nil
 	s.prompts, s.promptFiles, s.promptErr = map[string]string{}, map[string]string{}, nil
 	s.enqueued, s.notices, s.broadcasts = nil, nil, nil
 	s.w = New(Deps{
 		Resolve: func(context.Context, string) (*Target, error) { return s.target, s.resolveErr },
 		Head:    func(context.Context, string) string { return s.head },
+		Pull: func(_ context.Context, _, from, to string) error {
+			s.pulls = append(s.pulls, from+".."+to)
+			if s.pullErr == nil {
+				s.head = to
+			}
+			return s.pullErr
+		},
 		ReadPrompt: func(event string, _ config.PREventConfig) (string, string, error) {
 			return s.prompts[event], s.promptFiles[event], s.promptErr
 		},

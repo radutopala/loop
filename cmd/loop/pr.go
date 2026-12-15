@@ -33,6 +33,7 @@ func prDeps(srv *api.Server, store db.Store, cs prwatch.Store, hub *api.EventsHu
 	return prwatch.Deps{
 		Resolve: srv.PRTarget,
 		Head:    srv.ChannelHead,
+		Pull:    srv.PullCheckout,
 		Forges:  forges,
 		Store:   cs,
 		Enqueue: func(ctx context.Context, channelID, content string) string {

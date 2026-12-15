@@ -179,6 +179,41 @@ func adoptUpdate(st *db.PRState, ci *forge.Status) {
 	st.UpdatedFromSHA = ""
 }
 
+// pullUpdate pulls the head Loop's update made into the thread's checkout,
+// once per head, while the agent is idle: the checkout is then where the
+// agent left it, at the head updated. A pull that fails is told in the
+// thread, for the owner to pull.
+func (w *Watcher) pullUpdate(ctx context.Context, e *entry, st *db.PRState, ci *forge.Status) {
+	w.mu.Lock()
+	tried := e.pulled == ci.HeadSHA
+	w.mu.Unlock()
+	if tried || w.busy(e) {
+		return
+	}
+	from := w.Head(ctx, st.ChannelID)
+	if !checkoutUpdated(st, from, ci.HeadSHA) {
+		return
+	}
+	w.mu.Lock()
+	e.pulled = ci.HeadSHA
+	w.mu.Unlock()
+	if err := w.Pull(ctx, st.ChannelID, from, ci.HeadSHA); err != nil {
+		w.Logger.Warn("pr: pulling the update into the checkout", "channel_id", st.ChannelID, "error", err)
+		w.notice(ctx, st, config.PREventBehind, ci.HeadSHA, fmt.Sprintf("Pulling the update into the checkout failed: %v", err))
+		return
+	}
+	w.record(ctx, st, config.PREventBehind, ci.HeadSHA, "Loop pulled the update into the checkout.", "")
+}
+
+// checkoutUpdated reports whether the checkout is on the commit Loop updated
+// with the base, and head is the commit that update made: the checkout is
+// behind only because of Loop's update, which adoptUpdate counted as the
+// agent's.
+func checkoutUpdated(st *db.PRState, checkout, head string) bool {
+	return checkout != "" && checkout != head && checkout == st.UpdateSentSHA &&
+		slices.Contains(st.AgentSHAs, head)
+}
+
 // clearConflict forgets the conflict sent once the forge reports the
 // PR/MR doesn't conflict. Unknown doesn't count: GitHub reports it while
 // it works the merge state out, after a push.

@@ -68,6 +68,8 @@ export interface PRStatus {
   reason?: PRReason;
   /** The commit the thread's checkout is at. */
   checkout_sha?: string;
+  /** The checkout is on the commit Loop updated with the base, so it's behind only because of that update. */
+  checkout_updated?: boolean;
   /** The PR/MR's unresolved review threads. */
   unresolved_threads?: number;
   /** A new failure the owner is told of; a merge conflict and review threads show in the sidebar and PR/MR tab only. */

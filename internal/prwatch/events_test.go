@@ -343,6 +343,7 @@ func (s *WatcherSuite) TestBehind() {
 		s.Run(kind, func() {
 			s.setup(kind)
 			s.settings()
+			s.head = "h1"
 			s.store.put(db.PRState{ChannelID: ch, Forge: kind, Number: 12, AgentSHAs: []string{"h1"},
 				EventOverrides: map[string]bool{config.PREventBehind: true}, MergeArmed: "squash", MergeVia: viaLoop, ArmedSHA: "h1"})
 			s.behindPR("h1").Twice()
@@ -370,7 +371,69 @@ func (s *WatcherSuite) TestBehind() {
 			require.Equal(s.T(), "squash", st.MergeArmed)
 			require.Equal(s.T(), "h2", st.ArmedSHA)
 			require.Len(s.T(), s.notices, 1)
+			// The update is pulled into the checkout, which is at the head.
+			require.Equal(s.T(), []string{"h1..h2"}, s.pulls)
+			require.Equal(s.T(), "behind: Loop pulled the update into the checkout. ()", s.store.logged()[1])
+			b := s.lastBroadcast()
+			require.Equal(s.T(), "h2", b.CheckoutSHA)
+			require.False(s.T(), b.CheckoutUpdated)
 			s.forge.AssertExpectations(s.T())
+		})
+	}
+}
+
+// TestPullUpdate waits for the agent to be idle, pulls a head once and
+// tells the thread of a pull that failed.
+func (s *WatcherSuite) TestPullUpdate() {
+	s.settings()
+	s.head = "h1"
+	s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, AgentSHAs: []string{"h1", "h2"}, UpdateSentSHA: "h1"})
+
+	// The agent runs: not yet, and the tab says the checkout is behind.
+	s.setRunning(true)
+	s.ci("h2", pending).Once()
+	s.poll()
+	require.Empty(s.T(), s.pulls)
+	require.True(s.T(), s.lastBroadcast().CheckoutUpdated)
+
+	s.setRunning(false)
+	s.pullErr = errors.New("git reset: local changes")
+	s.ci("h2", pending).Twice()
+	s.poll()
+	s.poll()
+	require.Equal(s.T(), []string{"h1..h2"}, s.pulls, "tried once per head")
+	require.Equal(s.T(), []string{"Pulling the update into the checkout failed: git reset: local changes"}, s.notices)
+	require.Equal(s.T(), []string{"behind: Pulling the update into the checkout failed: git reset: local changes (n1)"}, s.store.logged())
+	require.True(s.T(), s.lastBroadcast().CheckoutUpdated)
+
+	// A checkout elsewhere than the commit updated is left be.
+	s.head = "local"
+	s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, AgentSHAs: []string{"h1", "h3"}, UpdateSentSHA: "h1"})
+	s.ci("h3", pending).Once()
+	s.poll()
+	require.Len(s.T(), s.pulls, 1)
+	s.forge.AssertExpectations(s.T())
+}
+
+// TestCheckoutUpdated tells a checkout behind Loop's update from one at
+// another commit.
+func (s *WatcherSuite) TestCheckoutUpdated() {
+	st := &db.PRState{UpdateSentSHA: "h1", AgentSHAs: []string{"h1", "h2"}}
+	tests := []struct {
+		name     string
+		checkout string
+		head     string
+		want     bool
+	}{
+		{name: "behind Loop's update", checkout: "h1", head: "h2", want: true},
+		{name: "checkout unknown", checkout: "", head: "h2"},
+		{name: "at the head", checkout: "h1", head: "h1"},
+		{name: "on another commit", checkout: "local", head: "h2"},
+		{name: "head pushed from elsewhere", checkout: "h1", head: "other"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			require.Equal(s.T(), tt.want, checkoutUpdated(st, tt.checkout, tt.head))
 		})
 	}
 }

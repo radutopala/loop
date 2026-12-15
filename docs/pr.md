@@ -71,6 +71,8 @@ Where the base requires a PR/MR to be up to date before it merges, the `behind` 
 
 The update is for a head the thread's agent made, once per head, and waits while the agent runs. A conflict is left to the `conflict` event and a PR/MR the forge would merge as it is is left be. The thread gets a notice of the update, or of why it failed. The head the update makes counts as the agent's, so failed checks on it go to the agent and **Merge when ready** stays armed. The agent gets no prompt, and an update doesn't count toward `pr.max_attempts`.
 
+Once the forge shows the update's head, Loop pulls it into the thread's checkout while the agent is idle, so the agent's next commit builds on it: it fetches the branch from its remote and moves the checkout to the head with `git reset --keep`, keeping uncommitted changes. It pulls only a checkout still at the commit it updated, once per head, and leaves it be when an uncommitted change would be lost; the thread then gets a notice of why, and the [Git panel](#the-git-panel) says the checkout is behind.
+
 ### A known limit
 
 A `checks_failed` prompt of your own that starts a [workflow](workflows.md) instead of fixing in the thread looks, to the guards, like a fix that pushed nothing, so the next failure stops the fixes.
@@ -119,7 +121,7 @@ Each poll of an open PR/MR also counts its unresolved review threads: GitHub rev
 When the thread's branch has a PR/MR, the Git panel gets a **PR** tab (**MR** on GitLab). Its label carries the state, so it reads from any other tab: `PR ⚠` (a merge conflict), `PR ✗ 2`, `PR ◌ 3/7`, `PR ✓`, `PR merged` or `PR closed`. The tab shows:
 
 - **The chip.** It reads `PR #342` or `MR !57`, then the state: `⚠ conflicts`, `✓ checks`, `✗ 2 failing`, `◌ 3/7 running`, `merging when ready`, `merged` or `closed`. Clicking it opens the PR/MR. Below it are the check counts, the head commit and the count of unresolved review threads, which links to the PR/MR.
-- **A stale checkout.** When the thread's checkout is at another commit than the head, the tab says so: the head was pushed from elsewhere, or the checkout has commits not pushed yet. Loop sends no event for a head pushed from elsewhere.
+- **A stale checkout.** When the thread's checkout is at another commit than the head, the tab says so: the head was pushed from elsewhere, or the checkout has commits not pushed yet. Loop sends no event for a head pushed from elsewhere. A checkout behind only because Loop [updated the branch](#branch-behind-its-base) says that instead, until Loop pulls the update in.
 - **Why.** What the watcher last did about the failure, and why (see the table below).
 - **Send failed checks**, **Send conflicts** and **Send review comments.** Each toggle overrides its event's `enabled` for the thread. Its label shows the config's default when the thread differs from it, and flipping it back to the default clears the override.
 - **Fix attempts.** The prompts sent for failures and conflicts on this PR/MR, out of `pr.max_attempts`.

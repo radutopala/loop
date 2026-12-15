@@ -590,6 +590,7 @@ The status of a thread's PR/MR changed: its checks, a prompt sent to the agent o
 | `max_attempts`     | int    | The config's `pr.max_attempts` |
 | `reason`           | string | Why the watcher last acted as it did on the failure or conflict: `not_agent_commit`, `auto_fix_off`, `max_attempts`, `no_new_commit`, `same_failure`, `infra_rerun`, `infra_again`, `fix_sent`, `fix_asked`, `conflict_sent` or `alerted_elsewhere` (see [pr.md](pr.md#the-git-panel)); omitted when the checks pass or a new head's checks start running |
 | `checkout_sha`     | string | The commit the thread's checkout is at; omitted when it can't be read |
+| `checkout_updated` | bool   | The checkout is at the commit Loop [updated with the base](pr.md#branch-behind-its-base), behind the head that update made, until Loop pulls it in; omitted otherwise |
 | `unresolved_threads` | int  | The PR/MR's unresolved review threads; omitted when none (see [pr.md](pr.md#unresolved-review-threads)) |
 | `log_id`           | int    | The newest entry of the thread's [PR history](api.md#get-apichannelsidprhistorynumbern); a new one means the history grew. Omitted while it's empty |
 | `alert`            | string | A new failure that needs the owner (a merge conflict and review threads show in the sidebar and PR/MR tab only). It also adds a notification, so it's set on one event only, and on one thread's when threads share the PR/MR (see [pr.md](pr.md#what-happens-on-a-failure)) |

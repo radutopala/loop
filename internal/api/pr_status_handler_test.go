@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/stretchr/testify/mock"
@@ -395,6 +397,52 @@ func (s *ServerSuite) TestChannelHead() {
 	dir := gitInitRepoWithBranch(s.T(), "main")
 	s.store.On("GetChannel", mock.Anything, "th-1").Return(&db.Channel{ChannelID: "th-1", DirPath: dir}, nil)
 	require.Len(s.T(), s.srv.ChannelHead(ctx, "th-1"), 40)
+}
+
+func (s *ServerSuite) TestPullCheckout() {
+	ctx := context.Background()
+	t := s.T()
+	s.store.On("GetChannel", mock.Anything, "err").Return(nil, errors.New("db"))
+	require.EqualError(t, s.srv.PullCheckout(ctx, "err", "a", "b"), "db")
+	s.store.On("GetChannel", mock.Anything, "gone").Return(nil, nil)
+	require.EqualError(t, s.srv.PullCheckout(ctx, "gone", "a", "b"), "no such channel")
+	s.store.On("GetChannel", mock.Anything, "plain").Return(&db.Channel{ChannelID: "plain", DirPath: t.TempDir()}, nil)
+	require.EqualError(t, s.srv.PullCheckout(ctx, "plain", "a", "b"), "the checkout is on no branch")
+
+	// The forge's branch, and a commit on it the checkout doesn't have.
+	bare := t.TempDir()
+	gitRun(t, bare, "init", "--bare", "-b", "feat")
+	dir := gitInitRepoWithBranch(t, "feat")
+	gitRun(t, dir, "remote", "set-url", "origin", bare)
+	gitRun(t, dir, "push", "-q", "origin", "feat")
+	other := t.TempDir()
+	gitRun(t, other, "clone", "-q", bare, ".")
+	gitRun(t, other, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "update")
+	gitRun(t, other, "push", "-q", "origin", "feat")
+	to := revParse(t, other)
+	from := revParse(t, dir)
+	s.store.On("GetChannel", mock.Anything, "th").Return(&db.Channel{ChannelID: "th", DirPath: dir}, nil)
+
+	require.EqualError(t, s.srv.PullCheckout(ctx, "th", "other", to), "the checkout moved to "+from)
+	err := s.srv.PullCheckout(ctx, "th", from, strings.Repeat("0", 40))
+	require.ErrorContains(t, err, "git rev-parse")
+	gitRun(t, dir, "config", "branch.feat.remote", "nowhere")
+	require.ErrorContains(t, s.srv.PullCheckout(ctx, "th", from, to), "git fetch")
+	gitRun(t, dir, "config", "--unset", "branch.feat.remote")
+
+	// Pulled, keeping an uncommitted file.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "wip.txt"), []byte("wip"), 0o644))
+	require.NoError(t, s.srv.PullCheckout(ctx, "th", from, to))
+	require.Equal(t, to, revParse(t, dir))
+	require.FileExists(t, filepath.Join(dir, "wip.txt"))
+}
+
+// revParse is the commit dir's checkout is on.
+func revParse(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+	require.NoError(t, err)
+	return strings.TrimSpace(string(out))
 }
 
 func (s *ServerSuite) TestChannelPRWatchesPR() {
