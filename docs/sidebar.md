@@ -185,7 +185,7 @@ Each channel item (`ChannelItem` component) displays:
 | Hash symbol (`#`) | Channel prefix, dimmed text |
 | Channel name | Truncated with ellipsis. Shows `dir_path.split("/").pop()` if no name set. |
 | Status pills | `rev` (`colors.active`) when a review session is ready, `rev…` (`colors.active`) while a review runs, `ask` (`colors.warning`) when an agent is parked on an `AskUserQuestion` card. Pills come from store refs (`reviewChannelIdsRef`, `askUserChannelIdsRef`) that are kept in sync via WebSocket events and rehydrated on reconnect against `/api/review/sessions` and `/api/asks/pending`. The `rev…` pill comes from the channel's `review_running`, which `/api/channels` reports and each `review.status` event patches. Status pills have no tooltip, so they don't cover the [row info](#row-info) popup, which says why the PR/MR pills are lit; only a plugin badge shows its plugin's title. |
-| Status indicator | Green dot (6px circle, `colors.active`) when `container_running` or `agent_running` is true, or a review is running on it |
+| Status indicator | A turning ring in `colors.active`, the same as the Recent view's, while its agent or a review runs on it; a green dot (6px circle) when only its container runs |
 | Config button (gear icon) | Shown on hover for channels with `dir_path`. Opens project settings. |
 | "+ thread" button | Shown on hover. Toggles the new thread input. |
 
@@ -284,7 +284,7 @@ Threads are listed below their parent channel, indented with a tree connector li
 | Ephemeral icon | Undo-arrow SVG icon (60% opacity) for ephemeral task threads (detected by `[ephemeral]` prefix). |
 | Thread name | Truncated with ellipsis. Task thread names have emoji prefixes (`🧵`, `⏱`) stripped for display. Falls back to thread ID. |
 | Status pills | Same set as channels: `rev` for a ready review session, `rev…` while a review runs, and `ask` when an agent is parked on an `AskUserQuestion` card. |
-| Status indicator | Green dot when `container_running` or `agent_running`, or a review is running on it, positioned at the right edge. |
+| Status indicator | A turning ring while its agent or a review runs on it, a green dot when only its container runs, positioned at the right edge. |
 | Checkbox | Shown in selection mode instead of normal layout |
 | Sub-threads | Rendered recursively below the thread with the same connector style. |
 

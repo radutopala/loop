@@ -11,6 +11,7 @@ import { useCollapsed } from "./collapse";
 import type { PillKind } from "./pills";
 import { fixingPill, pluginBadgeTitle, REVIEWING_PILL, useShownPills } from "./pills";
 import { RowInfoPopup } from "./RowInfoPopup";
+import { RunningSpinner } from "./RunningSpinner";
 import { useExpandToSelected, useRevealSelected } from "./reveal";
 import { SessionKindIcon } from "./SessionKindIcon";
 import { PillDeck, RollupPills, StatusPill } from "./StatusPill";
@@ -98,7 +99,9 @@ export function ThreadItem({
   const hasAnyPill = activePills.length > 0 || reviewing || !!fixing || badges.length > 0 || notes > 0;
   const displayName = sessionName(thread);
   const hasDiff = thread.diff_additions > 0 || thread.diff_deletions > 0;
-  const ownRunning = !!(thread.container_running || thread.agent_running || isRunningMapRef?.current?.get(thread.id) || reviewing);
+  // Working: its agent runs, or a review; the container alone shows a dot.
+  const working = !!(thread.agent_running || isRunningMapRef?.current?.get(thread.id) || reviewing);
+  const ownRunning = working || !!thread.container_running;
   // A collapsed row shows what its sub-threads hold, after its own pills.
   const below =
     collapsed && subThreads && hasChildren
@@ -316,18 +319,22 @@ export function ThreadItem({
               marginLeft={isUnread || activePills.length > 0 || reviewing || fixing || badges.length > 0 || thread.diff_additions > 0 || thread.diff_deletions > 0 ? 4 : "auto"}
             />
           )}
-          {ownRunning && (
-            <span
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: "50%",
-                backgroundColor: colors.active,
-                flexShrink: 0,
-                marginLeft: isUnread || hasAnyPill || thread.diff_additions > 0 || thread.diff_deletions > 0 ? 4 : "auto",
-              }}
-            />
-          )}
+          {ownRunning &&
+            (working ? (
+              <RunningSpinner color={colors.active} testId="sidebar-thread-working" style={{ marginLeft: isUnread || hasAnyPill || hasDiff ? 4 : "auto" }} />
+            ) : (
+              <span
+                data-testid="sidebar-thread-container"
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: "50%",
+                  backgroundColor: colors.active,
+                  flexShrink: 0,
+                  marginLeft: isUnread || hasAnyPill || hasDiff ? 4 : "auto",
+                }}
+              />
+            ))}
           {below && (
             <RollupPills
               pills={below.pills.map(({ kind: p, count }) => ({ key: p.kind, label: p.label, color: colors[p.color], count }))}

@@ -6,6 +6,7 @@ import { SectionInfo } from "./InfoPopup";
 import type { PillKind } from "./pills";
 import { fixingPill, REVIEWING_PILL, SIDEBAR_PILLS, useShownPills } from "./pills";
 import { RowInfoPopup } from "./RowInfoPopup";
+import { RunningSpinner } from "./RunningSpinner";
 import { useRevealSelected } from "./reveal";
 import { SessionKindIcon } from "./SessionKindIcon";
 import { PillDeck, StatusPill } from "./StatusPill";
@@ -278,19 +279,7 @@ function SessionRow({ channel, context, selected, unread, running, pills, traili
         {/* A spinner while running (what it waits on is in its pills), the
             thread's kind icon under it. */}
         <span style={{ width: 12, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, flexShrink: 0 }}>
-          {running && (
-            <span
-              data-testid="session-running"
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                border: `1.5px solid ${colors.active}`,
-                borderTopColor: "transparent",
-                animation: "spin 1s linear infinite",
-              }}
-            />
-          )}
+          {running && <RunningSpinner color={colors.active} testId="session-running" />}
           <SessionKindIcon channel={channel} showPlainThread />
         </span>
         <span style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1 }}>
