@@ -57,6 +57,7 @@ describe("getLangExtension", () => {
 
   it("gives none for an unknown file", () => {
     expect(getLangExtension("notes.txt")).toBeNull();
+    expect(getLangExtension("dev", "#!/usr/bin/env bash\n")).not.toBeNull();
   });
 });
 

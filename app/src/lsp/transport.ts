@@ -18,9 +18,11 @@ export interface SocketTransportOptions {
   onClose: (code: number, reason: string) => void;
   /** Sees each message first; one it returns true for goes no further. */
   intercept?: (message: string) => boolean;
+  /** Sees each message sent first; what it returns is sent instead. */
+  rewrite?: (message: string) => string;
 }
 
-export function socketTransport(ws: WebSocket, { onOpen, onClose, intercept }: SocketTransportOptions): SocketTransport {
+export function socketTransport(ws: WebSocket, { onOpen, onClose, intercept, rewrite }: SocketTransportOptions): SocketTransport {
   const handlers = new Set<(value: string) => void>();
   let queued: string[] = [];
   ws.onopen = () => {
@@ -39,6 +41,7 @@ export function socketTransport(ws: WebSocket, { onOpen, onClose, intercept }: S
   };
   return {
     send(message) {
+      if (rewrite) message = rewrite(message);
       if (ws.readyState === CONNECTING) queued.push(message);
       else if (ws.readyState === OPEN) ws.send(message);
     },

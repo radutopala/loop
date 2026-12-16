@@ -46,16 +46,25 @@ export function lspDocumentLanguage(fileName: string, language: string): string 
   return DOCUMENT_LANGUAGES[ext] ?? language;
 }
 
-/** The absolute path a tab shows, as the server sees it: a file under the
- *  project, or one in the server's shell container. */
-export function tabServerPath(tab: string, roots: RootEntry[], rootPath: string, containerId: string | null): string | null {
+/** The absolute path a tab shows, as the server sees it: a file under one
+ *  of the channel's directories, which the shell container mounts at the
+ *  same paths, or one in the server's shell container. */
+export function tabServerPath(tab: string, roots: RootEntry[], containerId: string | null): string | null {
   const ctr = parseContainerKey(tab);
   if (ctr) return ctr.containerId === containerId ? ctr.path : null;
   const { rootIndex, relativePath } = parsePathKey(tab);
   const root = roots.find((r) => r.index === rootIndex);
-  if (!root) return null;
-  const path = `${root.path}/${relativePath}`;
-  return path.startsWith(`${rootPath}/`) ? path : null;
+  return root ? `${root.path}/${relativePath}` : null;
+}
+
+/** The servers' workspace folders: the channel's directory, then each extra
+ *  one not already inside a folder before it. */
+export function workspaceFolders(rootPath: string, roots: RootEntry[]): string[] {
+  const out = [rootPath];
+  for (const r of roots) {
+    if (!out.some((f) => r.path === f || r.path.startsWith(`${f}/`))) out.push(r.path);
+  }
+  return out;
 }
 
 /** The tab key for a path the server points to: under a root (the deepest
@@ -112,13 +121,14 @@ export function useLsp({ channelId, rootPath, roots, config, selectedPath, openF
   const ctr = selectedPath ? parseContainerKey(selectedPath) : null;
   const fileName = selectedPath ? (ctr ? ctr.path : parsePathKey(selectedPath).relativePath) : "";
   const language = selectedPath ? lspLanguage(fileName, config) : null;
-  const connection = useMemo(() => (language ? connections.get(channelId, language, rootPath) : null), [connections, channelId, language, rootPath]);
+  const folders = useMemo(() => workspaceFolders(rootPath, roots), [rootPath, roots]);
+  const connection = useMemo(() => (language ? connections.get(channelId, language, rootPath, folders) : null), [connections, channelId, language, rootPath, folders]);
   const subscribe = useMemo(() => (connection ? (l: () => void) => connection.subscribe(l) : noop), [connection]);
   useSyncExternalStore(subscribe, () => connection?.version ?? -1);
   const state = connection?.state ?? null;
   const containerId = connection?.containerId ?? null;
 
-  const path = connection && selectedPath ? tabServerPath(selectedPath, roots, rootPath, containerId) : null;
+  const path = connection && selectedPath ? tabServerPath(selectedPath, roots, containerId) : null;
   const extension = useMemo(
     () => (connection && path ? lspEditorExtension(connection, pathToUri(path), lspDocumentLanguage(path, connection.language), navRecord) : null),
     [connection, path, navRecord],

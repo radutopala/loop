@@ -33,8 +33,8 @@ func (m *mockLanguageServers) Status(ctx context.Context, containerID string) (m
 	return st, args.Error(1)
 }
 
-func (m *mockLanguageServers) Serve(ctx context.Context, conn lsp.Conn, containerID, workDir, language string) error {
-	return m.Called(ctx, conn, containerID, workDir, language).Error(0)
+func (m *mockLanguageServers) Serve(ctx context.Context, conn lsp.Conn, containerID, workDir string, extraDirs []string, language string) error {
+	return m.Called(ctx, conn, containerID, workDir, extraDirs, language).Error(0)
 }
 
 type LSPHandlerSuite struct {
@@ -46,7 +46,9 @@ type LSPHandlerSuite struct {
 	srv     *Server
 	dir     string
 	editor  config.EditorConfig
-	ts      *httptest.Server
+	// extraDirs is the global config's extra_dirs.
+	extraDirs []string
+	ts        *httptest.Server
 }
 
 func TestLSPHandlerSuite(t *testing.T) { suite.Run(t, new(LSPHandlerSuite)) }
@@ -62,8 +64,9 @@ func (s *LSPHandlerSuite) SetupTest() {
 	s.term = new(MockTerminalManager)
 	s.servers = new(mockLanguageServers)
 	s.editor = config.DefaultEditorConfig()
+	s.extraDirs = nil
 	s.srv = untrustedProjectLoads(NewServer(nil, nil, nil, s.store, nil, testLogger()))
-	s.srv.configs.load = func() (*config.Config, error) { return &config.Config{Editor: s.editor}, nil }
+	s.srv.configs.load = func() (*config.Config, error) { return &config.Config{Editor: s.editor, ExtraDirs: s.extraDirs}, nil }
 	s.srv.SetContainerRegistry(s.reg)
 	s.srv.termManager = s.term
 	s.srv.SetLanguageServers(s.servers)
@@ -131,7 +134,7 @@ func (s *LSPHandlerSuite) TestRefused() {
 				tt.setup()
 			}
 			require.Equal(s.T(), tt.want, s.get(tt.path).StatusCode)
-			s.servers.AssertNotCalled(s.T(), "Serve", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			s.servers.AssertNotCalled(s.T(), "Serve", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -155,7 +158,7 @@ func (s *LSPHandlerSuite) TestServeCloses() {
 			s.term.On("LiveSessions", "sh-1").Return(0)
 			released := make(chan struct{})
 			s.reg.On("ScheduleRemove", "sh-1", mock.Anything).Run(func(mock.Arguments) { close(released) })
-			s.servers.On("Serve", mock.Anything, mock.Anything, "sh-1", s.dir, "go").Return(tt.err).Run(func(args mock.Arguments) {
+			s.servers.On("Serve", mock.Anything, mock.Anything, "sh-1", s.dir, []string{}, "go").Return(tt.err).Run(func(args mock.Arguments) {
 				require.Equal(s.T(), 1, s.lspSessions("sh-1"), "the shell is held while the server runs")
 				conn := args.Get(1).(lsp.Conn)
 				_, msg, err := conn.ReadMessage()
@@ -189,7 +192,7 @@ func (s *LSPHandlerSuite) TestCloseWaitsForTheEditor() {
 	s.term.On("LiveSessions", "sh-1").Return(0)
 	s.reg.On("ScheduleRemove", "sh-1", mock.Anything)
 	sent := make(chan struct{})
-	s.servers.On("Serve", mock.Anything, mock.Anything, "sh-1", s.dir, "rust").Return(lsp.ErrNotInstalled).Run(func(mock.Arguments) {
+	s.servers.On("Serve", mock.Anything, mock.Anything, "sh-1", s.dir, []string{}, "rust").Return(lsp.ErrNotInstalled).Run(func(mock.Arguments) {
 		<-sent
 	})
 
@@ -217,13 +220,27 @@ func (s *LSPHandlerSuite) TestCloseWaitsForTheEditor() {
 	require.ErrorIs(s.T(), err, io.EOF, "the daemon closes once the editor replied")
 }
 
+// The server hears of changes in the channel's extra directories too.
+func (s *LSPHandlerSuite) TestServesExtraDirs() {
+	s.extraDirs = []string{"/x", "/y"}
+	s.reg.On("FindOrCreateShell", mock.Anything, "ch-1", s.dir, "").Return("sh-1", nil)
+	s.term.On("LiveSessions", "sh-1").Return(0)
+	released := make(chan struct{})
+	s.reg.On("ScheduleRemove", "sh-1", mock.Anything).Run(func(mock.Arguments) { close(released) })
+	s.servers.On("Serve", mock.Anything, mock.Anything, "sh-1", s.dir, []string{"/x", "/y"}, "go").Return(nil)
+
+	s.dial("go")
+	<-released
+	s.servers.AssertExpectations(s.T())
+}
+
 // The server sees the editor leave as a read error.
 func (s *LSPHandlerSuite) TestEditorLeaves() {
 	s.reg.On("FindOrCreateShell", mock.Anything, "ch-1", s.dir, "").Return("sh-1", nil)
 	s.term.On("LiveSessions", "sh-1").Return(0)
 	released := make(chan struct{})
 	s.reg.On("ScheduleRemove", "sh-1", mock.Anything).Run(func(mock.Arguments) { close(released) })
-	s.servers.On("Serve", mock.Anything, mock.Anything, "sh-1", s.dir, "go").Return(nil).Run(func(args mock.Arguments) {
+	s.servers.On("Serve", mock.Anything, mock.Anything, "sh-1", s.dir, []string{}, "go").Return(nil).Run(func(args mock.Arguments) {
 		conn := args.Get(1).(lsp.Conn)
 		_, _, err := conn.ReadMessage()
 		var ce *websocket.CloseError

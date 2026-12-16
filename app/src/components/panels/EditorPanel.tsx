@@ -19,6 +19,7 @@ import { CodeEditor, isHtmlFile, isMarkdownFile } from "./CodeEditor";
 import { FileIcon, parsePathKey } from "./EditorFileTree";
 import { loadPreviewModes, type PreviewMode, savePreviewModes } from "./editorPreviewModes";
 import type { WalkthroughCard, WalkthroughHandlers, WalkthroughRange } from "./editorWalkthrough";
+import { exportMarkdownPdf } from "./exportPdf";
 import { FilePanel } from "./FilePanel";
 import { LargeFileModes } from "./LargeFileModes";
 import { scrollLeftToShow } from "./tabStripScroll";
@@ -144,6 +145,8 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
   // The layout remounts per channel; the modes are saved so they survive it.
   const [previewModes, setPreviewModes] = useState(() => loadPreviewModes(panelProps.channelId));
   const [previewHtml, setPreviewHtml] = useState("");
+  // The PDF export of the file at path: in progress, or what failed.
+  const [pdfExport, setPdfExport] = useState<{ path: string; busy: boolean; error: string }>({ path: "", busy: false, error: "" });
   const [editorMenu, setEditorMenu] = useState<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; path: string } | null>(null);
   // The tab being dragged, and where it would land: next to the tab at path,
@@ -171,6 +174,18 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
     const next = isHtml ? { ...previewModes, html: mode } : { ...previewModes, md: mode };
     setPreviewModes(next);
     savePreviewModes(panelProps.channelId, next);
+  };
+  const pdfBusy = pdfExport.busy && pdfExport.path === selectedPath;
+  const pdfFailed = pdfExport.error !== "" && pdfExport.path === selectedPath;
+  // Shown only on a Markdown tab, so a file is selected.
+  const exportPdf = () => {
+    const path = selectedPath!;
+    const settle = (error: string) => setPdfExport((cur) => (cur.path === path ? { path, busy: false, error } : cur));
+    setPdfExport({ path, busy: true, error: "" });
+    exportMarkdownPdf(selectedRelPath!, previewHtml).then(
+      () => settle(""),
+      (err: unknown) => settle(err instanceof Error ? err.message : String(err)),
+    );
   };
   const htmlBaseURL = useHtmlBaseURL(isHtml && selected && !readOnly ? { channelId: panelProps.channelId, path: selected.relativePath, root: selected.rootIndex } : null, previewHtml);
   const hasMultipleRoots = roots.length > 1;
@@ -814,6 +829,30 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
                   {mode === "editor" ? (isHtml ? "Source" : "Edit") : mode === "both" ? "Split" : "Preview"}
                 </button>
               ))}
+              {isMd && (
+                <HoverTip text={pdfFailed ? `PDF export failed: ${pdfExport.error}` : pdfBusy ? "Exporting as PDF…" : "Export as PDF"}>
+                  <button
+                    data-testid="export-pdf"
+                    aria-label="Export as PDF"
+                    aria-busy={pdfBusy}
+                    disabled={!previewHtml || pdfBusy}
+                    onClick={exportPdf}
+                    style={{
+                      fontSize: 10,
+                      color: pdfFailed ? colors.error : colors.textDim,
+                      background: "none",
+                      border: "none",
+                      borderLeft: `1px solid ${colors.border}`,
+                      cursor: previewHtml && !pdfBusy ? "pointer" : "default",
+                      opacity: pdfBusy ? 0.6 : 1,
+                      padding: "2px 6px",
+                      lineHeight: 1,
+                    }}
+                  >
+                    {pdfBusy ? "PDF…" : "PDF"}
+                  </button>
+                </HoverTip>
+              )}
             </div>
           )}
           {large && (

@@ -4,7 +4,7 @@ import { DEFAULT_EDITOR_CONFIG, type EditorConfig, type RootEntry } from "../api
 import type { LspStatus } from "../api/lsp";
 import { asWebSocket, FakeSocket } from "../test/lsp-fake-socket";
 import { LspConnection, LspConnections } from "./connection";
-import { lspActivity, lspDocumentLanguage, lspLanguage, tabForServerPath, tabServerPath, type UseLspOptions, useLsp } from "./useLsp";
+import { lspActivity, lspDocumentLanguage, lspLanguage, tabForServerPath, tabServerPath, type UseLspOptions, useLsp, workspaceFolders } from "./useLsp";
 
 const ROOTS: RootEntry[] = [
   { index: 0, path: "/proj", name: "proj" },
@@ -72,12 +72,21 @@ describe("tab paths", () => {
   it.each([
     ["0:cmd/main.go", "sh-1", "/proj/cmd/main.go"],
     ["1:x.go", null, "/proj/vendor/lib/x.go"],
-    ["2:y.go", null, null],
+    ["2:y.go", null, "/other/y.go"],
     ["9:z.go", null, null],
     ["ctr:sh-1:/usr/local/go/src/fmt/print.go", "sh-1", "/usr/local/go/src/fmt/print.go"],
     ["ctr:ag-1:/usr/local/go/src/fmt/print.go", "sh-1", null],
   ])("the server sees %s as %s", (tab, container, want) => {
-    expect(tabServerPath(tab, ROOTS, "/proj", container)).toBe(want);
+    expect(tabServerPath(tab, ROOTS, container)).toBe(want);
+  });
+
+  it.each([
+    ["/proj", ROOTS, ["/proj", "/other"]],
+    ["/proj", [], ["/proj"]],
+    ["/proj", [...ROOTS, { index: 3, path: "/other/sub", name: "sub" }, { index: 4, path: "/projector", name: "projector" }], ["/proj", "/other", "/projector"]],
+    ["/proj/app", ROOTS, ["/proj/app", "/proj", "/other"]],
+  ] as const)("the servers of %s with roots %o have the folders %o", (rootPath, roots, want) => {
+    expect(workspaceFolders(rootPath, [...roots])).toEqual(want);
   });
 
   it.each([
@@ -148,6 +157,7 @@ describe("useLsp", () => {
     const conn = result.current.connection!;
     expect(conn.language).toBe("go");
     expect(conn.rootPath).toBe("/proj");
+    expect(conn.folders).toEqual(["/proj", "/other"]);
     expect(result.current.state).toBe("idle");
     expect(result.current.activity).toBeNull();
     expect(result.current.extension).not.toBeNull();

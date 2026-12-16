@@ -40,6 +40,7 @@ import (
 	"github.com/radutopala/loop/internal/monitor"
 	"github.com/radutopala/loop/internal/orchestrator"
 	"github.com/radutopala/loop/internal/osutil"
+	"github.com/radutopala/loop/internal/pdfrender"
 	"github.com/radutopala/loop/internal/pprofserver"
 	"github.com/radutopala/loop/internal/quality/engine"
 	"github.com/radutopala/loop/internal/quality/evolution"
@@ -977,6 +978,7 @@ func (a *app) serve() error {
 	if chromeProvider != nil {
 		chromeProvider.SetImageGate(lifecycleMgr)
 	}
+	pdf := a.startPDFRenderer(ctx, apiSrv, cfg.Browser.ChromeImage, lifecycleMgr, logger)
 
 	plug, err := a.newPlugins(ctx, cfg, reloadConfig, store, auth.agents, lifecycleMgr, containerReg, logger)
 	if err != nil {
@@ -1143,6 +1145,9 @@ func (a *app) serve() error {
 
 	// Clean up Chrome sidecar containers.
 	apiSrv.CleanupBrowsers(shutdownCtx)
+	if pdf != nil {
+		pdf.Stop(shutdownCtx)
+	}
 
 	if plug != nil {
 		plug.stop(shutdownCtx)
@@ -1158,6 +1163,28 @@ func (a *app) serve() error {
 	}
 
 	return nil
+}
+
+// pdfService prints the editor's Markdown previews to PDF in a Chrome
+// sidecar of its own.
+type pdfService interface {
+	api.PDFRenderer
+	RunIdleMonitor(ctx context.Context, interval, idle time.Duration)
+	Stop(ctx context.Context)
+}
+
+// startPDFRenderer serves POST /api/pdf from a renderer on the Chrome image,
+// started on the first export and removed once idle. It returns nil, and
+// the route answers 501, when Docker can't be reached.
+func (a *app) startPDFRenderer(ctx context.Context, apiSrv *api.Server, image string, gate pdfrender.ImageGate, logger *slog.Logger) pdfService {
+	pdf, err := a.newPDFRenderer(image, gate, logger)
+	if err != nil {
+		logger.Warn("PDF export unavailable", "error", err)
+		return nil
+	}
+	apiSrv.SetPDFRenderer(pdf)
+	go pdf.RunIdleMonitor(ctx, time.Minute, pdfrender.IdleTimeout)
+	return pdf
 }
 
 // buildRulesConfig overlays project-config rule overrides on top of the

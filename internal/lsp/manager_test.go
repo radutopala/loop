@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -134,7 +135,7 @@ func (s *ManagerSuite) TestServeErrors() {
 		s.Run(tt.name, func() {
 			s.SetupTest()
 			s.probeErr, s.serverErr = tt.probeErr, tt.serverErr
-			err := s.manager.Serve(context.Background(), newFakeConn(), "c1", "/p", tt.language)
+			err := s.manager.Serve(context.Background(), newFakeConn(), "c1", "/p", nil, tt.language)
 			if tt.is != nil {
 				require.ErrorIs(s.T(), err, tt.is)
 				return
@@ -145,23 +146,39 @@ func (s *ManagerSuite) TestServeErrors() {
 }
 
 func (s *ManagerSuite) TestServe() {
+	var dirsMu sync.Mutex
+	var dirs []string
 	s.manager.dirFS = func(dir string) fs.FS {
-		require.Equal(s.T(), "/p", dir)
+		dirsMu.Lock()
+		dirs = append(dirs, dir)
+		dirsMu.Unlock()
 		return &walkFS{}
 	}
 	conn := newFakeConn()
 	done := make(chan error, 1)
-	go func() { done <- s.manager.Serve(context.Background(), conn, "c1", "/p", "go") }()
+	go func() { done <- s.manager.Serve(context.Background(), conn, "c1", "/p", []string{"/x"}, "go") }()
 
-	// The editor initializes; the poller's changes reach the server.
+	// The editor initializes; the pollers' changes reach the server, from
+	// the extra directory as well as the project's.
 	conn.in <- []byte(`{"jsonrpc":"2.0","method":"initialized"}`)
 	fromEditor := NewReader(s.server.stdinR)
 	msg, err := fromEditor.Read()
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), `{"jsonrpc":"2.0","method":"initialized"}`, string(msg))
-	msg, err = fromEditor.Read()
-	require.NoError(s.T(), err)
-	require.Contains(s.T(), string(msg), "workspace/didChangeWatchedFiles")
+	seen := map[string]bool{}
+	for !seen["/p"] || !seen["/x"] {
+		msg, err = fromEditor.Read()
+		require.NoError(s.T(), err)
+		require.Contains(s.T(), string(msg), "workspace/didChangeWatchedFiles")
+		for _, root := range []string{"/p", "/x"} {
+			if strings.Contains(string(msg), "file://"+root+"/") {
+				seen[root] = true
+			}
+		}
+	}
+	dirsMu.Lock()
+	require.ElementsMatch(s.T(), []string{"/p", "/x"}, dirs)
+	dirsMu.Unlock()
 
 	go func() {
 		for {

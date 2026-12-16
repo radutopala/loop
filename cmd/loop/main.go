@@ -41,6 +41,7 @@ import (
 	"github.com/radutopala/loop/internal/mcpserver"
 	"github.com/radutopala/loop/internal/orchestrator"
 	"github.com/radutopala/loop/internal/osutil"
+	"github.com/radutopala/loop/internal/pdfrender"
 	"github.com/radutopala/loop/internal/playground"
 	_ "github.com/radutopala/loop/internal/quality"
 	"github.com/radutopala/loop/internal/quality/evolution"
@@ -156,6 +157,7 @@ type app struct {
 	newDockerExecClient    func() (terminal.ExecClient, error)
 	newHostExecClient      func() terminal.ExecClient
 	newBrowserProvider     func(config.BrowserConfig, *slog.Logger) (api.BrowserProvider, error)
+	newPDFRenderer         func(image string, gate pdfrender.ImageGate, logger *slog.Logger) (pdfService, error)
 	discoverWSEndpoint     func() (string, error)
 	openLogFile            func(string) (*os.File, error)
 	userConfigDir          func() (string, error)
@@ -289,6 +291,14 @@ func newApp() *app {
 				MemoryMB:       cfg.MemoryMB,
 				CPUs:           cfg.CPUs,
 			}, logger), nil
+		},
+
+		newPDFRenderer: func(image string, gate pdfrender.ImageGate, logger *slog.Logger) (pdfService, error) {
+			dockerClient, err := dockerclient.NewClientWithOpts(dockerclient.FromEnv, dockerclient.WithAPIVersionNegotiation())
+			if err != nil {
+				return nil, err
+			}
+			return pdfrender.New(dockerClient, image, gate, logger), nil
 		},
 
 		// MCP host browser

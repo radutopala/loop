@@ -65,7 +65,11 @@ const scrollTo = (view: EditorView, topLine: number, bottomLine: number) => {
   const scrolled = (topLine - 1) * LINE + 1;
   Object.defineProperty(view.scrollDOM, "clientHeight", { configurable: true, value: (bottomLine - topLine) * LINE });
   // The content, padding and all, moves up by what's scrolled.
-  vi.spyOn(view.contentDOM, "getBoundingClientRect").mockReturnValue({ top: -(scrolled + view.documentPadding.top) } as DOMRect);
+  // A whole rect: one without a bottom makes CodeMirror's visible range NaN,
+  // and it then draws every line of the window, which is slow in jsdom.
+  const top = -(scrolled + view.documentPadding.top);
+  const height = view.state.doc.lines * LINE;
+  vi.spyOn(view.contentDOM, "getBoundingClientRect").mockReturnValue(new DOMRect(0, top, 800, height));
   fireEvent.scroll(view.scrollDOM);
 };
 
