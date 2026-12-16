@@ -106,6 +106,12 @@ describe("file kinds", () => {
     expect(previewSource("a.go", "package main")).toBe("");
   });
 
+  it("previews markdown with heading ids its links reach, as the PDF export sends it", () => {
+    const html = previewSource("r.md", "[Raport](#raport-ore-suplimentare-decembrie-2026)\n\n# Raport ore suplimentare, decembrie 2026");
+    expect(html).toContain('href="#user-content-raport-ore-suplimentare-decembrie-2026"');
+    expect(html).toContain('<h1 id="user-content-raport-ore-suplimentare-decembrie-2026">');
+  });
+
   it.each([
     [512, "512 B"],
     [2048, "2.0 KB"],
