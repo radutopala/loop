@@ -224,6 +224,8 @@ export function FileTree({
                   gap: 4,
                   width: "max-content",
                   minWidth: "100%",
+                  // The hover tip's anchor is a flex box: don't shrink to the pane.
+                  flexShrink: 0,
                   padding: `3px 8px 3px ${8 + depth * 16}px`,
                   border: "none",
                   background: isSelected ? colors.selectedBg : isDirSelected ? colors.dirSelectedBg : "none",
