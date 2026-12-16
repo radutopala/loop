@@ -8,7 +8,7 @@ import { storageGet, storageRemove, storageSet } from "../../utils/storage";
 import { HoverTip } from "../chat/HoverTip";
 import { ContextMenu, type MenuItem } from "../shared/ContextMenu";
 import { contentHits, useContentSearch } from "./contentSearch";
-import { FileTree, makePathKey, parsePathKey } from "./EditorFileTree";
+import { FileTree, makePathKey, nameCutOff, parsePathKey } from "./EditorFileTree";
 import { FilePanel } from "./FilePanel";
 import { fileSearchLabel, nextSearchIndex, useFileSearch } from "./fileSearch";
 import { followActiveFileKey, followTooltip, resolveFollow, storedFollow } from "./followActiveFile";
@@ -521,72 +521,75 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
               const isRootSelected = selectedDir === rootKey;
               return (
                 <div key={root.index}>
-                  <button
-                    data-testid="file-tree-root"
-                    data-root={root.index}
-                    aria-expanded={isRootExpanded}
-                    onClick={() => {
-                      setSelectedDir(rootKey);
-                      if (isRootExpanded) {
-                        toggleDir(rootKey);
-                      } else {
-                        toggleDir(rootKey);
-                        if (!dirContents.has(rootKey)) loadDir(".", root.index);
-                      }
-                    }}
-                    onContextMenu={(e) => handleContextMenu(e, rootKey, true)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 4,
-                      width: "max-content",
-                      minWidth: "100%",
-                      padding: "3px 8px",
-                      border: "none",
-                      background: isRootSelected ? colors.dirSelectedBg : "none",
-                      color: colors.textLight,
-                      cursor: "pointer",
-                      fontSize: 12,
-                      fontFamily: fonts.mono,
-                      fontWeight: 700,
-                      textAlign: "left",
-                      whiteSpace: "nowrap",
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!isRootSelected) e.currentTarget.style.backgroundColor = colors.hoverBg;
-                    }}
-                    onMouseLeave={(e) => {
-                      if (!isRootSelected) e.currentTarget.style.backgroundColor = "transparent";
-                    }}
-                  >
-                    <svg
-                      width="10"
-                      height="10"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      style={{ flexShrink: 0, opacity: 0.5, transform: isRootExpanded ? "rotate(90deg)" : "rotate(0deg)", transition: "transform 0.15s" }}
+                  <HoverTip text={root.name} when={nameCutOff}>
+                    <button
+                      data-testid="file-tree-root"
+                      data-root={root.index}
+                      aria-expanded={isRootExpanded}
+                      onClick={() => {
+                        setSelectedDir(rootKey);
+                        if (isRootExpanded) {
+                          toggleDir(rootKey);
+                        } else {
+                          toggleDir(rootKey);
+                          if (!dirContents.has(rootKey)) loadDir(".", root.index);
+                        }
+                      }}
+                      onContextMenu={(e) => handleContextMenu(e, rootKey, true)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 4,
+                        width: "max-content",
+                        minWidth: "100%",
+                        flexShrink: 0,
+                        padding: "3px 8px",
+                        border: "none",
+                        background: isRootSelected ? colors.dirSelectedBg : "none",
+                        color: colors.textLight,
+                        cursor: "pointer",
+                        fontSize: 12,
+                        fontFamily: fonts.mono,
+                        fontWeight: 700,
+                        textAlign: "left",
+                        whiteSpace: "nowrap",
+                      }}
+                      onMouseEnter={(e) => {
+                        if (!isRootSelected) e.currentTarget.style.backgroundColor = colors.hoverBg;
+                      }}
+                      onMouseLeave={(e) => {
+                        if (!isRootSelected) e.currentTarget.style.backgroundColor = "transparent";
+                      }}
                     >
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      style={{ flexShrink: 0, opacity: 0.6 }}
-                    >
-                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                    </svg>
-                    {root.name}
-                  </button>
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        style={{ flexShrink: 0, opacity: 0.5, transform: isRootExpanded ? "rotate(90deg)" : "rotate(0deg)", transition: "transform 0.15s" }}
+                      >
+                        <polyline points="9 18 15 12 9 6" />
+                      </svg>
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        style={{ flexShrink: 0, opacity: 0.6 }}
+                      >
+                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                      </svg>
+                      {root.name}
+                    </button>
+                  </HoverTip>
                   {isRootExpanded && (
                     <FileTree
                       entries={dirContents.get(rootKey) || []}

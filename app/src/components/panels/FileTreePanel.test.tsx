@@ -110,6 +110,23 @@ describe("FileTreePanel", () => {
       expect(screen.getAllByTestId("file-tree-entry").map((r) => r.dataset.path)).toEqual(["0:src", "0:main.go"]);
     });
 
+    it("shows a cut-off root name in full on hover", () => {
+      mount();
+      const row = rootRow(0);
+      const pane = row.closest<HTMLElement>('[style*="overflow: auto"]')!;
+      Object.defineProperty(pane, "clientWidth", { configurable: true, value: 20 });
+      vi.spyOn(pane, "getBoundingClientRect").mockReturnValue({ left: 0 } as DOMRect);
+      vi.spyOn(row, "getBoundingClientRect").mockReturnValue({ left: 0, right: 200 } as DOMRect);
+      vi.useFakeTimers();
+      try {
+        fireEvent.mouseEnter(row.parentElement!);
+        act(() => vi.advanceTimersByTime(250));
+        expect(screen.getByRole("tooltip").textContent).toBe("app");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("shows the channel's directory as the root before the roots load", () => {
       mount({ roots: [] });
       expect(rootRow(0).textContent).toBe("app");
