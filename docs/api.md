@@ -137,6 +137,7 @@ List all channels with optional filtering. Enriches each channel with container 
     "dir_path": "/home/user/projects/my-project",
     "display_path": "~/projects/my-project",
     "parent_id": "",
+    "position": 0,
     "active": true,
     "container_running": true,
     "agent_running": false,
@@ -162,6 +163,7 @@ List all channels with optional filtering. Enriches each channel with container 
 - `upstream` is the branch's tracking branch (e.g. `origin/main`), with `ahead` / `behind` counting the commits between them. Omitted when there's none.
 - `sync_base` is set on a worktree thread whose base branch still resolves, with `base_ahead` / `base_behind` counting the commits between the checkout and it.
 - `worktree` is true for threads created via `POST /api/worktrees`.
+- `position` orders the row among its siblings, the rows with the same `parent_id`: lowest first. A new channel or thread goes after its siblings; set the order with [`PUT /api/channels/order`](#put-apichannelsorder).
 - `root_dir_path` is set on rows inside a worktree chain — the worktree thread itself, a thread under it (e.g. a scheduled task's), or a worktree cut from another worktree — and holds the `dir_path` of the non-worktree checkout the chain was cut from. Omitted everywhere else. The Kanban panel uses it for its Local/Root board switch.
 - `model_override` / `effort_override` are the model and effort picked for the channel (see [`PATCH /api/channels/{id}/agent-config`](#patch-apichannelsidagent-config)). Omitted when it inherits the config's.
 - `last_activity_at` is when the channel's newest message was written, or when its review session last changed if that's later, since a review writes no messages. Omitted when it has neither, or when the message lookup fails and there's no review session (the list is still returned). The sidebar's Recent section sorts by it.
@@ -260,6 +262,26 @@ Ensure a channel exists for the given directory on all configured platforms.
 ```
 
 **Errors:** `400` if `dir_path` is empty. `501` if channel creation is not configured.
+
+---
+
+### `PUT /api/channels/order`
+
+Save the sidebar order of a parent's threads, or of the top-level channels.
+
+**Request:**
+```json
+{"parent_id": "abc123", "order": ["thread-b", "thread-a"]}
+```
+
+- `parent_id` is the channel whose threads are ordered; empty or omitted for the top-level channels.
+- `order` lists the children's ids in their new order: the first gets `position` 0. An id that isn't a child of `parent_id` is skipped, so a reorder can't move a row under another parent. Rows left out keep their `position`.
+
+**Response:** `204 No Content`.
+
+**Behavior notes:** The positions are written in one transaction. Broadcasts a [`channels.reordered`](events.md#channelsreordered) event so every open sidebar shows the new order.
+
+**Errors:** `400` for a malformed body. `501` if the channel store is not configured.
 
 ---
 

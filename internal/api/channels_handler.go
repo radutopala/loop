@@ -43,8 +43,10 @@ type channelResponse struct {
 	Name      string `json:"name"`
 	DirPath   string `json:"dir_path"`
 	// DisplayPath is DirPath with the daemon user's home shown as ~.
-	DisplayPath      string `json:"display_path"`
-	ParentID         string `json:"parent_id"`
+	DisplayPath string `json:"display_path"`
+	ParentID    string `json:"parent_id"`
+	// Position orders the channel among its siblings in the sidebar.
+	Position         int64  `json:"position"`
 	SessionID        string `json:"session_id"`
 	Active           bool   `json:"active"`
 	ContainerRunning bool   `json:"container_running"`
@@ -316,6 +318,7 @@ func (s *Server) handleSearchChannels(w http.ResponseWriter, r *http.Request) {
 			DirPath:             dirPath,
 			DisplayPath:         homeDisplayPath(home, dirPath),
 			ParentID:            ch.ParentID,
+			Position:            ch.Position,
 			SessionID:           ch.SessionID,
 			Active:              ch.Active,
 			ContainerRunning:    running,

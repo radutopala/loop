@@ -363,6 +363,24 @@ func (s *SQLiteStore) ChannelActivity(ctx context.Context) (map[string]time.Time
 	return activity, nil
 }
 
+// SetChannelOrder puts the children of parentID ("" for the top-level
+// channels) in the given order: the first id gets position 0. An id that
+// isn't a child of parentID is not matched, so a reorder can't move a
+// channel under another parent. Runs in one write transaction.
+func (s *SQLiteStore) SetChannelOrder(ctx context.Context, parentID string, channelIDs []string) error {
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		for i, channelID := range channelIDs {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE channels SET position = ? WHERE channel_id = ? AND parent_id = ?`,
+				i, channelID, parentID,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func (s *SQLiteStore) ListChannels(ctx context.Context) ([]*Channel, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+channelColumns+`

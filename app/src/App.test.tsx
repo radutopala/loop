@@ -21,6 +21,7 @@ import {
   renameChannel,
   setChannelDescription,
   setChannelLocked,
+  setChannelOrder,
   setChannelTicketURL,
 } from "./api/loopApi";
 import { fetchUnreadNotifications } from "./api/notifications";
@@ -67,6 +68,7 @@ vi.mock("./api/loopApi", () => ({
   renameChannel: vi.fn(),
   setChannelDescription: vi.fn(),
   setChannelLocked: vi.fn(),
+  setChannelOrder: vi.fn(),
   setChannelTicketURL: vi.fn(),
   editChannelTags: vi.fn(),
   listTags: vi.fn(),
@@ -493,6 +495,13 @@ describe("live events", () => {
     expect(store().syncPill).toHaveBeenCalledWith("comment", expect.any(Set));
   });
 
+  it("applies a reorder from another window", async () => {
+    await renderWithDm();
+    appEvent({ type: "channels.reordered", channel_id: "proj", data: { parent_id: "proj", order: ["x", "wt"] } as never });
+    const wtRow = (sidebar().channels as Channel[]).find((c) => c.id === "wt")!;
+    expect(wtRow.position).toBe(1);
+  });
+
   it("keeps a live patch over an older fetch's list", async () => {
     let t = 0;
     vi.spyOn(performance, "now").mockImplementation(() => ++t);
@@ -784,6 +793,7 @@ describe("channel actions", () => {
     ["onSetTicketURL", () => vi.mocked(setChannelTicketURL), ["proj", "u"], "Failed to set ticket", "set ticket failed:"],
     ["onEditTags", () => vi.mocked(editChannelTags), ["proj", ["a"], []], "Failed to edit tags", "edit tags failed:"],
     ["onSetLocked", () => vi.mocked(setChannelLocked), ["proj", true], "Failed to update lock", "set locked failed:"],
+    ["onReorder", () => vi.mocked(setChannelOrder), ["", ["proj"]], "Failed to save the order", "reorder failed:"],
     ["onDeleteThread", () => vi.mocked(deleteChannel), ["proj"], "Failed to delete", "delete failed:"],
     ["onDeleteBatch", () => vi.mocked(deleteChannel), [["proj"]], "Failed to delete", "batch delete failed:"],
   ] as const)("%s shows its error", async (handler, api, args, fallback, logged) => {
@@ -798,6 +808,47 @@ describe("channel actions", () => {
     m.mockRejectedValueOnce("plain");
     await call(() => sidebar()[handler](...args));
     expect(workspace().error).toBe(fallback);
+  });
+
+  it("shows a reorder at once and saves it, or goes back to the daemon's order when that fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await renderWithDm();
+    const positions = () => Object.fromEntries((sidebar().channels as Channel[]).filter((c) => !c.parent_id).map((c) => [c.id, c.position]));
+    await call(() => sidebar().onReorder("", ["proj", "dm-id"]));
+    expect(setChannelOrder).toHaveBeenCalledWith("", ["proj", "dm-id"]);
+    expect(positions()).toEqual({ "dm-id": 1, proj: 0 });
+    vi.mocked(fetchChannels).mockClear();
+    vi.mocked(setChannelOrder).mockRejectedValueOnce(new Error("down"));
+    await call(() => sidebar().onReorder("", ["dm-id", "proj"]));
+    expect(fetchChannels).toHaveBeenCalledOnce();
+    expect(positions()).toEqual({ "dm-id": undefined, proj: undefined });
+  });
+
+  it("sends the order an older version saved, once", async () => {
+    localStorage.setItem("loop-channel-order", JSON.stringify(["proj"]));
+    localStorage.setItem("loop-thread-order", JSON.stringify({ proj: ["wt"] }));
+    vi.mocked(setChannelOrder).mockResolvedValue();
+    await renderWithDm();
+    await waitFor(() => expect(localStorage.getItem("loop-channel-order")).toBeNull());
+    expect(vi.mocked(setChannelOrder).mock.calls).toEqual([
+      ["", ["proj", "dm-id"]],
+      ["proj", ["wt"]],
+    ]);
+    expect((sidebar().channels as Channel[]).find((c) => c.id === "proj")!.position).toBe(0);
+    // Later lists send nothing more.
+    vi.mocked(fetchChannels).mockClear();
+    appEvent({ type: "channel.created" });
+    await waitFor(() => expect(fetchChannels).toHaveBeenCalledOnce());
+    expect(setChannelOrder).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the saved order when sending it fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    localStorage.setItem("loop-channel-order", JSON.stringify(["proj"]));
+    vi.mocked(setChannelOrder).mockRejectedValue(new Error("down"));
+    await renderWithDm();
+    await waitFor(() => expect(warn).toHaveBeenCalledWith("saving the sidebar order failed:", expect.any(Error)));
+    expect(localStorage.getItem("loop-channel-order")).toBe('["proj"]');
   });
 
   it("renames, describes, tickets and locks channels", async () => {

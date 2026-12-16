@@ -20,6 +20,7 @@ import {
   renameChannel,
   setChannelDescription,
   setChannelLocked,
+  setChannelOrder,
   setChannelTicketURL,
 } from "./api/loopApi";
 import type { PRStatus } from "./api/pr";
@@ -48,6 +49,7 @@ import { DEFAULT_FONT_SIZES, ThemeProvider, useTheme } from "./ThemeContext";
 import { fonts } from "./theme";
 import type { Channel, ChannelAgentConfigData, ChannelUpdatedData, ImageBuildStatusData, ImageUpdateAvailableData, PluginBadge, UpdateStatus, WSEvent } from "./types";
 import { useUiBridge } from "./uiBridge/useUiBridge";
+import { applyOrder, uploadLegacyOrders } from "./utils/channelOrder";
 import type { ChannelPatch } from "./utils/channelUpdate";
 import { applyChannelUpdate, applyPluginBadge, applyPR, applyReviewStatus, replayChannelPatches } from "./utils/channelUpdate";
 import { logErr } from "./utils/log";
@@ -272,6 +274,15 @@ function AppInner() {
     setChannels((prev) => prev.map((c) => (c.id === id ? apply(c) : c)));
   }, []);
 
+  // Gives each listed row its index as position: a reorder shows at once,
+  // and the fetch after it brings the same order from the daemon.
+  const applyChannelOrder = useCallback(
+    (ids: string[]) => {
+      for (const id of ids) patchChannel(id, (c) => applyOrder(c, ids));
+    },
+    [patchChannel],
+  );
+
   const loadChannels = useCallback(async () => {
     if (!ready) return;
     const startedAt = performance.now();
@@ -326,6 +337,10 @@ function AppInner() {
         patchChannel(d.channel_id, (c) => applyChannelUpdate(c, d));
         return;
       }
+      if (event.type === "channels.reordered") {
+        applyChannelOrder((event.data as { order: string[] }).order);
+        return;
+      }
       if (event.type === "review.status") {
         const d = event.data as { status: string };
         patchChannel(event.channel_id, (c) => applyReviewStatus(c, d.status, event.timestamp));
@@ -378,7 +393,7 @@ function AppInner() {
         return;
       }
     },
-    [selectedId, loadChannels, patchChannel, refreshShareCount, notifications.refetch],
+    [selectedId, loadChannels, patchChannel, applyChannelOrder, refreshShareCount, notifications.refetch],
   );
 
   // Single app-level WS that subscribes to the selected channel + all running
@@ -781,6 +796,34 @@ function AppInner() {
     [loadChannels],
   );
 
+  const handleReorder = useCallback(
+    async (parentId: string, ids: string[]) => {
+      setError(null);
+      applyChannelOrder(ids);
+      try {
+        await setChannelOrder(parentId, ids);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Failed to save the order";
+        setError(message);
+        console.error("reorder failed:", err);
+        // Back to the order the daemon has.
+        await loadChannels();
+      }
+    },
+    [applyChannelOrder, loadChannels],
+  );
+
+  // The first channel list sends the order older versions of the app kept in
+  // localStorage to the daemon, once.
+  const legacyOrderSentRef = useRef(false);
+  useEffect(() => {
+    if (legacyOrderSentRef.current || channels.length === 0) return;
+    legacyOrderSentRef.current = true;
+    uploadLegacyOrders(channels, setChannelOrder)
+      .then((sent) => sent.forEach((ids) => applyChannelOrder(ids)))
+      .catch((err) => console.warn("saving the sidebar order failed:", err));
+  }, [channels, applyChannelOrder]);
+
   const handleDeleteBatch = useCallback(
     async (ids: string[]) => {
       setError(null);
@@ -879,6 +922,7 @@ function AppInner() {
           onEditTags={handleEditTags}
           loadTags={listTags}
           onSetLocked={handleSetLocked}
+          onReorder={handleReorder}
           onDeleteBatch={handleDeleteBatch}
           onOpenSettings={() => togglePanel("settings")}
           onOpenConfig={openConfig}

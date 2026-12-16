@@ -45,6 +45,7 @@ const (
 	EventLearnPass                 = "learn.pass"
 	EventLearnProposalUpdated      = "learn.proposal_updated"
 	EventChannelUpdated            = "channel.updated"
+	EventChannelsReordered         = "channels.reordered"
 	EventAgentInstanceRegistered   = "agent_instance.registered"
 	EventAgentInstanceUnregistered = "agent_instance.unregistered"
 	EventAgentInstanceMetadata     = "agent_instance.metadata"
@@ -360,6 +361,18 @@ func (h *EventsHub) BroadcastChannelUpdated(data events.ChannelUpdatedData) {
 		Type:      EventChannelUpdated,
 		ChannelID: data.ChannelID,
 		Data:      data,
+		Global:    true,
+	})
+}
+
+// BroadcastChannelsReordered sends a channels.reordered event with the new
+// order of parentID's children ("" for the top-level channels), so every
+// sidebar shows a drag made in another.
+func (h *EventsHub) BroadcastChannelsReordered(parentID string, channelIDs []string) {
+	h.Broadcast(Event{
+		Type:      EventChannelsReordered,
+		ChannelID: parentID,
+		Data:      map[string]any{"parent_id": parentID, "order": channelIDs},
 		Global:    true,
 	})
 }

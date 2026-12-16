@@ -39,6 +39,7 @@ import {
   sendMessage,
   setChannelDescription,
   setChannelLocked,
+  setChannelOrder,
   setChannelTicketURL,
   setWorktreeLocked,
   steerQueuedMessage,
@@ -142,6 +143,7 @@ describe("fetchChannels", () => {
         dir_path: "/p",
         display_path: "~/p",
         parent_id: "",
+        position: 2,
         session_id: "s",
         active: true,
         container_running: true,
@@ -168,6 +170,7 @@ describe("fetchChannels", () => {
     expect(sent().url).toBe(`${API}/api/channels?platform=local`);
     expect(a).toMatchObject({
       id: "c1",
+      position: 2,
       session_id: "s",
       review_running: true,
       branch: "main",
@@ -409,6 +412,14 @@ describe("writes", () => {
       method: "POST",
       body: { order: ["b", "a"] },
       err: "Failed to reorder queued messages: Bad",
+    },
+    {
+      name: "setChannelOrder",
+      run: () => setChannelOrder("p", ["b", "a"]),
+      url: `${API}/api/channels/order`,
+      method: "PUT",
+      body: { parent_id: "p", order: ["b", "a"] },
+      err: "Failed to save the channel order: Bad",
     },
     { name: "sendCommand", run: () => sendCommand("ch1", "/clear"), url: `${API}/api/commands`, method: "POST", body: { channel_id: "ch1", command: "/clear" }, err: "Failed to send command: Bad" },
     {

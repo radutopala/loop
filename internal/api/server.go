@@ -480,6 +480,7 @@ func (s *Server) registerChannelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/channels", s.handleEnsureChannel)
 	mux.HandleFunc("POST /api/channels/create", s.handleCreateChannel)
 	mux.HandleFunc("POST /api/channels/ensure-all", s.handleEnsureAllChannels)
+	mux.HandleFunc("PUT /api/channels/order", s.handleSetChannelOrder)
 	mux.HandleFunc("POST /api/messages", s.handleSendMessage)
 	mux.HandleFunc("DELETE /api/messages/{id}", s.handleDeleteQueuedMessage)
 	mux.HandleFunc("POST /api/threads", s.handleCreateThread)

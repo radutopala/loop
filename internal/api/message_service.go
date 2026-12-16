@@ -40,6 +40,7 @@ type ChannelLister interface {
 	UpdateChannelLocked(ctx context.Context, channelID string, locked bool) error
 	UpdateChannelName(ctx context.Context, channelID, name string) error
 	UpdateChannelDescription(ctx context.Context, channelID, description string) error
+	SetChannelOrder(ctx context.Context, parentID string, channelIDs []string) error
 	UpdateChannelTicketURL(ctx context.Context, channelID, ticketURL string) error
 	UpdateChannelTags(ctx context.Context, channelID string, add, remove []string) ([]string, error)
 	ListChannelTags(ctx context.Context) ([]db.TagCount, error)

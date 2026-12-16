@@ -788,6 +788,15 @@ var migrations = []migration{
 	sqlMigration(`CREATE INDEX IF NOT EXISTS idx_pr_log_channel ON pr_log(channel_id, number, id)`),
 	sqlMigration(`CREATE TRIGGER IF NOT EXISTS pr_log_channel_deleted AFTER DELETE ON channels
 		BEGIN DELETE FROM pr_log WHERE channel_id = OLD.channel_id; END`),
+	// position orders a channel among its siblings (same parent_id) in the
+	// sidebar. The existing rows start in the order the sidebar showed them,
+	// by name, and a new channel or thread goes after its siblings.
+	sqlMigration(`ALTER TABLE channels ADD COLUMN position INTEGER NOT NULL DEFAULT 0`),
+	sqlMigration(`UPDATE channels SET position = (SELECT COUNT(*) FROM channels c
+		WHERE c.parent_id = channels.parent_id AND (c.name < channels.name OR (c.name = channels.name AND c.id < channels.id)))`),
+	sqlMigration(`CREATE TRIGGER IF NOT EXISTS channels_position_last AFTER INSERT ON channels
+		BEGIN UPDATE channels SET position = (SELECT COALESCE(MAX(position), -1) + 1 FROM channels
+			WHERE parent_id = NEW.parent_id AND id != NEW.id) WHERE id = NEW.id; END`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

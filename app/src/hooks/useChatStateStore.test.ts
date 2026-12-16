@@ -537,10 +537,16 @@ describe("useChatStateStore", () => {
       const listener = listen();
       const watcher = vi.fn();
       const stop = result.current.subscribeChannelEvents("bg", watcher);
-      emit(ev("message.streaming", { content: "s" }), ev("message.streaming", { content: "b" }, "bg"), ev("workflow.run_completed", {}, ""), ev("channel.updated", {}, "bg"));
+      emit(
+        ev("message.streaming", { content: "s" }),
+        ev("message.streaming", { content: "b" }, "bg"),
+        ev("workflow.run_completed", {}, ""),
+        ev("channel.updated", {}, "bg"),
+        ev("channels.reordered", {}, "bg"),
+      );
       expect(listener.mock.calls.map(([e]) => e.type)).toEqual(["message.streaming", "workflow.run_completed"]);
-      expect(watcher.mock.calls.map(([e]) => e.type)).toEqual(["message.streaming", "channel.updated"]);
-      expect(onAppEvent.mock.calls.map(([e]) => `${e.type}@${e.channel_id}`)).toEqual(["message.streaming@sel", "workflow.run_completed@", "channel.updated@bg"]);
+      expect(watcher.mock.calls.map(([e]) => e.type)).toEqual(["message.streaming", "channel.updated", "channels.reordered"]);
+      expect(onAppEvent.mock.calls.map(([e]) => `${e.type}@${e.channel_id}`)).toEqual(["message.streaming@sel", "workflow.run_completed@", "channel.updated@bg", "channels.reordered@bg"]);
       stop();
     });
 

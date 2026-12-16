@@ -266,6 +266,7 @@ func (s *ServerSuite) SetupTest() {
 	s.mux.HandleFunc("POST /api/channels", s.srv.handleEnsureChannel)
 	s.mux.HandleFunc("POST /api/channels/create", s.srv.handleCreateChannel)
 	s.mux.HandleFunc("POST /api/channels/ensure-all", s.srv.handleEnsureAllChannels)
+	s.mux.HandleFunc("PUT /api/channels/order", s.srv.handleSetChannelOrder)
 	s.mux.HandleFunc("POST /api/messages", s.srv.handleSendMessage)
 	s.mux.HandleFunc("DELETE /api/messages/{id}", s.srv.handleDeleteQueuedMessage)
 	s.mux.HandleFunc("POST /api/threads", s.srv.handleCreateThread)
