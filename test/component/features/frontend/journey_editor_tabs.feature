@@ -271,7 +271,7 @@ Feature: Editor Tabs Journey
 
   @editor-tab-view
   Scenario: A tab opens where it was left, across tabs and channels
-    Given I set up a test channel via API for git repo "bdd-editor-view-other"
+    Given I set up a test channel via API for git repo "bdd-editor-other-view"
     And I set up a test channel via API for git repo "bdd-editor-view"
     And I create a file "long.txt" in the repo with 400 numbered lines
     And I create a file "short.txt" in the repo with:
@@ -296,7 +296,7 @@ Feature: Editor Tabs Journey
     And the code editor cursor should be on the line "line 3"
 
     # Another channel and back
-    When I click on "bdd-editor-view-other" in the sidebar
+    When I click on "bdd-editor-other-view" in the sidebar
     And I wait for "textarea" to be visible
     And I click on "bdd-editor-view" in the sidebar
     And I wait for "textarea" to be visible
@@ -306,7 +306,7 @@ Feature: Editor Tabs Journey
 
   @editor-tab-view
   Scenario: The active tab stays in the tab strip's view
-    Given I set up a test channel via API for git repo "bdd-editor-strip-other"
+    Given I set up a test channel via API for git repo "bdd-editor-other-strip"
     And I set up a test channel via API for git repo "bdd-editor-strip"
     And I create a file "a-rather-long-file-name-01.txt" in the repo with 3 numbered lines
     And I create a file "a-rather-long-file-name-02.txt" in the repo with 3 numbered lines
@@ -348,7 +348,7 @@ Feature: Editor Tabs Journey
 
     # Coming back to the channel shows the active tab, not the first ones
     When I scroll the editor tab strip to its start
-    And I click on "bdd-editor-strip-other" in the sidebar
+    And I click on "bdd-editor-other-strip" in the sidebar
     And I wait for "textarea" to be visible
     And I click on "bdd-editor-strip" in the sidebar
     And I wait for "textarea" to be visible
@@ -361,7 +361,7 @@ Feature: Editor Tabs Journey
 
   @editor-tab-view
   Scenario: A preview tab stays a preview tab across channel switches
-    Given I set up a test channel via API for git repo "bdd-editor-preview-other"
+    Given I set up a test channel via API for git repo "bdd-editor-other-preview"
     And I set up a test channel via API for git repo "bdd-editor-preview"
     And I create a file "pinned.txt" in the repo with 3 numbered lines
     And I create a file "peek.txt" in the repo with 3 numbered lines
@@ -376,7 +376,7 @@ Feature: Editor Tabs Journey
     And I open the file "peek.txt" in the editor tree
     Then I wait for "[data-testid='editor-tab'][data-path='peek.txt'][data-preview][data-active]" to be visible
 
-    When I click on "bdd-editor-preview-other" in the sidebar
+    When I click on "bdd-editor-other-preview" in the sidebar
     And I wait for "textarea" to be visible
     And I click on "bdd-editor-preview" in the sidebar
     And I wait for "textarea" to be visible
@@ -391,7 +391,7 @@ Feature: Editor Tabs Journey
 
   @editor-tab-reorder
   Scenario: Dragging a tab moves it in the strip, and the order is kept across channel switches
-    Given I set up a test channel via API for git repo "bdd-editor-reorder-other"
+    Given I set up a test channel via API for git repo "bdd-editor-other-reorder"
     And I set up a test channel via API for git repo "bdd-editor-reorder"
     And I create a file "a.txt" in the repo with 3 numbered lines
     And I create a file "b.txt" in the repo with 3 numbered lines
@@ -419,7 +419,7 @@ Feature: Editor Tabs Journey
     # Moving a tab doesn't change which one is active
     And I wait for "[data-testid='editor-tab'][data-path='c.txt'][data-active]" to be visible
 
-    When I click on "bdd-editor-reorder-other" in the sidebar
+    When I click on "bdd-editor-other-reorder" in the sidebar
     And I wait for "textarea" to be visible
     And I click on "bdd-editor-reorder" in the sidebar
     And I wait for "textarea" to be visible

@@ -126,14 +126,18 @@ func (s *FileWatchHandlerSuite) TestReportsFileAndDirChanges() {
 	})
 	require.Equal(s.T(), fileWatchChange{Type: filewatch.KindFile, Root: 0, Path: "a.txt"}, c)
 
-	// Only the watched dirs report new entries: sub isn't watched.
-	c = s.next(conn, func() {
+	// Only the watched dirs report new entries: sub isn't watched. A late
+	// a.txt change from the pokes above can still arrive first, so keep
+	// poking while skipping it: waiting without new entries would never see
+	// the dir change.
+	pokeDir := func() {
 		n++
 		_ = os.WriteFile(filepath.Join(s.dir, "sub", "n.txt"), nil, 0o644)
 		_ = os.WriteFile(filepath.Join(s.dir, "new"+strings.Repeat("x", n)+".txt"), nil, 0o644)
-	})
+	}
+	c = s.next(conn, pokeDir)
 	for c.Type == filewatch.KindFile {
-		c = s.next(conn, func() {})
+		c = s.next(conn, pokeDir)
 	}
 	require.Equal(s.T(), fileWatchChange{Type: filewatch.KindDir, Root: 0, Path: ""}, c)
 }
