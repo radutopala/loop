@@ -35,6 +35,7 @@ import (
 	loopevents "github.com/radutopala/loop/internal/events"
 	"github.com/radutopala/loop/internal/local"
 	"github.com/radutopala/loop/internal/orchestrator"
+	"github.com/radutopala/loop/internal/pdfrender"
 	"github.com/radutopala/loop/internal/scheduler"
 	"github.com/radutopala/loop/internal/terminal"
 	"github.com/radutopala/loop/internal/testutil"
@@ -566,6 +567,7 @@ func fakeAPIServer() func(scheduler.Scheduler, api.ChannelEnsurer, api.ThreadEns
 // serveSetupMocks creates and wires the standard mock objects for serve() tests.
 // It returns the mocks so callers can add extra expectations or adjust config.
 type serveMocks struct {
+	pdf          *fakePDF
 	store        *testutil.MockStore
 	bot          *mockBot
 	dockerClient *mockDockerClient
@@ -614,6 +616,8 @@ func (s *MainSuite) setupServeMocks() *serveMocks {
 	s.app.newBrowserProvider = func(_ config.BrowserConfig, _ *slog.Logger) (api.BrowserProvider, error) {
 		return nil, errors.New("no browser")
 	}
+	m.pdf = &fakePDF{}
+	s.app.newPDFRenderer = func(string, pdfrender.ImageGate, *slog.Logger) (pdfService, error) { return m.pdf, nil }
 	s.app.newAPIServer = fakeAPIServer()
 	return m
 }

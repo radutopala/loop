@@ -78,6 +78,14 @@ describe("LspConnection", () => {
       expect(s.messages().filter((m) => m.id === 7)).toEqual([{ jsonrpc: "2.0", id: 7, result: null }]);
     });
 
+    it("answers the server's ask for its workspace folders", async () => {
+      conn.ensure();
+      await initialize();
+      const s = sockets[0]!;
+      s.receive(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "workspace/workspaceFolders" }));
+      expect(s.messages().filter((m) => m.id === 9)).toEqual([{ jsonrpc: "2.0", id: 9, result: [{ uri: "file:///proj", name: "proj" }] }]);
+    });
+
     it("leaves other messages naming the method to the client", async () => {
       conn.ensure();
       await initialize();
@@ -87,6 +95,8 @@ describe("LspConnection", () => {
       // Another method that only mentions it.
       s.receive(JSON.stringify({ jsonrpc: "2.0", id: 8, method: "workspace/configuration", params: { items: [{ section: "window/workDoneProgress/create" }] } }));
       expect(s.messages().filter((m) => m.id === 8)).toEqual([{ jsonrpc: "2.0", id: 8, error: { code: -32601, message: "Method not implemented" } }]);
+      s.receive(JSON.stringify({ jsonrpc: "2.0", id: 10, method: "workspace/configuration", params: { items: [{ section: "workspace/workspaceFolders" }] } }));
+      expect(s.messages().filter((m) => m.id === 10)).toEqual([{ jsonrpc: "2.0", id: 10, error: { code: -32601, message: "Method not implemented" } }]);
     });
 
     it("follows the work the server reports, the latest first, until it ends", async () => {
@@ -270,6 +280,33 @@ describe("LspConnection", () => {
     expect(ws.display("/proj/b.go")).toBe(false);
   });
 
+  it("starts the server on the channel's directories as its workspace folders", async () => {
+    const s = new FakeSocket();
+    const multi = new LspConnection({ channelId: "ch-1", language: "python", rootPath: "/proj", folders: ["/proj", "/home/u/.extra dir"], openSocket: () => asWebSocket(s), fetchStatus });
+    expect(conn.folders).toEqual(["/proj"]);
+    expect(multi.folders).toEqual(["/proj", "/home/u/.extra dir"]);
+    multi.ensure();
+    s.open();
+    const init = s.messages().find((m) => m.method === "initialize")!;
+    expect(init.params).toMatchObject({
+      rootUri: "file:///proj",
+      workspaceFolders: [
+        { uri: "file:///proj", name: "proj" },
+        { uri: "file:///home/u/.extra%20dir", name: ".extra dir" },
+      ],
+      capabilities: { workspace: { workspaceFolders: true } },
+    });
+    // Other messages go as the client wrote them.
+    s.receive(JSON.stringify({ jsonrpc: "2.0", id: init.id, result: { capabilities: {} } }));
+    await flush();
+    expect(s.messages().find((m) => m.method === "initialized")).toEqual({ jsonrpc: "2.0", method: "initialized", params: {} });
+    multi.client.notification("workspace/didChangeConfiguration", { settings: "initialize" });
+    await flush();
+    expect(s.messages().at(-1)).toEqual({ jsonrpc: "2.0", method: "workspace/didChangeConfiguration", params: { settings: "initialize" } });
+    s.receive(JSON.stringify({ jsonrpc: "2.0", id: 3, method: "workspace/workspaceFolders" }));
+    expect(s.messages().find((m) => m.id === 3)).toMatchObject({ result: [{ uri: "file:///proj" }, { uri: "file:///home/u/.extra%20dir" }] });
+  });
+
   it("uses the daemon's socket and status by default", () => {
     const deps: LspConnectionDeps = { channelId: "ch-1", language: "go", rootPath: "/p" };
     expect(new LspConnection(deps).state).toBe("idle");
@@ -289,6 +326,11 @@ describe("LspConnections", () => {
     expect(moved).not.toBe(go);
     expect(go.dispose).toHaveBeenCalled();
     expect(make).toHaveBeenCalledTimes(3);
+    expect(conns.get("ch-1", "go", "/q", ["/q"])).toBe(moved);
+    const wider = conns.get("ch-1", "go", "/q", ["/q", "/x"]);
+    expect(wider).not.toBe(moved);
+    expect(moved.dispose).toHaveBeenCalled();
+    expect(conns.get("ch-1", "go", "/q", ["/q", "/x"])).toBe(wider);
   });
 
   it("stops a channel's servers once no editor holds it", () => {

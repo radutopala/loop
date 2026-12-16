@@ -174,6 +174,7 @@ type Server struct {
 	messages                MessageSender
 	memoryIndexer           MemoryIndexer
 	dictation               DictationService                  // runs voice dictation; nil disables /api/dictation/*
+	pdf                     PDFRenderer                       // prints HTML to PDF; nil disables /api/pdf
 	newFileWatcher          func() (filewatch.Watcher, error) // starts each /files/watch connection's watcher
 	editorCmds              editorCommands                    // runs the editor's formatters and content search
 	fileWatchDebounce       time.Duration                     // how long file changes gather before /files/watch reports them
@@ -742,6 +743,7 @@ func (s *Server) registerSystemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/dictation/status", s.handleDictationStatus)
 	mux.HandleFunc("POST /api/dictation/model", s.handleDictationModel)
 	mux.HandleFunc("GET /api/dictation/stream", s.handleDictationStream)
+	mux.HandleFunc("POST /api/pdf", s.handleExportPDF)
 	mux.HandleFunc("GET /api/config/schema", s.handleConfigSchema)
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("PUT /api/config", s.handleSaveConfig)

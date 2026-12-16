@@ -53,6 +53,15 @@ describe("socketTransport", () => {
     expect(h).toHaveBeenCalledTimes(1);
   });
 
+  it("sends what rewrite makes of each message", () => {
+    const ws = new FakeSocket();
+    const t = socketTransport(asWebSocket(ws), { onClose: () => {}, rewrite: (msg) => msg.toUpperCase() });
+    t.send("a");
+    ws.open();
+    t.send("b");
+    expect(ws.sent).toEqual(["A", "B"]);
+  });
+
   it("lets intercept keep a message from its subscribers", () => {
     const ws = new FakeSocket();
     const t = socketTransport(asWebSocket(ws), { onClose: () => {}, intercept: (msg) => msg === "mine" });

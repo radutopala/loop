@@ -52,8 +52,8 @@ const contentReplaced = Annotation.define<boolean>();
 
 // ── Helpers ──
 
-export function getLangExtension(filename: string) {
-  switch (langIdFor(filename)) {
+export function getLangExtension(filename: string, content = "") {
+  switch (langIdFor(filename, content)) {
     case "javascript":
       return javascript();
     case "typescript":
@@ -470,7 +470,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       }),
     ];
 
-    const lang = selectedRelPath ? getLangExtension(selectedRelPath) : null;
+    const lang = selectedRelPath ? getLangExtension(selectedRelPath, fileContent) : null;
     if (lang) extensions.push(lang);
     if (readOnlyRef.current) extensions.push(EditorState.readOnly.of(true));
 

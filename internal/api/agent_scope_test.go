@@ -109,6 +109,7 @@ func (s *AgentScopeSuite) TestGuard() {
 		{name: "rotate the owner token", tok: "agent", method: "POST", target: "/api/auth/rotate", want: 403},
 		{name: "trust a project config", tok: "agent", method: "POST", target: "/api/config/project/trust?channel_id=ch1", want: 403},
 		{name: "preview a learn proposal", tok: "agent", method: "GET", target: "/api/learn/proposals/1/preview", want: 403},
+		{name: "export a PDF", tok: "agent", method: "POST", target: "/api/pdf", body: "{}", want: 403},
 
 		{name: "own channel", tok: "agent", method: "GET", target: "/api/channels/ch1/queued", want: 200},
 		{name: "same project channel", tok: "agent", method: "GET", target: "/api/channels/ch2/queued", want: 200},

@@ -15,6 +15,7 @@ import { askAgent, askMessage, quoteInChat, quoteMessage } from "./askAgent";
 import { EditorPanel } from "./EditorPanel";
 import { emptyGitLineChanges } from "./editorGitGutter";
 import type { WalkthroughCard, WalkthroughHandlers, WalkthroughRange } from "./editorWalkthrough";
+import { exportMarkdownPdf } from "./exportPdf";
 
 vi.mock("../../api/files", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/files")>()),
@@ -90,6 +91,8 @@ interface CapturedCodeEditorProps {
 let lastCodeEditorProps: CapturedCodeEditorProps | null = null;
 
 let lastLargeFileProps: ComponentProps<typeof import("./LargeFileModes").LargeFileModes> | null = null;
+vi.mock("./exportPdf", () => ({ exportMarkdownPdf: vi.fn() }));
+
 vi.mock("./LargeFileModes", () => ({
   LargeFileModes: (props: ComponentProps<typeof import("./LargeFileModes").LargeFileModes>) => {
     lastLargeFileProps = props;
@@ -324,6 +327,95 @@ describe("EditorPanel", () => {
     it("shows another tab's file as usual", () => {
       mount({ largeFile: { pathKey: "0:big.log", line: null, seq: 1 } });
       expect(screen.queryByTestId("mock-large-file-view")).toBeNull();
+    });
+  });
+
+  describe("export as PDF", () => {
+    // Settles the export started last.
+    let settle: { resolve: () => void; reject: (err: unknown) => void };
+    beforeEach(() => {
+      vi.mocked(exportMarkdownPdf).mockReset();
+      vi.mocked(exportMarkdownPdf).mockImplementation(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            settle = { resolve, reject };
+          }),
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const pdfButton = () => screen.getByTestId("export-pdf") as HTMLButtonElement;
+    const tipText = () => {
+      vi.useFakeTimers();
+      fireEvent.mouseEnter(pdfButton().parentElement!);
+      act(() => vi.advanceTimersByTime(2000));
+      const text = document.body.textContent!;
+      fireEvent.mouseLeave(pdfButton().parentElement!);
+      vi.useRealTimers();
+      return text;
+    };
+
+    it("exports a Markdown file's preview once it has one, and isn't offered for HTML", async () => {
+      const { rerenderState } = mount({ openTabs: ["0:docs/notes.md", "0:index.html"], selectedPath: "0:docs/notes.md" });
+      expect(pdfButton().getAttribute("aria-label")).toBe("Export as PDF");
+      expect(pdfButton().title).toBe("");
+      expect(pdfButton().disabled).toBe(true);
+      act(() => lastCodeEditorProps!.onPreviewUpdate("<h1>Notes</h1>"));
+      expect(pdfButton().disabled).toBe(false);
+      expect(tipText()).toContain("Export as PDF");
+
+      fireEvent.click(pdfButton());
+      expect(exportMarkdownPdf).toHaveBeenCalledWith("docs/notes.md", "<h1>Notes</h1>");
+      expect(pdfButton().disabled).toBe(true);
+      expect(pdfButton().getAttribute("aria-busy")).toBe("true");
+      expect(pdfButton().textContent).toBe("PDF…");
+      expect(tipText()).toContain("Exporting as PDF…");
+
+      await act(async () => settle.resolve());
+      expect(pdfButton().disabled).toBe(false);
+      expect(pdfButton().textContent).toBe("PDF");
+
+      rerenderState({ selectedPath: "0:index.html" });
+      expect(screen.queryByTestId("export-pdf")).toBeNull();
+    });
+
+    it.each([
+      ["an error", new Error("chrome down"), "PDF export failed: chrome down"],
+      ["anything else", "offline", "PDF export failed: offline"],
+    ])("shows a failure from %s until the next try", async (_, err, want) => {
+      mount({ openTabs: ["0:notes.md"], selectedPath: "0:notes.md" });
+      act(() => lastCodeEditorProps!.onPreviewUpdate("<p>x</p>"));
+      fireEvent.click(pdfButton());
+      await act(async () => settle.reject(err));
+      expect(pdfButton().disabled).toBe(false);
+      expect(tipText()).toContain(want);
+      expect(pdfButton().style.color).not.toBe("");
+
+      fireEvent.click(pdfButton());
+      expect(tipText()).toContain("Exporting as PDF…");
+    });
+
+    it("keeps an export's state to its own file", async () => {
+      const { rerenderState } = mount({ openTabs: ["0:a.md", "0:b.md"], selectedPath: "0:a.md" });
+      act(() => lastCodeEditorProps!.onPreviewUpdate("<p>a</p>"));
+      fireEvent.click(pdfButton());
+      const first = settle;
+      expect(pdfButton().disabled).toBe(true);
+
+      // Another Markdown file isn't busy, and can export too.
+      rerenderState({ selectedPath: "0:b.md" });
+      act(() => lastCodeEditorProps!.onPreviewUpdate("<p>b</p>"));
+      expect(pdfButton().disabled).toBe(false);
+      fireEvent.click(pdfButton());
+      expect(exportMarkdownPdf).toHaveBeenLastCalledWith("b.md", "<p>b</p>");
+
+      // The first export failing doesn't mark the second file's button.
+      await act(async () => first.reject(new Error("boom")));
+      expect(pdfButton().disabled).toBe(true);
+      await act(async () => settle.resolve());
+      expect(tipText()).not.toContain("boom");
     });
   });
 

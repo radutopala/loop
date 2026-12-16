@@ -58,12 +58,12 @@ The highlight style covers keywords (`#cc7832`), strings (`#6a8759`), numbers (`
 
 ## Language Support
 
-Language extensions are selected based on file extension:
+Language extensions are selected based on the file's name:
 
 | Extensions | Language |
 |------------|----------|
 | `.js`, `.jsx`, `.mjs`, `.cjs` | JavaScript |
-| `.ts`, `.tsx` | TypeScript (with JSX for `.tsx`) |
+| `.ts`, `.mts`, `.cts`, `.tsx` | TypeScript (with JSX for `.tsx`) |
 | `.go` | Go |
 | `.py`, `.pyi` | Python |
 | `.json`, `.jsonl` | JSON |
@@ -71,8 +71,14 @@ Language extensions are selected based on file extension:
 | `.css`, `.scss` | CSS |
 | `.html`, `.htm`, `.svg` | HTML |
 | `.yaml`, `.yml` | YAML |
+| `.rs` | Rust |
+| `.sql` | SQL |
+| `.toml` | TOML |
+| `.sh`, `.bash`, `.zsh`, `.bashrc`, `.bash_profile`, `.zshrc`, `.zprofile`, `.profile` | Shell |
+| `Dockerfile`, `Containerfile`, `Dockerfile.*`, `*.Dockerfile`, `.containerfile` | Dockerfile |
+| `.feature` | Gherkin |
 
-Files with unrecognized extensions are opened without syntax highlighting.
+A file whose name doesn't say, such as a script with no extension, is highlighted from its `#!` line: `sh`, `bash`, `zsh`, `ksh` and `dash` as Shell, `python` as Python and `node` as JavaScript, named directly or through `env` (`#!/usr/bin/env bash`). Other files are opened without syntax highlighting.
 
 ---
 
@@ -101,7 +107,7 @@ RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile min
 
 The server runs as your user, not root, so the directories are left writable: `cargo` writes the crates it downloads there.
 
-The server runs in the channel's shell container, the one the terminal uses, built from the project's image. It runs in the channel's directory, which the container mounts at the same path, so it sees the project's toolchain, modules and virtualenv as the agent does. The editor talks to it over [`GET /api/channels/{id}/lsp?language=`](api.md#get-apichannelsidlsplanguage), a WebSocket carrying one JSON-RPC message per text frame; the daemon tells it about files changed on disk.
+The server runs in the channel's shell container, the one the terminal uses, built from the project's image. It runs in the channel's directory, which the container mounts at the same path, so it sees the project's toolchain, modules and virtualenv as the agent does. The project's [extra directories](#multi-root-file-tree) are folders of its workspace too, so a file in any of the channel's roots gets code intelligence, with that directory's own configuration (a `pyrightconfig.json`, for example). The editor talks to it over [`GET /api/channels/{id}/lsp?language=`](api.md#get-apichannelsidlsplanguage), a WebSocket carrying one JSON-RPC message per text frame; the daemon tells it about files changed on disk under the channel's directory; a server sees a change made elsewhere to a file in an extra directory once the editor opens that file.
 
 - **Starting:** a server starts when the editor first shows a file in its language, and runs while an editor pane for the channel is open. It holds the shell container like a terminal pane does: a closed terminal doesn't remove the container while a server runs in it.
 - **While it's busy:** a spinner at the end of the tab bar shows while the server starts, which includes starting the shell container, and while it reports work, such as loading packages or indexing. Hovering over it says which.
@@ -322,6 +328,7 @@ All operations go through the Go backend API for security.
 | Search lines | `GET /api/channels/{id}/file/search?path=<path>&q=<q>&from=<n>` | The next line of the whole file that matches |
 | Read bytes | `GET /api/channels/{id}/file/bytes?path=<path>&offset=<n>&count=<n>` | A binary file's bytes, for the hex view |
 | Search bytes | `GET /api/channels/{id}/file/bytesearch?path=<path>&q=<q>&from=<n>` | The next offset of a binary file that matches text or hex bytes |
+| Export PDF | `POST /api/pdf` | Body `{"name", "html"}`, at most 32 MiB; streams `application/pdf` as an attachment named `<name>.pdf`. `502` with the reason when printing fails, `501` without Docker. Owner only; see [Markdown preview](#markdown-preview) |
 
 ### Binary File Detection
 
@@ -388,6 +395,10 @@ For `.md` and `.mdx` files, the editor shows a split view with:
 - Rendered HTML preview on the right (using the `marked` library)
 
 The preview updates with a 300ms debounce after each edit. An **Edit / Split / Preview** switch in the tab bar picks the editor only, both side by side (the default), or the preview only. The Markdown and HTML modes are each remembered per channel, so they survive switching channels.
+
+**PDF**, next to the switch (`data-testid="export-pdf"`), exports the rendered preview, unsaved edits included, as a PDF download named after the Markdown file. The editor posts the preview's HTML to `POST /api/pdf`; the daemon prints it in a headless Chrome and streams the PDF back as it's made. The pages are A4 and light whatever the app's theme, with the file's name at the top of each page, the export's date at the bottom left and the page number out of the total (`2/5`) at the bottom right. The button reads **PDF…** while an export runs; if one fails, it turns red and its tooltip says why. Large files, shown a window of lines at a time, have no preview and so no PDF.
+
+The Chrome is a sidecar of the daemon's own, `loop-pdf`, from the [`browser.chrome_image`](configuration.md) image, so a channel's browser pane is never touched. It starts on the first export, which takes a couple of seconds more, and is removed after 5 minutes without one, and when the daemon stops. It prints with scripts off and every request the page makes refused, so an export fetches nothing: images in the PDF are the ones inlined as `data:` URLs, and any other image prints as a broken one.
 
 ---
 

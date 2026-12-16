@@ -39,6 +39,7 @@ interface ProgressValue {
 }
 
 const PROGRESS_CREATE = "window/workDoneProgress/create";
+const WORKSPACE_FOLDERS = "workspace/workspaceFolders";
 
 /** How long a request (the first: the server starting) may take. */
 export const REQUEST_TIMEOUT_MS = 20000;
@@ -48,6 +49,9 @@ export interface LspConnectionDeps {
   language: string;
   /** The channel's directory: the server's workspace root. */
   rootPath: string;
+  /** The server's workspace folders, rootPath first: the channel's
+   *  directory and its extra ones. Just rootPath when left out. */
+  folders?: string[];
   openSocket?: (channelId: string, language: string) => WebSocket;
   fetchStatus?: typeof fetchLspStatus;
 }
@@ -76,7 +80,9 @@ export class LspConnection {
       workspace: (client) => new EditorWorkspace(client, (path) => this.opener?.(path) ?? false),
       // workDoneProgress: servers report their work, which the editor shows
       // while it runs.
-      extensions: [serverCompletion(), hoverTooltips(), signatureHelp(), serverDiagnostics(), { clientCapabilities: { window: { workDoneProgress: true } } }],
+      // workspaceFolders: servers take the channel's extra directories as
+      // folders of their workspace, as they do its own.
+      extensions: [serverCompletion(), hoverTooltips(), signatureHelp(), serverDiagnostics(), { clientCapabilities: { window: { workDoneProgress: true }, workspace: { workspaceFolders: true } } }],
       notificationHandlers: {
         // Only errors and warnings show over the editor: info, such as
         // gopls's "Finished loading packages.", is noise there.
@@ -95,6 +101,10 @@ export class LspConnection {
 
   get rootPath(): string {
     return this.deps.rootPath;
+  }
+
+  get folders(): string[] {
+    return this.deps.folders ?? [this.deps.rootPath];
   }
 
   /** The server's latest work still running, if any. */
@@ -180,13 +190,26 @@ export class LspConnection {
         this.setState(CLOSE_STATES[code] ?? "closed");
       },
       // The client refuses requests from the server, and a server whose
-      // progress token is refused reports nothing: this one is answered here.
+      // progress token is refused reports nothing: those requests, and the
+      // workspace folders asked for, are answered here.
       intercept: (msg) => {
-        if (!msg.includes(PROGRESS_CREATE)) return false;
+        if (!msg.includes(PROGRESS_CREATE) && !msg.includes(WORKSPACE_FOLDERS)) return false;
         const req = JSON.parse(msg) as { id?: string | number; method?: string };
-        if (req.method !== PROGRESS_CREATE || req.id === undefined) return false;
-        transport.send(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: null }));
+        if (req.id === undefined) return false;
+        let result: unknown;
+        if (req.method === PROGRESS_CREATE) result = null;
+        else if (req.method === WORKSPACE_FOLDERS) result = this.workspaceFolders();
+        else return false;
+        transport.send(JSON.stringify({ jsonrpc: "2.0", id: req.id, result }));
         return true;
+      },
+      // The client's initialize names only the root: the folders go in it.
+      rewrite: (msg) => {
+        if (!msg.includes('"initialize"')) return msg;
+        const req = JSON.parse(msg) as { method?: string; params: Record<string, unknown> };
+        if (req.method !== "initialize") return msg;
+        req.params.workspaceFolders = this.workspaceFolders();
+        return JSON.stringify(req);
       },
     });
     this.transport = transport;
@@ -194,6 +217,11 @@ export class LspConnection {
     // A fresh initializing promise: the client keeps the resolved one of a
     // server it was never disconnected from.
     this.client.disconnect();
+  }
+
+  /** The server's workspace folders, as LSP's WorkspaceFolder. */
+  private workspaceFolders(): Array<{ uri: string; name: string }> {
+    return this.folders.map((p) => ({ uri: pathToUri(p), name: p.slice(p.lastIndexOf("/") + 1) }));
   }
 
   private initialize(transport: SocketTransport) {
@@ -228,14 +256,14 @@ export class LspConnections {
 
   constructor(private make: (deps: LspConnectionDeps) => LspConnection = (deps) => new LspConnection(deps)) {}
 
-  /** The channel's connection for language, rooted at rootPath; a root that
-   *  moved gets a new one. */
-  get(channelId: string, language: string, rootPath: string): LspConnection {
+  /** The channel's connection for language, rooted at rootPath with the
+   *  workspace folders given; a root or folders that changed get a new one. */
+  get(channelId: string, language: string, rootPath: string, folders: string[] = [rootPath]): LspConnection {
     const key = `${channelId}\n${language}`;
     const existing = this.conns.get(key);
-    if (existing && existing.rootPath === rootPath) return existing;
+    if (existing && existing.rootPath === rootPath && existing.folders.join("\n") === folders.join("\n")) return existing;
     existing?.dispose();
-    const conn = this.make({ channelId, language, rootPath });
+    const conn = this.make({ channelId, language, rootPath, folders });
     this.conns.set(key, conn);
     return conn;
   }
