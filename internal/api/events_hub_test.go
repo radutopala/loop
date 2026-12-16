@@ -497,6 +497,36 @@ func (s *EventsHubSuite) TestBroadcastChannelUpdated() {
 	require.Equal(s.T(), "abc1234", data["commit"])
 }
 
+// channels.reordered is Global, carrying the parent and its new order.
+func (s *EventsHubSuite) TestBroadcastChannelsReordered() {
+	hub := NewEventsHub(testLogger())
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := wsUpgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		hub.Register(conn, []string{"ch-other"})
+		holdUntilClientDisconnects(conn)
+	}))
+	defer srv.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	require.NoError(s.T(), err)
+	defer conn.Close()
+
+	time.Sleep(50 * time.Millisecond)
+
+	hub.BroadcastChannelsReordered("p", []string{"b", "a"})
+
+	_, msg, err := conn.ReadMessage()
+	require.NoError(s.T(), err)
+	var evt Event
+	require.NoError(s.T(), json.Unmarshal(msg, &evt))
+	require.Equal(s.T(), "channels.reordered", evt.Type)
+	require.Equal(s.T(), map[string]any{"parent_id": "p", "order": []any{"b", "a"}}, evt.Data)
+}
+
 // review.status must be Global so a client subscribed to channel A
 // still gets the pill update when a background review on channel B
 // finishes — otherwise the FE filter at the hub drops the event.

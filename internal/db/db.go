@@ -61,6 +61,7 @@ type Store interface {
 	LatestPromptRowID(ctx context.Context, channelID string) (int64, error)
 	ListQueuedUserMessages(ctx context.Context, channelID string) ([]*Message, error)
 	ReorderQueuedMessages(ctx context.Context, channelID string, orderedMsgIDs []string) error
+	SetChannelOrder(ctx context.Context, parentID string, channelIDs []string) error
 	GetMessagesCursor(ctx context.Context, channelID string, cursor int64, limit int) ([]*Message, error)
 	SearchMessages(ctx context.Context, query string, limit int) ([]*Message, error)
 	SearchChannelMessages(ctx context.Context, channelID, query string, author MessageAuthor, limit int) ([]int64, error)
@@ -326,7 +327,7 @@ func (s *SQLiteStore) withTx(ctx context.Context, fn func(tx *sql.Tx) error) err
 // Column lists for SELECT queries.
 const (
 	messageColumns = `id, chat_id, channel_id, msg_id, author_id, author_name, content, is_bot, is_processed, is_triggered, is_running, priority, mode, created_at, kind, chain_position, tool_use_id, tool_name, is_error, trigger_msg_id, not_before, edit_hold_until, session_id, transcript_uuid, add_uuid, tags, container_id`
-	channelColumns = `id, channel_id, guild_id, name, dir_path, parent_id, platform, active, session_id, permissions, worktree, base_branch, locked, model_override, effort_override, fork_pending, task_id, description, ticket_url, learn_override, explain_override, kind, created_at, updated_at, ` + channelTagsColumn
+	channelColumns = `id, channel_id, guild_id, name, dir_path, parent_id, platform, active, session_id, permissions, worktree, base_branch, locked, model_override, effort_override, fork_pending, task_id, description, ticket_url, learn_override, explain_override, kind, created_at, updated_at, ` + channelTagsColumn + `, position`
 	// channelTagsColumn reads a channel's tags as a JSON array; the queries
 	// using channelColumns select FROM channels without an alias.
 	channelTagsColumn = `(SELECT json_group_array(t.name) FROM channel_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.channel_id = channels.id)`
@@ -352,7 +353,7 @@ func scanChannelFrom(scanner rowScanner) (*Channel, error) {
 	var active, worktree, locked, forkPending int
 	var permJSON, tagsJSON string
 	if err := scanner.Scan(&ch.ID, &ch.ChannelID, &ch.GuildID, &ch.Name, &ch.DirPath,
-		&ch.ParentID, &ch.Platform, &active, &ch.SessionID, &permJSON, &worktree, &ch.BaseBranch, &locked, &ch.ModelOverride, &ch.EffortOverride, &forkPending, &ch.TaskID, &ch.Description, &ch.TicketURL, &ch.LearnOverride, &ch.ExplainOverride, &ch.Kind, &ch.CreatedAt, &ch.UpdatedAt, &tagsJSON); err != nil {
+		&ch.ParentID, &ch.Platform, &active, &ch.SessionID, &permJSON, &worktree, &ch.BaseBranch, &locked, &ch.ModelOverride, &ch.EffortOverride, &forkPending, &ch.TaskID, &ch.Description, &ch.TicketURL, &ch.LearnOverride, &ch.ExplainOverride, &ch.Kind, &ch.CreatedAt, &ch.UpdatedAt, &tagsJSON, &ch.Position); err != nil {
 		return nil, err
 	}
 	ch.Active = active == 1

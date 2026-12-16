@@ -8,6 +8,8 @@ export interface Channel {
   id: string;
   name: string;
   parent_id: string;
+  /** Order among the rows with the same parent_id, lowest first. */
+  position?: number;
   dir_path: string;
   /** dir_path with the daemon user's home shown as ~. */
   display_path?: string;

@@ -57,7 +57,10 @@ type Channel struct {
 	// channel's learn passes or explanations run in, PluginKind(id) for the
 	// one a plugin's agent runs use; empty for every other channel and
 	// thread.
-	Kind      string    `json:"kind"`
+	Kind string `json:"kind"`
+	// Position orders the channel among its siblings, those with the same
+	// ParentID, in the sidebar: lowest first.
+	Position  int64     `json:"position"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

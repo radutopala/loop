@@ -3,6 +3,7 @@ import { forkThread, type TagCount } from "../../api/channels";
 import { setGlobalConfigValue } from "../../api/configApi";
 import { useTheme } from "../../ThemeContext";
 import type { Channel, ImageBuildStatusData, ImageUpdateAvailableData, UpdateStatus } from "../../types";
+import { moveTo, sortByPosition } from "../../utils/channelOrder";
 import { logErr } from "../../utils/log";
 import { openExternalUrl } from "../../utils/openExternal";
 import { storageGetJSON, storageSetJSON } from "../../utils/storage";
@@ -26,11 +27,6 @@ import { TicketDialog } from "./TicketDialog";
 
 const MIN_WIDTH = SIDEBAR_MIN_WIDTH;
 const MAX_WIDTH_PERCENT = 0.25;
-const ORDER_STORAGE_KEY = "loop-channel-order";
-// Per-parent thread/worktree order, keyed by parent channel id. Client-side
-// only (localStorage), mirroring the channel-order approach — the backend
-// returns threads alphabetically and stays the source of truth for membership.
-const THREAD_ORDER_STORAGE_KEY = "loop-thread-order";
 // Which sidebar tab is open: Recent or Tree.
 const TAB_STORAGE_KEY = "loop-sidebar-tab";
 
@@ -57,32 +53,6 @@ function loadHideTasks(): Record<SectionKey, boolean> {
 // Tree until a tab is picked.
 function loadTab(): SectionKey {
   return storageGetJSON<SectionKey>(TAB_STORAGE_KEY) === "recent" ? "recent" : "tree";
-}
-
-function loadOrder(): string[] {
-  return storageGetJSON<string[]>(ORDER_STORAGE_KEY) ?? [];
-}
-
-function saveOrder(ids: string[]) {
-  storageSetJSON(ORDER_STORAGE_KEY, ids);
-}
-
-function loadThreadOrder(): Record<string, string[]> {
-  return storageGetJSON<Record<string, string[]>>(THREAD_ORDER_STORAGE_KEY) ?? {};
-}
-
-function saveThreadOrder(order: Record<string, string[]>) {
-  storageSetJSON(THREAD_ORDER_STORAGE_KEY, order);
-}
-
-function sortByOrder(channels: Channel[], order: string[]): Channel[] {
-  if (order.length === 0) return channels;
-  const indexMap = new Map(order.map((id, i) => [id, i]));
-  return [...channels].sort((a, b) => {
-    const ai = indexMap.get(a.id) ?? Infinity;
-    const bi = indexMap.get(b.id) ?? Infinity;
-    return ai - bi;
-  });
 }
 
 interface ContextMenuState {
@@ -112,6 +82,8 @@ interface SidebarProps {
   /** Loads the tags in use, for the Tags dialog to offer. */
   loadTags?: () => Promise<TagCount[]>;
   onSetLocked?: (channelId: string, locked: boolean) => void;
+  /** Saves a drag-and-drop reorder: the parent's children ("" for the top-level channels) in their new order. */
+  onReorder?: (parentId: string, ids: string[]) => void;
   onDeleteBatch?: (ids: string[]) => void;
   onOpenDirectory?: (dirPath: string) => void;
   onOpenSettings?: () => void;
@@ -158,6 +130,7 @@ export function Sidebar({
   onEditTags,
   loadTags,
   onSetLocked,
+  onReorder,
   onDeleteBatch,
   onOpenDirectory,
   onOpenSettings,
@@ -190,9 +163,7 @@ export function Sidebar({
   const [describing, setDescribing] = useState<Channel | null>(null);
   const [ticketing, setTicketing] = useState<Channel | null>(null);
   const [tagging, setTagging] = useState<Channel | null>(null);
-  const [channelOrder, setChannelOrder] = useState<string[]>(loadOrder);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
-  const [threadOrder, setThreadOrder] = useState<Record<string, string[]>>(loadThreadOrder);
   const [threadDragOverId, setThreadDragOverId] = useState<string | null>(null);
   const draggedThreadRef = useRef<{ id: string; parentId: string } | null>(null);
   const [creatingChannel, setCreatingChannel] = useState(false);
@@ -299,17 +270,14 @@ export function Sidebar({
       if (!sourceId || sourceId === targetId) return;
 
       const topLevel = channels.filter((c) => !c.parent_id && (c.name || c.dir_path));
-      const currentIds = sortByOrder(topLevel, channelOrder).map((c) => c.id);
-      const fromIdx = currentIds.indexOf(sourceId);
-      const toIdx = currentIds.indexOf(targetId);
-      if (fromIdx === -1 || toIdx === -1) return;
-
-      currentIds.splice(fromIdx, 1);
-      currentIds.splice(toIdx, 0, sourceId);
-      setChannelOrder(currentIds);
-      saveOrder(currentIds);
+      const ids = moveTo(
+        sortByPosition(topLevel).map((c) => c.id),
+        sourceId,
+        targetId,
+      );
+      if (ids) onReorder?.("", ids);
     },
-    [channels, channelOrder],
+    [channels, onReorder],
   );
 
   const handleDragEnd = useCallback(() => {
@@ -317,8 +285,8 @@ export function Sidebar({
     setDragOverId(null);
   }, []);
 
-  // Thread/worktree drag-reorder within a single parent channel. Reorders are
-  // persisted per-parent in localStorage; cross-parent drops are ignored.
+  // Thread/worktree drag-reorder within a single parent channel; cross-parent
+  // drops are ignored.
   const handleThreadDragStart = useCallback((threadId: string, parentId: string) => {
     draggedThreadRef.current = { id: threadId, parentId };
   }, []);
@@ -348,19 +316,14 @@ export function Sidebar({
       if (src.id === targetId || src.parentId !== parentId) return;
 
       const siblings = channels.filter((c) => c.parent_id === parentId);
-      const ids = sortByOrder(siblings, threadOrder[parentId] ?? []).map((c) => c.id);
-      const from = ids.indexOf(src.id);
-      const to = ids.indexOf(targetId);
-      if (from === -1 || to === -1) return;
-      ids.splice(from, 1);
-      ids.splice(to, 0, src.id);
-      setThreadOrder((prev) => {
-        const next = { ...prev, [parentId]: ids };
-        saveThreadOrder(next);
-        return next;
-      });
+      const ids = moveTo(
+        sortByPosition(siblings).map((c) => c.id),
+        src.id,
+        targetId,
+      );
+      if (ids) onReorder?.(parentId, ids);
     },
-    [channels, threadOrder],
+    [channels, onReorder],
   );
 
   const handleThreadDragEnd = useCallback(() => {
@@ -505,22 +468,14 @@ export function Sidebar({
   }, {});
   const threadsByParent = needsYou ? pruneToLit(allThreadsByParent, lit) : allThreadsByParent;
   const shownInTree = (c: Channel) => !needsYou || lit(c.id) || (threadsByParent[c.id]?.length ?? 0) > 0;
-  // Apply the per-parent drag-reorder order; parents with no saved order keep
-  // the backend's alphabetical order.
-  for (const parentId of Object.keys(threadsByParent)) {
-    const order = threadOrder[parentId];
-    const list = threadsByParent[parentId];
-    if (list && order && order.length > 0) {
-      threadsByParent[parentId] = sortByOrder(list, order);
-    }
+  // Siblings show in their saved order.
+  for (const [parentId, list] of Object.entries(threadsByParent)) {
+    threadsByParent[parentId] = sortByPosition(list);
   }
 
   // Separate DM channel (pinned at top) from regular channels.
   const dm = channels.find((c) => c.name === "dm" && !c.parent_id);
-  const allTopLevel = sortByOrder(
-    channels.filter((c) => !c.parent_id && (c.name || c.dir_path) && !(c.name === "dm" && !c.parent_id) && shownInTree(c)),
-    channelOrder,
-  );
+  const allTopLevel = sortByPosition(channels.filter((c) => !c.parent_id && (c.name || c.dir_path) && !(c.name === "dm" && !c.parent_id) && shownInTree(c)));
 
   // Check if a thread or any of its sub-threads match the search query.
   const threadTreeMatches = (t: Channel): boolean => {

@@ -38,6 +38,7 @@ interface ChannelAPIResponse {
   /** dir_path with the daemon user's home shown as ~. */
   display_path?: string;
   parent_id: string;
+  position?: number;
   session_id: string;
   active: boolean;
   container_running: boolean;
@@ -88,6 +89,7 @@ export async function fetchChannels(): Promise<Channel[]> {
     dir_path: c.dir_path,
     display_path: c.display_path,
     parent_id: c.parent_id,
+    position: c.position,
     session_id: c.session_id || "",
     active: c.active,
     container_running: c.container_running,
@@ -460,6 +462,17 @@ export async function reorderQueuedMessages(channelId: string, orderedMsgIds: st
     body: JSON.stringify({ order: orderedMsgIds }),
   });
   if (!res.ok) throw new Error(`Failed to reorder queued messages: ${res.statusText}`);
+}
+
+// setChannelOrder saves the sidebar order of a parent's threads, or of the
+// top-level channels when parentId is empty (first id = position 0).
+export async function setChannelOrder(parentId: string, orderedIds: string[]): Promise<void> {
+  const res = await apiFetch(`${getApiUrl()}/api/channels/order`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ parent_id: parentId, order: orderedIds }),
+  });
+  if (!res.ok) throw new Error(`Failed to save the channel order: ${res.statusText}`);
 }
 
 export async function sendCommand(channelId: string, command: string): Promise<void> {

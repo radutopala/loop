@@ -494,6 +494,23 @@ The `channel_id` in the event envelope identifies which channel was deleted.
 
 ---
 
+### `channels.reordered`
+
+The sidebar order of a parent's threads, or of the top-level channels, changed through [`PUT /api/channels/order`](api.md#put-apichannelsorder). Broadcast globally so every open sidebar shows a drag made in another.
+
+**Payload schema:**
+
+```json
+{"parent_id": "abc123", "order": ["thread-b", "thread-a"]}
+```
+
+| Field       | Type     | Description |
+|-------------|----------|-------------|
+| `parent_id` | string   | The channel whose threads were reordered; empty for the top-level channels |
+| `order`     | string[] | The children's ids in their new order; the first has `position` 0 |
+
+---
+
 ### `channel.updated`
 
 A channel's git state changed (branch switch, new commit, or diff size). Broadcast globally so the sidebar branch label, diff counts, and any open Git panel can react without re-fetching `/api/channels`.
@@ -1308,6 +1325,7 @@ A plugin's [composer switch](plugins.md#composer-switches) changed in a chat: th
 | `BroadcastChannelCreated` | `channel.created` | `map[string]string{"channel_id": id}` | Channel |
 | `BroadcastChannelDeleted` | `channel.deleted` | `nil` | Channel |
 | `BroadcastChannelUpdated` | `channel.updated` | `ChannelUpdatedData` | Global |
+| `BroadcastChannelsReordered` | `channels.reordered` | `map[string]any{"parent_id", "order"}` | Global |
 | `BroadcastChannelPR` | `channel.pr` | `events.PREventData` | Global |
 | `BroadcastChannelAgentConfig` | `channel.agent_config` | `map[string]string{"model_override", "effort_override"}` | Global |
 | `BroadcastChannelLearn` | `channel.learn` | `map[string]string{"learn"}` | Global |

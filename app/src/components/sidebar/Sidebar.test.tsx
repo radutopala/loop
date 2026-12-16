@@ -188,14 +188,14 @@ describe("Sidebar", () => {
   });
 
   describe("channel order", () => {
-    it("sorts by the saved order, unknown channels last", () => {
-      localStorage.setItem("loop-channel-order", JSON.stringify(["b"]));
-      setup();
+    it("sorts by position, ties in the daemon's order", () => {
+      setup({ channels: [dm, { ...alpha, position: 1 }, { ...beta, position: 0 }] });
       expect(channelRowNames()).toEqual(["dm", "beta", "alpha"]);
     });
 
     it("moves a dragged channel to where it's dropped and saves the order", () => {
-      setup();
+      const onReorder = vi.fn();
+      setup({ onReorder });
       const drag = (from: string, to: string) => {
         const src = channelRow(from).parentElement!;
         const dst = channelRow(to).parentElement!;
@@ -205,13 +205,13 @@ describe("Sidebar", () => {
         fireEvent.drop(dst);
       };
       drag("beta", "alpha");
-      expect(channelRowNames()).toEqual(["dm", "beta", "alpha"]);
-      expect(JSON.parse(localStorage.getItem("loop-channel-order")!)).toEqual(["dm", "b", "a"]);
+      expect(onReorder).toHaveBeenCalledExactlyOnceWith("", ["dm", "b", "a"]);
       expect(channelRow("alpha").style.borderTop).toBe("2px solid transparent");
     });
 
     it("ignores a drop on itself and a drag that ended", () => {
-      setup();
+      const onReorder = vi.fn();
+      setup({ onReorder });
       const row = (n: string) => channelRow(n).parentElement!;
       fireEvent.dragStart(row("alpha"));
       fireEvent.drop(row("alpha"));
@@ -223,39 +223,46 @@ describe("Sidebar", () => {
       fireEvent.dragOver(row("alpha"));
       expect(channelRow("alpha").style.borderTop).toBe("2px solid transparent");
       fireEvent.drop(row("alpha"));
-      expect(channelRowNames()).toEqual(["dm", "alpha", "beta"]);
-      expect(localStorage.getItem("loop-channel-order")).toBeNull();
+      expect(onReorder).not.toHaveBeenCalled();
     });
 
     it("drops nothing when the dragged channel is gone before the drop", () => {
-      const { rerender } = setup();
+      const onReorder = vi.fn();
+      const { rerender } = setup({ onReorder });
       fireEvent.dragStart(channelRow("beta").parentElement!);
       rerender({ channels: all.filter((c) => c.id !== "b") });
       fireEvent.drop(channelRow("alpha").parentElement!);
-      expect(localStorage.getItem("loop-channel-order")).toBeNull();
+      expect(onReorder).not.toHaveBeenCalled();
+    });
+
+    it("moves a channel without a reorder handler", () => {
+      setup();
+      fireEvent.dragStart(channelRow("beta").parentElement!);
+      fireEvent.drop(channelRow("alpha").parentElement!);
+      expect(channelRowNames()).toEqual(["dm", "alpha", "beta"]);
     });
   });
 
   describe("thread order", () => {
-    it("sorts threads by their parent's saved order", () => {
-      localStorage.setItem("loop-thread-order", JSON.stringify({ a: ["a3", "a1"], b: [] }));
-      setup();
+    it("sorts threads by position among their siblings", () => {
+      setup({ channels: [alpha, beta, { ...a1, position: 1 }, { ...a2, position: 2 }, { ...a3, position: 0 }, b1, sub] });
       expect(threadNames()).toEqual(["three", "one", "deep", "two", "bee"]);
     });
 
     it("moves a thread among its siblings and saves the order", () => {
-      setup();
+      const onReorder = vi.fn();
+      setup({ onReorder });
       fireEvent.dragStart(threadButton("three"));
       fireEvent.dragOver(threadButton("one"));
       expect(threadRow("one").style.boxShadow).toContain("inset");
       fireEvent.drop(threadButton("one"));
-      expect(threadNames()).toEqual(["three", "one", "deep", "two", "bee"]);
-      expect(JSON.parse(localStorage.getItem("loop-thread-order")!)).toEqual({ a: ["a3", "a1", "a2"] });
+      expect(onReorder).toHaveBeenCalledExactlyOnceWith("a", ["a3", "a1", "a2"]);
       expect(threadRow("one").style.boxShadow).toBe("");
     });
 
     it("refuses a drop under another parent or on itself, and clears on drag end", () => {
-      setup();
+      const onReorder = vi.fn();
+      setup({ onReorder });
       fireEvent.dragStart(threadButton("three"));
       fireEvent.dragOver(threadButton("bee"));
       expect(threadRow("bee").style.boxShadow).toBe("");
@@ -269,22 +276,31 @@ describe("Sidebar", () => {
       // No thread drag under way: a drag over marks nothing.
       fireEvent.dragOver(threadButton("one"));
       expect(threadRow("one").style.boxShadow).toBe("");
-      expect(localStorage.getItem("loop-thread-order")).toBeNull();
+      expect(onReorder).not.toHaveBeenCalled();
     });
 
     it("lets a channel dropped on a thread row reach the channel", () => {
-      setup();
+      const onReorder = vi.fn();
+      setup({ onReorder });
       fireEvent.dragStart(channelRow("beta").parentElement!);
       fireEvent.drop(threadButton("one"));
-      expect(channelRowNames()).toEqual(["dm", "beta", "alpha"]);
+      expect(onReorder).toHaveBeenCalledExactlyOnceWith("", ["dm", "b", "a"]);
     });
 
     it("drops nothing when the dragged thread is gone before the drop", () => {
-      const { rerender } = setup();
+      const onReorder = vi.fn();
+      const { rerender } = setup({ onReorder });
       fireEvent.dragStart(threadButton("three"));
       rerender({ channels: all.filter((c) => c.id !== "a3") });
       fireEvent.drop(threadButton("one"));
-      expect(localStorage.getItem("loop-thread-order")).toBeNull();
+      expect(onReorder).not.toHaveBeenCalled();
+    });
+
+    it("moves a thread without a reorder handler", () => {
+      setup();
+      fireEvent.dragStart(threadButton("three"));
+      fireEvent.drop(threadButton("one"));
+      expect(threadNames()).toEqual(["one", "deep", "two", "three", "bee"]);
     });
   });
 

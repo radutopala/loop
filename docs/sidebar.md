@@ -46,16 +46,18 @@ When collapsed (`sidebarOpen === false`), the entire sidebar is hidden (returns 
 
 ### Drag-and-Drop
 
-Top-level channels (not threads, not DM) support drag-and-drop reordering:
+Top-level channels (not DM) and the threads under a channel support drag-and-drop reordering. A thread moves only among its siblings; dropping it under another parent does nothing.
 
-1. Each `ChannelItem` has `draggable` set on its container.
-2. On drag start, the channel ID is stored in `draggedIdRef`.
-3. On drag over, the target channel shows a green top border (`2px solid colors.active`).
-4. On drop, the channel order array is updated: the source is removed from its position and inserted at the target position.
+1. Each `ChannelItem` and thread row has `draggable` set on its container.
+2. On drag start, the row's id is stored (`draggedIdRef`, or `draggedThreadRef` with its parent).
+3. On drag over, the target row shows a green top border (`2px solid colors.active`).
+4. On drop, the source is taken out of its siblings and put at the target's place.
 
 ### Persistence
 
-Channel order is stored in `localStorage` under the key `loop-channel-order` as a JSON array of channel IDs. Channels not in the stored order sort to the end.
+The order is kept in the daemon's database, as each channel's `position` among its siblings, so it's the same in every window and survives the app's storage being cleared. A drop shows the new order at once and saves it with [`PUT /api/channels/order`](api.md#put-apichannelsorder), which broadcasts [`channels.reordered`](events.md#channelsreordered) to the other windows. A new channel or thread goes after its siblings.
+
+When the column was added, the existing rows started in the order the sidebar showed them, by name. Orders saved by older versions of the app (in `localStorage`, under `loop-channel-order` and `loop-thread-order`) are sent to the daemon once, on the app's first load, and then removed.
 
 ---
 
