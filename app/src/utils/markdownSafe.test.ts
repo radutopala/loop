@@ -98,6 +98,10 @@ describe("renderMarkdownSafe", () => {
     expect(a.hasAttribute("rel")).toBe(false);
   });
 
+  it("slugs a heading by the text it reads", () => {
+    expect(renderMarkdownSafe("# `foo_bar` & *Baz* <b>raw</b>!")).toContain('id="user-content-foo_bar--baz-raw"');
+  });
+
   it("counts repeated headings per document", () => {
     expect(renderMarkdownSafe("# A")).toContain('id="user-content-a"');
     expect(renderMarkdownSafe("# A")).toContain('id="user-content-a"');
@@ -117,7 +121,7 @@ describe("renderMarkdownSafe", () => {
 describe("headingSlug", () => {
   it.each([
     ["Raport ore suplimentare, decembrie 2026", "raport-ore-suplimentare-decembrie-2026"],
-    ["<code>foo_bar</code> &amp; <em>Baz</em>!", "foo_bar--baz"],
+    ["foo_bar &amp; Baz!", "foo_bar--baz"],
     ["Ședință: ţară, 日本語 — x", "ședință-ţară-日本語--x"],
     ["  Trim me  ", "trim-me"],
     ["a-b &lt;c&gt; &quot;d&quot; &#39;e&#39;", "a-b-c-d-e"],

@@ -1,5 +1,5 @@
 import DOMPurify, { type DOMPurify as Purifier } from "dompurify";
-import { Marked } from "marked";
+import { Marked, TextRenderer } from "marked";
 import { inAppHref } from "./messageLinks";
 
 /** URL attributes (href, src, …) keep only these schemes and in-document
@@ -17,11 +17,11 @@ const SLUG_DROPS = /[^\p{L}\p{M}\p{N}\p{Pc} -]/gu;
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
 
-/** GitHub's slug of a heading's rendered HTML: its text, lowercased, without
- *  punctuation, each space a hyphen. */
-export function headingSlug(html: string): string {
-  const text = html.replace(/<[^>]*>/g, "").replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]!);
-  return text.trim().toLowerCase().replace(SLUG_DROPS, "").replace(/ /g, "-");
+/** GitHub's slug of a heading's text: lowercased, without punctuation, each
+ *  space a hyphen. The text may hold the entities marked leaves escaped. */
+export function headingSlug(text: string): string {
+  const plain = text.replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]!);
+  return plain.trim().toLowerCase().replace(SLUG_DROPS, "").replace(/ /g, "-");
 }
 
 /** Hands out a document's heading ids: a repeated slug gets -1, -2, … as on
@@ -38,14 +38,18 @@ export function createSlugger(): (slug: string) => string {
   };
 }
 
+/** A heading's plain text, for its slug: what it reads, without raw HTML. */
+const headingText = new TextRenderer();
+headingText.html = () => "";
+
 /** Markdown to HTML, with an id on each heading (counted per document). */
 function renderMarkdown(md: string): string {
   const slug = createSlugger();
   const marked = new Marked({
     renderer: {
       heading({ tokens, depth }) {
-        const text = this.parser.parseInline(tokens);
-        return `<h${depth} id="${slug(headingSlug(text))}">${text}</h${depth}>\n`;
+        const id = slug(headingSlug(this.parser.parseInline(tokens, headingText)));
+        return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
       },
     },
   });
