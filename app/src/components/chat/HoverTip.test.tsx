@@ -78,6 +78,22 @@ describe("HoverTip", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
+  it("shows only when its check passes for the anchor", () => {
+    layout({ left: 100, width: 40, top: 300, bottom: 320 }, 200);
+    let cutOff = false;
+    const when = vi.fn(() => cutOff);
+    const anchor = renderTip({ when });
+    fireEvent.mouseEnter(anchor);
+    act(() => vi.advanceTimersByTime(500));
+    expect(when).toHaveBeenCalledWith(anchor);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.mouseLeave(anchor);
+    cutOff = true;
+    fireEvent.mouseEnter(anchor);
+    act(() => vi.advanceTimersByTime(250));
+    expect(screen.getByRole("tooltip").firstElementChild!.textContent).toBe("Heading");
+  });
+
   it("sets the lines below the heading in monospace", () => {
     layout({ top: 300 }, 200);
     const anchor = renderTip({ text: "Run\nmake test", mono: true });

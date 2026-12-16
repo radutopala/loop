@@ -1,9 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileEntry } from "../../api/loopApi";
 import { ThemeProvider } from "../../ThemeContext";
 import { darkColors } from "../../theme";
-import { FileIcon, FileTree, type FileTreeProps, loadTreeWidth, makePathKey, parsePathKey, saveTreeWidth, TREE_DEFAULT_WIDTH, TREE_MAX_WIDTH, TREE_MIN_WIDTH } from "./EditorFileTree";
+import { FileIcon, FileTree, type FileTreeProps, loadTreeWidth, makePathKey, nameCutOff, parsePathKey, saveTreeWidth, TREE_DEFAULT_WIDTH, TREE_MAX_WIDTH, TREE_MIN_WIDTH } from "./EditorFileTree";
 
 const rgb = (color: string) => {
   const el = document.createElement("div");
@@ -23,6 +23,51 @@ describe("path keys", () => {
     ["a root's own key", "1:", { rootIndex: 1, relativePath: "" }],
   ])("parses %s", (_name, key, want) => {
     expect(parsePathKey(key)).toEqual(want);
+  });
+});
+
+// jsdom has no layout: give the pane and the row their boxes.
+function placeRow(pane: HTMLElement, row: HTMLElement, box: { paneLeft: number; paneWidth: number; rowLeft: number; rowRight: number }) {
+  Object.defineProperty(pane, "clientWidth", { configurable: true, value: box.paneWidth });
+  Object.defineProperty(pane, "clientLeft", { configurable: true, value: 0 });
+  vi.spyOn(pane, "getBoundingClientRect").mockReturnValue({ left: box.paneLeft } as DOMRect);
+  vi.spyOn(row, "getBoundingClientRect").mockReturnValue({ left: box.rowLeft, right: box.rowRight } as DOMRect);
+}
+
+describe("nameCutOff", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const build = (paddingRight: string, overflow = "auto") => {
+    const pane = document.createElement("div");
+    pane.style.overflow = overflow;
+    const wrap = document.createElement("div");
+    const anchor = document.createElement("span");
+    const row = document.createElement("button");
+    row.style.paddingRight = paddingRight;
+    anchor.appendChild(row);
+    wrap.appendChild(anchor);
+    pane.appendChild(wrap);
+    document.body.appendChild(pane);
+    return { pane, anchor, row };
+  };
+
+  it.each([
+    ["a name that fits", "8px", { paneLeft: 0, paneWidth: 200, rowLeft: 0, rowRight: 200 }, false],
+    ["a name that runs past the edge", "8px", { paneLeft: 0, paneWidth: 200, rowLeft: 0, rowRight: 260 }, true],
+    ["only the row's padding past the edge", "8px", { paneLeft: 0, paneWidth: 200, rowLeft: 0, rowRight: 208 }, false],
+    ["a row without padding just past the edge", "", { paneLeft: 0, paneWidth: 200, rowLeft: 0, rowRight: 201 }, true],
+    ["a pane scrolled sideways", "8px", { paneLeft: 10, paneWidth: 200, rowLeft: -30, rowRight: 210 }, true],
+  ])("tells %s", (_name, padding, box, want) => {
+    const { pane, anchor, row } = build(padding);
+    placeRow(pane, row, box);
+    expect(nameCutOff(anchor)).toBe(want);
+  });
+
+  it("finds nothing to cut it off without a scrolling ancestor", () => {
+    const anchor = document.createElement("span");
+    anchor.appendChild(document.createElement("button"));
+    document.body.appendChild(anchor);
+    expect(nameCutOff(anchor)).toBe(false);
   });
 });
 
@@ -146,6 +191,40 @@ describe("FileTree", () => {
   const row = (path: string) => document.querySelector<HTMLElement>(`[data-testid="file-tree-entry"][data-path="${path}"]`)!;
 
   afterEach(() => vi.restoreAllMocks());
+
+  it("shows a cut-off name in full on hover", () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <ThemeProvider initialTheme="dark">
+          <div data-testid="pane" style={{ overflow: "auto" }}>
+            <FileTree
+              entries={[{ name: "a-rather-long-report-name-2026.csv", type: "file" }]}
+              dirContents={new Map()}
+              expandedDirs={new Set()}
+              selectedPath={null}
+              previewTab={null}
+              selectedDir=""
+              depth={1}
+              parentPath="0:"
+              rootIndex={0}
+              onDirClick={vi.fn()}
+              onFileClick={vi.fn()}
+              onFileDoubleClick={vi.fn()}
+              onContextMenu={vi.fn()}
+            />
+          </div>
+        </ThemeProvider>,
+      );
+      const entry = row("0:a-rather-long-report-name-2026.csv");
+      placeRow(screen.getByTestId("pane"), entry, { paneLeft: 0, paneWidth: 120, rowLeft: 0, rowRight: 300 });
+      fireEvent.mouseEnter(entry.parentElement!);
+      act(() => vi.advanceTimersByTime(250));
+      expect(screen.getByRole("tooltip").textContent).toBe("a-rather-long-report-name-2026.csv");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("lists the entries with their root-prefixed paths and marks directories", () => {
     renderTree();
