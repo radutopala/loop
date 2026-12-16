@@ -95,6 +95,8 @@ Go, Python, Rust, TypeScript and JavaScript files get go-to-definition, referenc
 
 One `tsgo` serves the `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` files; it reads the project's `tsconfig.json` or `jsconfig.json`. It is installed apart from the project's own `tsc`, which it doesn't replace. It reports a file's diagnostics only when asked, so the editor asks once the file opens and after each edit.
 
+`basedpyright` checks in pyright's `standard` mode, which the editor sets when the server starts, not in its own stricter default, which warns wherever a type is `Any` or unknown. A project chooses another mode with `typeCheckingMode` in its `pyrightconfig.json` or `[tool.basedpyright]` in its `pyproject.toml`, which wins over the editor's.
+
 Rust isn't in the base image: `rust-analyzer` needs the toolchain, `cargo` and the standard library's sources, about a gigabyte. A Rust project adds them in its [custom image](containers.md#custom-project-images), `.loop/container/Dockerfile`:
 
 ```dockerfile

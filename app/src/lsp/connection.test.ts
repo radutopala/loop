@@ -59,6 +59,8 @@ describe("LspConnection", () => {
     await initialize();
     expect(conn.state).toBe("ready");
     expect(sockets[0]!.messages().map((m) => m.method)).toContain("initialized");
+    // Servers without settings of Loop's get none.
+    expect(sockets[0]!.messages().map((m) => m.method)).not.toContain("workspace/didChangeConfiguration");
     expect(fetchStatus).toHaveBeenCalledWith("ch-1");
     expect(conn.containerId).toBe("sh-1");
     expect(seen).toEqual(["connecting", "ready", "ready"]);
@@ -300,6 +302,10 @@ describe("LspConnection", () => {
     s.receive(JSON.stringify({ jsonrpc: "2.0", id: init.id, result: { capabilities: {} } }));
     await flush();
     expect(s.messages().find((m) => m.method === "initialized")).toEqual({ jsonrpc: "2.0", method: "initialized", params: {} });
+    // basedpyright checks in pyright's standard mode, not its stricter own.
+    expect(s.messages().filter((m) => m.method === "workspace/didChangeConfiguration")).toEqual([
+      { jsonrpc: "2.0", method: "workspace/didChangeConfiguration", params: { settings: { basedpyright: { analysis: { typeCheckingMode: "standard" } } } } },
+    ]);
     multi.client.notification("workspace/didChangeConfiguration", { settings: "initialize" });
     await flush();
     expect(s.messages().at(-1)).toEqual({ jsonrpc: "2.0", method: "workspace/didChangeConfiguration", params: { settings: "initialize" } });

@@ -24,6 +24,15 @@ const INFO_MESSAGE = 3;
  *  (textDocument/diagnostic), not by publishing them. */
 const PULLS_DIAGNOSTICS = new Set(["typescript"]);
 
+/** Settings a server gets once it's up (workspace/didChangeConfiguration;
+ *  the client doesn't answer workspace/configuration). basedpyright's own
+ *  default mode warns wherever a type is Any or unknown, such as anything
+ *  json.load returns: standard is pyright's default. A project's
+ *  pyrightconfig.json or pyproject.toml still wins over it. */
+const SERVER_SETTINGS: Record<string, unknown> = {
+  python: { basedpyright: { analysis: { typeCheckingMode: "standard" } } },
+};
+
 /** Work a server reports doing ($/progress), such as loading packages. */
 export interface LspProgress {
   title: string;
@@ -229,6 +238,8 @@ export class LspConnection {
     this.client.initializing.then(
       () => {
         if (this.transport !== transport) return;
+        const settings = SERVER_SETTINGS[this.deps.language];
+        if (settings) this.client.notification("workspace/didChangeConfiguration", { settings });
         this.setState("ready");
         this.fetchStatus(this.deps.channelId).then(
           (st) => {
