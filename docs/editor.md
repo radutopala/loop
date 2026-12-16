@@ -149,6 +149,8 @@ The tree header contains:
 
 The toolbar buttons explain themselves in a hover tip; they have no native tooltip, which shows late or not at all.
 
+A file or directory whose name runs past the edge of the tree shows its full name in a hover tip. Names that fit show none.
+
 ### Search
 
 The search input under the header (`Search files and directories`) finds entries by name across every root of the tree, the same fuzzy match as the chat's `@` picker (`GET /api/channels/{id}/files/search?dirs=1`). While it holds a query, results replace the tree: each shows its name and its folder, with the root's name when there is more than one root.

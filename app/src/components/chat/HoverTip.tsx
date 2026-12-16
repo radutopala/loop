@@ -16,8 +16,24 @@ const MARGIN = 8;
  * whose label ellipsises. With `mono` the lines below the heading are code,
  * such as a command, in the monospace font and `width` pixels wide. With
  * no room above its child, near the window's top, it shows below instead.
+ * With `when` it shows only if that returns true for the anchor on hover, such
+ * as a name the pane cuts off.
  */
-export function HoverTip({ text, shrink, mono, width = WIDTH, children }: { text: string; shrink?: boolean; mono?: boolean; width?: number; children: ReactNode }) {
+export function HoverTip({
+  text,
+  shrink,
+  mono,
+  width = WIDTH,
+  when,
+  children,
+}: {
+  text: string;
+  shrink?: boolean;
+  mono?: boolean;
+  width?: number;
+  when?: (anchor: HTMLElement) => boolean;
+  children: ReactNode;
+}) {
   const { colors } = useTheme();
   const [at, setAt] = useState<{ left: number; bottom?: number; top?: number } | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
@@ -27,7 +43,7 @@ export function HoverTip({ text, shrink, mono, width = WIDTH, children }: { text
 
   const show = () => {
     window.clearTimeout(timer.current);
-    if (!text) return;
+    if (!text || (when && !when(anchor.current!))) return;
     timer.current = window.setTimeout(() => {
       // The timer is cleared on unmount, so the anchor is still mounted.
       const r = anchor.current!.getBoundingClientRect();

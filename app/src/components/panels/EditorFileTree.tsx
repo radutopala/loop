@@ -2,6 +2,29 @@ import type { FileEntry } from "../../api/loopApi";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import { storageGet, storageSet } from "../../utils/storage";
+import { HoverTip } from "../chat/HoverTip";
+
+/**
+ * Whether the pane cuts off a tree row's name: rows are as wide as their name,
+ * so a long one runs past the edge of the nearest scrolling ancestor, or starts
+ * before it once the pane is scrolled sideways. The row's right padding may be
+ * hidden without hiding any of the name.
+ */
+export function nameCutOff(anchor: HTMLElement): boolean {
+  const row = anchor.firstElementChild as HTMLElement;
+  let pane = anchor.parentElement;
+  const clips = (el: HTMLElement) => {
+    const style = getComputedStyle(el);
+    return /auto|scroll|hidden|clip/.test(`${style.overflowX} ${style.overflow}`);
+  };
+  while (pane && !clips(pane)) pane = pane.parentElement;
+  if (!pane) return false;
+  const r = row.getBoundingClientRect();
+  const p = pane.getBoundingClientRect();
+  const visibleRight = p.left + pane.clientLeft + pane.clientWidth;
+  const padRight = parseFloat(getComputedStyle(row).paddingRight) || 0;
+  return r.right - padRight > visibleRight + 0.5 || r.left < p.left - 0.5;
+}
 
 // ── Multi-root path key helpers ──
 // Internal path keys use "{rootIndex}:{relativePath}" to disambiguate across roots.
@@ -185,62 +208,74 @@ export function FileTree({
 
         return (
           <div key={pathKey}>
-            <button
-              data-testid="file-tree-entry"
-              data-path={pathKey}
-              data-dir={isDir || undefined}
-              onClick={() => (isDir ? onDirClick(pathKey) : onFileClick(pathKey, entry))}
-              onDoubleClick={() => {
-                if (!isDir) onFileDoubleClick(pathKey, entry);
-              }}
-              onContextMenu={(e) => onContextMenu(e, pathKey, isDir)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 4,
-                width: "max-content",
-                minWidth: "100%",
-                padding: `3px 8px 3px ${8 + depth * 16}px`,
-                border: "none",
-                background: isSelected ? colors.selectedBg : isDirSelected ? colors.dirSelectedBg : "none",
-                color: isSelected || isDirSelected ? colors.textLight : colors.text,
-                cursor: "pointer",
-                fontSize: 12,
-                fontFamily: fonts.mono,
-                textAlign: "left",
-                whiteSpace: "nowrap",
-              }}
-              onMouseEnter={(e) => {
-                if (!isSelected && !isDirSelected) e.currentTarget.style.backgroundColor = colors.hoverBg;
-              }}
-              onMouseLeave={(e) => {
-                if (!isSelected && !isDirSelected) e.currentTarget.style.backgroundColor = "transparent";
-              }}
-            >
-              {isDir ? (
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 10 10"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  style={{ flexShrink: 0, opacity: 0.6, transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform 0.1s" }}
-                >
-                  <polyline points="3,1 7,5 3,9" />
-                </svg>
-              ) : (
-                <span style={{ width: 10, flexShrink: 0 }} />
-              )}
-              {isDir ? (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, opacity: 0.6 }}>
-                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                </svg>
-              ) : (
-                <FileIcon name={entry.name} />
-              )}
-              {entry.name}
-            </button>
+            <HoverTip text={entry.name} when={nameCutOff}>
+              <button
+                data-testid="file-tree-entry"
+                data-path={pathKey}
+                data-dir={isDir || undefined}
+                onClick={() => (isDir ? onDirClick(pathKey) : onFileClick(pathKey, entry))}
+                onDoubleClick={() => {
+                  if (!isDir) onFileDoubleClick(pathKey, entry);
+                }}
+                onContextMenu={(e) => onContextMenu(e, pathKey, isDir)}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  width: "max-content",
+                  minWidth: "100%",
+                  padding: `3px 8px 3px ${8 + depth * 16}px`,
+                  border: "none",
+                  background: isSelected ? colors.selectedBg : isDirSelected ? colors.dirSelectedBg : "none",
+                  color: isSelected || isDirSelected ? colors.textLight : colors.text,
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontFamily: fonts.mono,
+                  textAlign: "left",
+                  whiteSpace: "nowrap",
+                }}
+                onMouseEnter={(e) => {
+                  if (!isSelected && !isDirSelected) e.currentTarget.style.backgroundColor = colors.hoverBg;
+                }}
+                onMouseLeave={(e) => {
+                  if (!isSelected && !isDirSelected) e.currentTarget.style.backgroundColor = "transparent";
+                }}
+              >
+                {isDir ? (
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 10 10"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    style={{ flexShrink: 0, opacity: 0.6, transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform 0.1s" }}
+                  >
+                    <polyline points="3,1 7,5 3,9" />
+                  </svg>
+                ) : (
+                  <span style={{ width: 10, flexShrink: 0 }} />
+                )}
+                {isDir ? (
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ flexShrink: 0, opacity: 0.6 }}
+                  >
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                  </svg>
+                ) : (
+                  <FileIcon name={entry.name} />
+                )}
+                {entry.name}
+              </button>
+            </HoverTip>
             {isDir && isExpanded && dirContents.has(pathKey) && (
               <FileTree
                 entries={dirContents.get(pathKey)!}
