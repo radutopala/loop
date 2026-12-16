@@ -16,7 +16,9 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**", "electron/**", "packages/**/src/**"],
       exclude: ["**/*.test.*", "src/test/**", "src/main.tsx", "src/vite-env.d.ts", "**/*.d.ts", "src/assets/**"],
-      reporter: ["text-summary", "json-summary", "html"],
+      // text with skipFull lists only files below 100%, so a coverage miss
+      // in CI names its file and lines.
+      reporter: ["text-summary", ["text", { skipFull: true }], "json-summary", "html"],
       thresholds: {
         statements: 100,
         branches: 100,
