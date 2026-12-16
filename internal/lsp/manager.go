@@ -99,8 +99,10 @@ func (m *Manager) binaries(ctx context.Context, containerID string) (map[string]
 }
 
 // Serve runs language's server in the container, in workDir, for conn,
-// until conn closes, ctx ends or the server exits.
-func (m *Manager) Serve(ctx context.Context, conn Conn, containerID, workDir, language string) error {
+// until conn closes, ctx ends or the server exits. It tells the server of
+// the files that change on disk under workDir and under extraDirs, the
+// editor's other workspace folders.
+func (m *Manager) Serve(ctx context.Context, conn Conn, containerID, workDir string, extraDirs []string, language string) error {
 	srv, ok := Lookup(language)
 	if !ok {
 		return ErrUnknownLanguage
@@ -119,8 +121,10 @@ func (m *Manager) Serve(ctx context.Context, conn Conn, containerID, workDir, la
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	changes := make(chan []FileEvent, 1)
-	poller := &Poller{FS: m.dirFS(workDir), Root: workDir, Watches: srv.Watches, Interval: m.pollInterval, MaxFiles: MaxPolledFiles}
-	go poller.Run(ctx, forward(ctx, changes))
+	for _, dir := range append([]string{workDir}, extraDirs...) {
+		poller := &Poller{FS: m.dirFS(dir), Root: dir, Watches: srv.Watches, Interval: m.pollInterval, MaxFiles: MaxPolledFiles}
+		go poller.Run(ctx, forward(ctx, changes))
+	}
 	s := &Session{
 		Conn:            conn,
 		Proc:            p,

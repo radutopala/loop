@@ -19,8 +19,9 @@ type LanguageServers interface {
 	// server: lsp.Available or lsp.NotInstalled.
 	Status(ctx context.Context, containerID string) (map[string]string, error)
 	// Serve runs language's server in the container, in workDir, for conn,
-	// until conn closes, ctx ends or the server exits.
-	Serve(ctx context.Context, conn lsp.Conn, containerID, workDir, language string) error
+	// until conn closes, ctx ends or the server exits. The server hears of
+	// changes on disk under workDir and extraDirs.
+	Serve(ctx context.Context, conn lsp.Conn, containerID, workDir string, extraDirs []string, language string) error
 }
 
 // SetLanguageServers configures the editor's code intelligence.
@@ -135,7 +136,11 @@ func (s *Server) handleLSP(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(lsp.MaxMessageSize)
 	editor := pumpConn(conn)
 
-	err = s.languageServers.Serve(ctx, editor, containerID, dirPath, language)
+	// The editor's other workspace folders: the server learns of their
+	// files changing on disk too, such as a module created after it started.
+	roots, _ := s.allDirPaths(ctx, channelID)
+	extraDirs := roots[min(1, len(roots)):]
+	err = s.languageServers.Serve(ctx, editor, containerID, dirPath, extraDirs, language)
 	code, reason := websocket.CloseNormalClosure, ""
 	switch {
 	case err == nil:
