@@ -92,8 +92,16 @@ func (s *ServerSuite) TestDBRows() {
 	rec := s.dbRequest("GET", "/api/channels/ch-1/db/rows?path=app.db&table=notes&order=body&dir=desc&where="+
 		"id+%3E+1&offset=1&limit=5", "")
 	require.Equal(s.T(), http.StatusOK, rec.Code, rec.Body.String())
+	// The time taken is the real clock's (dbview's tests pin it): present, but
+	// not compared, or a slow runner fails the test.
+	var page map[string]any
+	require.NoError(s.T(), json.Unmarshal(rec.Body.Bytes(), &page))
+	require.Contains(s.T(), page, "elapsed_ms")
+	delete(page, "elapsed_ms")
+	rest, err := json.Marshal(page)
+	require.NoError(s.T(), err)
 	require.JSONEq(s.T(), `{"columns":[{"name":"id","type":"INTEGER"},{"name":"body","type":"TEXT"}],
-		"rows":[[3,"three"]],"more":false,"elapsed_ms":0,"total":2}`, rec.Body.String())
+		"rows":[[3,"three"]],"more":false,"total":2}`, string(rest))
 }
 
 func (s *ServerSuite) TestDBRowsDefaults() {
