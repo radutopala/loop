@@ -18,6 +18,7 @@ import {
   fetchFileContent,
   fetchFileLines,
   fetchFiles,
+  fetchGitStatus,
   fetchRoots,
   grepFiles,
   isImagePath,
@@ -30,6 +31,7 @@ import {
   searchFileLines,
   searchFiles,
   updateExtraDirs,
+  uploadFile,
 } from "./files";
 
 // Content links are minted by the daemon; stand in a fixed base per scope.
@@ -393,6 +395,51 @@ describe("copyFile", () => {
     await expect(copyFile("ch1", "a", "b")).rejects.toThrow(/^outside the root$/);
     fail();
     await expect(copyFile("ch1", "a", "b")).rejects.toThrow("Failed to copy: Bad");
+  });
+});
+
+describe("uploadFile", () => {
+  it.each([
+    [undefined, `${API}/api/channels/ch1/file/upload?path=d%2Fa.txt`],
+    [2, `${API}/api/channels/ch1/file/upload?path=d%2Fa.txt&root=2`],
+  ])("POSTs the body to root %s", async (root, url) => {
+    respond(null, { status: 200 });
+    const body = new Blob(["hi"]);
+    await uploadFile("ch1", "d/a.txt", body, root);
+    expect(sent()).toMatchObject({ url, method: "POST", body });
+  });
+
+  it("throws CopyTargetExistsError on 409", async () => {
+    fail(409);
+    await expect(uploadFile("ch1", "a", new Blob([]))).rejects.toBeInstanceOf(CopyTargetExistsError);
+  });
+
+  it("throws the daemon's message, or the status text", async () => {
+    respond("file too large\n", { status: 413 });
+    await expect(uploadFile("ch1", "a", new Blob([]))).rejects.toThrow(/^file too large$/);
+    fail();
+    await expect(uploadFile("ch1", "a", new Blob([]))).rejects.toThrow("Failed to upload: Bad");
+  });
+});
+
+describe("fetchGitStatus", () => {
+  it.each([
+    [undefined, `${API}/api/channels/ch1/files/git-status?`],
+    [1, `${API}/api/channels/ch1/files/git-status?root=1`],
+  ])("returns the marks of root %s", async (root, url) => {
+    respond(JSON.stringify({ files: { "a.txt": "M" } }), { status: 200 });
+    expect(await fetchGitStatus("ch1", root)).toEqual({ "a.txt": "M" });
+    expect(sent().url).toBe(url);
+  });
+
+  it("returns none when the daemon sends none", async () => {
+    respond("{}", { status: 200 });
+    expect(await fetchGitStatus("ch1")).toEqual({});
+  });
+
+  it("throws with the status text", async () => {
+    fail();
+    await expect(fetchGitStatus("ch1")).rejects.toThrow("Failed to load git status: Bad");
   });
 });
 

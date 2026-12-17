@@ -130,7 +130,7 @@ function setup(opts: Opts = {}) {
   const workArea = { x: 0, y: 25, width: 1440, height: 875 };
   const screen = { getDisplayNearestPoint: vi.fn((_p: unknown) => ({ workArea })) };
   const session = { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } };
-  const shell = { openExternal: vi.fn(async (_url: string) => {}) };
+  const shell = { openExternal: vi.fn(async (_url: string) => {}), showItemInFolder: vi.fn((_path: string) => {}) };
   const systemPreferences = { getMediaAccessStatus: vi.fn((_t: string) => "granted"), askForMediaAccess: vi.fn(async (_t: string) => true) };
   const autoUpdater = Object.assign(new Emitter(), {
     autoDownload: true,
@@ -861,6 +861,16 @@ describe("renderer requests", () => {
     const { invoke, shell } = await started();
     await invoke("open-external", url);
     expect(shell.openExternal).toHaveBeenCalledTimes(opened ? 1 : 0);
+  });
+
+  it.each([
+    [42, false],
+    ["relative/dir", false],
+    ["/abs/dir", true],
+  ])("shows %s in Finder: %s", async (p, shown) => {
+    const { invoke, shell } = await started();
+    await invoke("show-item-in-folder", p);
+    expect(shell.showItemInFolder.mock.calls).toEqual(shown ? [[p]] : []);
   });
 
   describe("install-update", () => {

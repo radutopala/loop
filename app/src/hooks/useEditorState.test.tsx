@@ -27,7 +27,7 @@ import type { CodeEditorHandle } from "../components/panels/CodeEditor";
 import { type FakeWebSocket, fakeWebSocketClass } from "../test/hooks-a-ws";
 import type { WSEvent } from "../types";
 import type { ChatEventListener } from "./useChatStateStore";
-import { useEditorState } from "./useEditorState";
+import { TREE_EXPANDED_KEY, useEditorState } from "./useEditorState";
 
 vi.mock("../api/loopApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/loopApi")>()),
@@ -244,6 +244,53 @@ describe("useEditorState", () => {
       expect(fetchFiles).not.toHaveBeenCalled();
       expect(result.current.expandedDirs).toBe(before);
       expect(result.current.selectedDir).toBe("0:a");
+    });
+
+    it("keeps the open folders by channel and opens them again on the next visit", async () => {
+      const first = await mount();
+      expect(first.result.current.treeRestored).toBe(false);
+      act(() => first.result.current.toggleDir("0:"));
+      act(() => first.result.current.toggleDir("0:src"));
+      act(() => first.result.current.toggleDir("1:lib"));
+      act(() => first.result.current.toggleDir("5:gone"));
+      expect(JSON.parse(localStorage.getItem(TREE_EXPANDED_KEY)!)).toEqual({ [CH]: ["0:src", "1:lib", "5:gone"] });
+      first.unmount();
+
+      vi.mocked(fetchFiles).mockClear();
+      const again = await mount();
+      expect(again.result.current.treeRestored).toBe(true);
+      expect([...again.result.current.expandedDirs]).toEqual(["0:src", "1:lib", "5:gone"]);
+      expect(fetchFiles).not.toHaveBeenCalled();
+      act(() => again.result.current.showTree());
+      await flush();
+      expect(fetchFiles).toHaveBeenCalledWith(CH, "src", 0);
+      expect(fetchFiles).toHaveBeenCalledWith(CH, "lib", 1);
+      expect(fetchFiles).not.toHaveBeenCalledWith(CH, "gone", 5);
+
+      // Back to the tree as it starts, there's nothing kept.
+      act(() => again.result.current.collapseAll());
+      act(() => again.result.current.toggleDir("0:"));
+      expect(localStorage.getItem(TREE_EXPANDED_KEY)).toBe("{}");
+      again.unmount();
+      expect((await mount()).result.current.treeRestored).toBe(false);
+    });
+
+    it("starts with the first root open when what was kept is unreadable", async () => {
+      localStorage.setItem(TREE_EXPANDED_KEY, JSON.stringify({ [CH]: ["0:a", 7] }));
+      expect([...(await mount()).result.current.expandedDirs]).toEqual(["0:a"]);
+      localStorage.setItem(TREE_EXPANDED_KEY, JSON.stringify({ [CH]: "0:a" }));
+      const { result } = await mount();
+      expect(result.current.treeRestored).toBe(false);
+      expect([...result.current.expandedDirs]).toEqual(["0:"]);
+    });
+
+    it("collapses every open directory but the roots", async () => {
+      const { result } = await mount();
+      act(() => result.current.revealDir("1:a/b"));
+      act(() => result.current.revealDir("0:c"));
+      expect([...result.current.expandedDirs]).toEqual(expect.arrayContaining(["1:", "1:a", "1:a/b", "0:", "0:c"]));
+      act(() => result.current.collapseAll());
+      expect([...result.current.expandedDirs].sort()).toEqual(["0:", "1:"]);
     });
 
     it("reveals a file's folder and counts repeated reveals", async () => {

@@ -495,6 +495,7 @@ declare global {
       getApiUrl: () => Promise<string>;
       getApiToken?: () => Promise<string>;
       showOpenDirectoryDialog?: () => Promise<string | null>;
+      showItemInFolder?: (path: string) => Promise<void>;
       onboardLocal?: (dirPath: string) => Promise<{ ok: boolean; output?: string; error?: string }>;
       onNavigateChannel: (callback: (channelId: string) => void) => () => void;
       getDaemonInfo: () => Promise<DaemonInfo>;

@@ -331,6 +331,32 @@ export async function copyFile(channelId: string, path: string, to: string, root
   if (!res.ok) throw new Error((await res.text()).trim() || `Failed to copy: ${res.statusText}`);
 }
 
+/** Creates path, relative to root, from body: a file dropped in from the
+ * desktop. Missing parent dirs are made. Rejects with CopyTargetExistsError
+ * when path already exists; nothing is overwritten. */
+export async function uploadFile(channelId: string, path: string, body: Blob, root?: number): Promise<void> {
+  const params = new URLSearchParams({ path });
+  if (root !== undefined && root > 0) params.set("root", String(root));
+  const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/file/upload?${params}`, { method: "POST", body });
+  if (res.status === 409) throw new CopyTargetExistsError(`${path} already exists`);
+  if (!res.ok) throw new Error((await res.text()).trim() || `Failed to upload: ${res.statusText}`);
+}
+
+/** A path's git status in the file tree: Modified, Added, Renamed, Deleted,
+ * Untracked, Conflicted or Ignored. */
+export type GitMark = "M" | "A" | "R" | "D" | "U" | "C" | "I";
+
+/** What git sees changed under a root, by path relative to it. A path ending
+ * in "/" is a whole untracked or ignored dir. */
+export async function fetchGitStatus(channelId: string, root?: number, signal?: AbortSignal): Promise<Record<string, GitMark>> {
+  const params = new URLSearchParams();
+  if (root !== undefined && root > 0) params.set("root", String(root));
+  const res = await apiFetch(`${getApiUrl()}/api/channels/${channelId}/files/git-status?${params}`, { signal });
+  if (!res.ok) throw new Error(`Failed to load git status: ${res.statusText}`);
+  const data = (await res.json()) as { files?: Record<string, GitMark> };
+  return data.files ?? {};
+}
+
 export async function createDir(channelId: string, path: string, root?: number): Promise<void> {
   const params = new URLSearchParams({ path });
   if (root !== undefined && root > 0) params.set("root", String(root));

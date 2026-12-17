@@ -69,6 +69,24 @@ function saveEditorTabs(channelId: string, state: EditorTabsState, key: string) 
   storageSetJSON(key, all);
 }
 
+// The file tree's open folders, by channel, so they're as left when the
+// channel shows again.
+export const TREE_EXPANDED_KEY = "loop-file-tree-expanded";
+
+function loadTreeExpanded(channelId: string): Set<string> | null {
+  const saved = storageGetJSON<Record<string, unknown>>(TREE_EXPANDED_KEY)?.[channelId];
+  if (!Array.isArray(saved)) return null;
+  return new Set(saved.filter((k): k is string => typeof k === "string"));
+}
+
+function saveTreeExpanded(channelId: string, expanded: Set<string>) {
+  const all = storageGetJSON<Record<string, string[]>>(TREE_EXPANDED_KEY) ?? {};
+  // The tree as it starts, the first root open, isn't worth keeping.
+  if (expanded.size === 1 && expanded.has(makePathKey(0, ""))) delete all[channelId];
+  else all[channelId] = [...expanded];
+  storageSetJSON(TREE_EXPANDED_KEY, all);
+}
+
 interface UseEditorStateOptions {
   tabsStorageKey?: string;
   subscribeChatEvents?: (listener: ChatEventListener) => () => void;
@@ -111,6 +129,8 @@ export interface EditorStateApi {
   // File-tree state
   roots: RootEntry[];
   expandedDirs: Set<string>;
+  /** Whether the open folders came back from an earlier visit to the channel. */
+  treeRestored: boolean;
   dirContents: Map<string, FileEntry[]>;
   selectedDir: string;
 
@@ -160,6 +180,8 @@ export interface EditorStateApi {
   /** Called by a file tree panel as it mounts, to load the root listings. */
   showTree: () => void;
   toggleDir: (pathKey: string) => void;
+  /** Folds every open directory; the roots stay open. */
+  collapseAll: () => void;
   /** Where a tab was left: its selection and scroll. */
   tabViewFor: (pathKey: string) => TabView | undefined;
   /** Records where a tab is, kept per channel across tab and channel switches. */
@@ -239,7 +261,8 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
   const subscribeChatEvents = options?.subscribeChatEvents;
 
   const [roots, setRoots] = useState<RootEntry[]>([]);
-  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set([makePathKey(0, "")]));
+  const [treeRestored] = useState(() => loadTreeExpanded(channelId) !== null);
+  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => loadTreeExpanded(channelId) ?? new Set([makePathKey(0, "")]));
   const [dirContents, setDirContents] = useState<Map<string, FileEntry[]>>(new Map());
   const [treeShown, setTreeShown] = useState(false);
   const [treeRootIndexes, setTreeRootIndexes] = useState<number[] | null>(null);
@@ -454,12 +477,20 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
       });
   }, [channelId]);
 
-  // List each root once a file tree is on screen. Layouts without one skip
-  // these requests, one per root, when a chat opens.
+  // List each root once a file tree is on screen, and the folders left open
+  // in it. Layouts without one skip these requests when a chat opens.
   useEffect(() => {
     if (!treeShown || !treeRootIndexes) return;
     for (const index of treeRootIndexes) loadDir(".", index);
+    for (const key of expandedDirsRef.current) {
+      const { rootIndex, relativePath } = parsePathKey(key);
+      if (relativePath !== "" && treeRootIndexes.includes(rootIndex)) loadDir(relativePath, rootIndex);
+    }
   }, [treeShown, treeRootIndexes, loadDir]);
+
+  useEffect(() => {
+    saveTreeExpanded(channelId, expandedDirs);
+  }, [channelId, expandedDirs]);
 
   const showTree = useCallback(() => setTreeShown(true), []);
 
@@ -936,6 +967,10 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
     [dirContents, loadDir],
   );
 
+  const collapseAll = useCallback(() => {
+    setExpandedDirs((prev) => new Set([...prev].filter((k) => parsePathKey(k).relativePath === "")));
+  }, []);
+
   const revealDir = useCallback(
     (pathKey: string) => {
       const { rootIndex, relativePath } = parsePathKey(pathKey);
@@ -1398,6 +1433,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
   return {
     roots,
     expandedDirs,
+    treeRestored,
     dirContents,
     selectedDir,
     openTabs,
@@ -1436,6 +1472,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
     handleDeleteDirPath,
     handleRenamePath,
     handleCopyPath,
+    collapseAll,
     switchToTab,
     openFile,
     openFileAtLine,

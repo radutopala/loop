@@ -350,6 +350,8 @@ func (s *ServerSuite) SetupTest() {
 	s.mux.HandleFunc("DELETE /api/channels/{id}/file", s.srv.handleDeleteFile)
 	s.mux.HandleFunc("POST /api/channels/{id}/file/rename", s.srv.handleRenameFile)
 	s.mux.HandleFunc("POST /api/channels/{id}/file/copy", s.srv.handleCopyFile)
+	s.mux.HandleFunc("POST /api/channels/{id}/file/upload", s.srv.handleUploadFile)
+	s.mux.HandleFunc("GET /api/channels/{id}/files/git-status", s.srv.handleFilesGitStatus)
 	s.mux.HandleFunc("GET /api/channels/{id}/raw/{root}/{path...}", s.srv.handleRawFile)
 	s.mux.HandleFunc("POST /api/channels/{id}/files/exists", s.srv.handleFilesExists)
 	s.mux.HandleFunc("POST /api/channels/{id}/container-files/exists", s.srv.handleContainerFilesExists)

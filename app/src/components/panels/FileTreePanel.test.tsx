@@ -1,16 +1,30 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fetchGitStatus, type GitMark } from "../../api/files";
 import { DEFAULT_EDITOR_CONFIG, type FileEntry, type FileSearchResult, type GrepResult, grepFiles, type RootEntry, searchFiles } from "../../api/loopApi";
 import type { EditorStateApi } from "../../hooks/useEditorState";
 import { ThemeProvider } from "../../ThemeContext";
 import { darkColors } from "../../theme";
 import { FileTreePanel } from "./FileTreePanel";
+import { readDroppedItems, TREE_DRAG_TYPE, uploadDropped } from "./fileTreeDrop";
+import { registerShell } from "./shellDir";
 
 vi.mock("../../api/loopApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/loopApi")>()),
   searchFiles: vi.fn(),
   grepFiles: vi.fn(),
   fetchReadme: vi.fn(() => new Promise(() => {})),
+}));
+
+vi.mock("../../api/files", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/files")>()),
+  fetchGitStatus: vi.fn(() => Promise.resolve({})),
+}));
+
+vi.mock("./fileTreeDrop", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./fileTreeDrop")>()),
+  readDroppedItems: vi.fn(),
+  uploadDropped: vi.fn(),
 }));
 
 const css = (color: string) => {
@@ -49,6 +63,7 @@ const makeState = (overrides: Partial<EditorStateApi> = {}): Api =>
     refreshTree: vi.fn(() => Promise.resolve()),
     showTree: vi.fn(),
     toggleDir: vi.fn(),
+    collapseAll: vi.fn(),
     revealDir: vi.fn(),
     revealRequest: null,
     setSelectedDir: vi.fn(),
@@ -94,6 +109,9 @@ describe("FileTreePanel", () => {
     localStorage.clear();
     vi.mocked(searchFiles).mockReset();
     vi.mocked(grepFiles).mockReset();
+    vi.mocked(fetchGitStatus).mockReset().mockResolvedValue({});
+    vi.mocked(readDroppedItems).mockReset();
+    vi.mocked(uploadDropped).mockReset();
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -211,6 +229,13 @@ describe("FileTreePanel", () => {
       expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
       expect(scroll.mock.contexts[0]).toBe(row("0:main.go"));
       expect(screen.getByTestId("file-tree-auto-reveal").getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("leaves a restored tree as it was until the active tab changes", () => {
+      const { state, rerender } = mount({ editorConfig: DEFAULT_EDITOR_CONFIG, selectedPath: "0:main.go", treeRestored: true });
+      expect(state.revealDir).not.toHaveBeenCalled();
+      rerender(makeState({ ...state, selectedPath: "0:src/a.ts" }));
+      expect(state.revealDir).toHaveBeenCalledWith("0:src");
     });
 
     it("leaves the tree alone when off", () => {
@@ -464,7 +489,7 @@ describe("FileTreePanel", () => {
       await typeQuery("a", [hit({ rel_path: ".", name: ".", is_dir: true }), hit()]);
       fireEvent.contextMenu(resultRows()[0]!);
       // "." is the root itself: no Copy, Rename or Delete.
-      expect(menuLabels()).toEqual(["Copy relative path", "Copy absolute path", "New file here", "New directory here"]);
+      expect(menuLabels()).toEqual(["Copy relative path", "Copy absolute path", "Open host terminal here", "Open Docker terminal here", "New file here", "New directory here"]);
       fireEvent.click(menuItem("New file here"));
       expect((screen.getByPlaceholderText("path/to/file.ext") as HTMLInputElement).value).toBe("");
       fireEvent.contextMenu(resultRows()[1]!);
@@ -588,7 +613,7 @@ describe("FileTreePanel", () => {
     it("copies a file's relative and absolute paths", () => {
       mount();
       fireEvent.contextMenu(row("0:main.go"));
-      expect(menuLabels()).toEqual(["Copy relative path", "Copy absolute path", "Copy", "Rename", "Delete"]);
+      expect(menuLabels()).toEqual(["Copy relative path", "Copy absolute path", "Open host terminal here", "Open Docker terminal here", "Copy", "Rename", "Delete"]);
       fireEvent.click(menuItem("Copy relative path"));
       expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith("main.go");
       fireEvent.contextMenu(row("0:main.go"));
@@ -612,7 +637,7 @@ describe("FileTreePanel", () => {
     it("offers no copy, rename or delete on a root", () => {
       mount();
       fireEvent.contextMenu(rootRow(0));
-      expect(menuLabels()).toEqual(["Copy relative path", "Copy absolute path", "New file here", "New directory here"]);
+      expect(menuLabels()).toEqual(["Copy relative path", "Copy absolute path", "Open host terminal here", "Open Docker terminal here", "New file here", "New directory here"]);
     });
 
     it("opens a database file in the Database panel", async () => {
@@ -760,6 +785,239 @@ describe("FileTreePanel", () => {
       fireEvent.keyDown(row("0:main.go"), { key: "c", metaKey: true });
       await act(async () => fireEvent.keyDown(row("0:src"), { key: "v", metaKey: true }));
       expect(state.handleCopyPath).toHaveBeenCalledWith("0:main.go", false, "0:src");
+    });
+  });
+
+  describe("the header", () => {
+    it("collapses every open folder", () => {
+      const { state } = mount();
+      const button = screen.getByTestId("file-tree-collapse-all");
+      fireEvent.click(button);
+      expect(state.collapseAll).toHaveBeenCalled();
+      fireEvent.mouseEnter(button);
+      expect(button.style.color).toBe(css(darkColors.textLight));
+      fireEvent.mouseLeave(button);
+      expect(button.style.color).toBe(css(darkColors.textDim));
+    });
+  });
+
+  describe("git marks", () => {
+    it("marks changed files and the folders above them", async () => {
+      vi.mocked(fetchGitStatus).mockImplementation((_ch, root) => Promise.resolve<Record<string, GitMark>>(root === 0 ? { "main.go": "M", "src/a.ts": "U" } : {}));
+      mount({ expandedDirs: new Set(["0:", "0:src"]) });
+      await waitFor(() => expect(row("0:main.go").dataset.git).toBe("M"));
+      expect(row("0:src").dataset.git).toBe("changed");
+      expect(row("0:src/a.ts").dataset.git).toBe("U");
+      expect(within(row("0:main.go")).getByTestId("file-tree-git-mark").textContent).toBe("M");
+      expect(row("0:main.go").style.color).toBe(css(darkColors.warning));
+      expect(within(row("0:src")).getByTestId("file-tree-git-dot")).toBeTruthy();
+      expect(vi.mocked(fetchGitStatus).mock.calls.map((c) => c.slice(0, 2))).toEqual([
+        ["ch", 0],
+        ["ch", 1],
+      ]);
+    });
+
+    it("shows ignored rows in the dim text colour, not faded, without a letter", async () => {
+      vi.mocked(fetchGitStatus).mockResolvedValue({ "src/": "I" });
+      mount();
+      await waitFor(() => expect(row("0:src").dataset.git).toBe("I"));
+      expect(row("0:src").style.opacity).toBe("");
+      expect(within(row("0:src")).queryByTestId("file-tree-git-mark")).toBeNull();
+    });
+  });
+
+  describe("the menu's host actions", () => {
+    beforeEach(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn(() => Promise.resolve()) }, configurable: true });
+    });
+
+    it("opens a host or Docker shell at a folder, at a file's folder and at a root", () => {
+      const host: string[] = [];
+      const docker: string[] = [];
+      const undo = [registerShell("host", "ch", "h", { send: (d) => host.push(d), focus: () => {} }), registerShell("docker", "ch", "d", { send: (d) => docker.push(d), focus: () => {} })];
+      try {
+        mount();
+        fireEvent.contextMenu(row("0:src"));
+        fireEvent.click(menuItem("Open host terminal here"));
+        fireEvent.contextMenu(row("0:main.go"));
+        fireEvent.click(menuItem("Open Docker terminal here"));
+        fireEvent.contextMenu(rootRow(1));
+        fireEvent.click(menuItem("Open host terminal here"));
+      } finally {
+        for (const u of undo) u();
+      }
+      expect(host).toEqual(["cd '/w/app/src'\r", "cd '/w/lib'\r"]);
+      expect(docker).toEqual(["cd '/w/app'\r"]);
+    });
+
+    it("reveals a row in Finder when the app can", () => {
+      const showItemInFolder = vi.fn(() => Promise.resolve());
+      (window as { loopAPI?: unknown }).loopAPI = { showItemInFolder };
+      mount();
+      fireEvent.contextMenu(row("0:main.go"));
+      fireEvent.click(menuItem("Reveal in Finder"));
+      fireEvent.contextMenu(rootRow(0));
+      fireEvent.click(menuItem("Reveal in Finder"));
+      expect(showItemInFolder.mock.calls).toEqual([["/w/app/main.go"], ["/w/app"]]);
+    });
+
+    it("offers no Finder outside the app", () => {
+      mount();
+      fireEvent.contextMenu(row("0:main.go"));
+      expect(menuLabels()).not.toContain("Reveal in Finder");
+    });
+  });
+
+  describe("drag and drop", () => {
+    // jsdom has no DataTransfer: a plain one, carrying what's set.
+    const transfer = (data: Record<string, string> = {}, types?: string[]) => {
+      const store: Record<string, string> = { ...data };
+      return {
+        get types() {
+          return types ?? Object.keys(store);
+        },
+        dropEffect: "none",
+        effectAllowed: "all",
+        items: [],
+        setData: (t: string, v: string) => {
+          store[t] = v;
+        },
+        getData: (t: string) => store[t] ?? "",
+      };
+    };
+    // jsdom has no DragEvent either: a mouse event keeps Alt and the
+    // element left for.
+    const fire = (el: Element, type: string, dt?: object, init: MouseEventInit = {}) => {
+      const ev = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+      Object.defineProperty(ev, "dataTransfer", { value: dt });
+      fireEvent(el, ev);
+    };
+    const drag = (from: HTMLElement) => {
+      const dt = transfer();
+      fire(from, "dragstart", dt);
+      return dt;
+    };
+    const dragOver = (to: HTMLElement, dt: object, init: MouseEventInit = {}) => fire(to, "dragover", dt, init);
+    const dropOn = async (to: HTMLElement, dt: object, init: MouseEventInit = {}) => {
+      dragOver(to, dt, init);
+      await act(async () => fire(to, "drop", dt, init));
+    };
+
+    it("moves a row into a folder of its root and shows it there", async () => {
+      const { state } = mount();
+      const dt = drag(row("0:main.go"));
+      dragOver(row("0:src"), dt);
+      expect(dt.dropEffect).toBe("move");
+      expect(row("0:src").style.outline).toContain("1px solid");
+      await dropOn(row("0:src"), dt);
+      expect(state.handleRenamePath).toHaveBeenCalledWith("0:main.go", "src/main.go");
+      expect(state.revealDir).toHaveBeenCalledWith("0:src");
+      expect(row("0:src").style.outline).toBe("");
+    });
+
+    it("copies with Alt held, or into another root", async () => {
+      const { state } = mount();
+      let dt = drag(row("0:main.go"));
+      dragOver(row("0:src"), dt, { altKey: true });
+      expect(dt.dropEffect).toBe("copy");
+      await dropOn(row("0:src"), dt, { altKey: true });
+      expect(state.handleCopyPath).toHaveBeenLastCalledWith("0:main.go", false, "0:src");
+      dt = drag(row("0:src"));
+      dragOver(rootRow(1), dt);
+      expect(dt.dropEffect).toBe("copy");
+      expect(rootRow(1).style.outline).toContain("1px solid");
+      await dropOn(rootRow(1), dt);
+      expect(state.handleCopyPath).toHaveBeenLastCalledWith("0:src", true, "1:");
+      expect(state.handleRenamePath).not.toHaveBeenCalled();
+    });
+
+    it("drops over a file into the file's folder, which may be where it is", async () => {
+      const { state } = mount({ expandedDirs: new Set(["0:", "0:src"]) });
+      await dropOn(row("0:src/a.ts"), drag(row("0:main.go")));
+      expect(state.handleRenamePath).toHaveBeenCalledWith("0:main.go", "src/main.go");
+      await dropOn(row("0:main.go"), drag(row("0:src/a.ts")));
+      expect(state.handleRenamePath).toHaveBeenLastCalledWith("0:src/a.ts", "a.ts");
+      await dropOn(row("0:src/a.ts"), drag(row("0:src/a.ts")));
+      expect(state.handleRenamePath).toHaveBeenCalledTimes(2);
+    });
+
+    it("won't move a folder into itself", async () => {
+      const dirContents = new Map([...tree, ["0:src", [{ name: "lib", type: "dir" as const }]]]);
+      const { state } = mount({ dirContents, expandedDirs: new Set(["0:", "0:src"]) });
+      await dropOn(row("0:src"), drag(row("0:src")));
+      expect(screen.queryByTestId("file-tree-error")).toBeNull();
+      await dropOn(row("0:src/lib"), drag(row("0:src")));
+      expect(screen.getByTestId("file-tree-error").textContent).toBe("Can't move a folder into itself");
+      expect(state.handleRenamePath).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["its message", new Error("already exists"), "already exists"],
+      ["a fallback", null, "Failed to move"],
+    ])("shows %s when a move fails", async (_name, err, want) => {
+      mount({ handleRenamePath: vi.fn(() => Promise.reject(err)) });
+      await dropOn(row("0:src"), drag(row("0:main.go")));
+      expect(screen.getByTestId("file-tree-error").textContent).toBe(want);
+    });
+
+    it("uploads files from the desktop into the folder and shows them", async () => {
+      vi.mocked(readDroppedItems).mockResolvedValue({ files: [], dirs: ["pics"] });
+      vi.mocked(uploadDropped).mockResolvedValue("0:src/pics");
+      const { state } = mount();
+      const dt = transfer({}, ["Files"]);
+      dragOver(row("0:src"), dt);
+      expect(dt.dropEffect).toBe("copy");
+      await dropOn(row("0:src"), dt);
+      expect(uploadDropped).toHaveBeenCalledWith("ch", "0:src", { files: [], dirs: ["pics"] });
+      expect(state.loadDir).toHaveBeenCalledWith("src", 0);
+      expect(state.revealDir).toHaveBeenCalledWith("0:src");
+    });
+
+    it("reloads a root a drop of nothing landed on", async () => {
+      vi.mocked(readDroppedItems).mockResolvedValue({ files: [], dirs: [] });
+      vi.mocked(uploadDropped).mockResolvedValue(null);
+      const { state } = mount();
+      await dropOn(rootRow(1), transfer({}, ["Files"]));
+      expect(state.loadDir).toHaveBeenCalledWith(".", 1);
+    });
+
+    it.each([
+      ["its message", new Error("file too large"), "file too large"],
+      ["a fallback", null, "Failed to upload"],
+    ])("shows %s when an upload fails", async (_name, err, want) => {
+      vi.mocked(readDroppedItems).mockResolvedValue({ files: [], dirs: [] });
+      vi.mocked(uploadDropped).mockRejectedValue(err);
+      mount();
+      await dropOn(row("0:src"), transfer({}, ["Files"]));
+      expect(screen.getByTestId("file-tree-error").textContent).toBe(want);
+    });
+
+    it("ignores other drags, drops outside the rows and an unreadable row drag", async () => {
+      const { state } = mount();
+      const text = transfer({ "text/plain": "x" });
+      dragOver(row("0:src"), text);
+      expect(text.dropEffect).toBe("none");
+      fire(row("0:src"), "drop", text);
+      const pane = screen.getByTestId("file-tree-scroll");
+      fire(pane, "dragover", transfer({}, ["Files"]));
+      fire(pane, "drop", transfer({}, ["Files"]));
+      await dropOn(row("0:src"), transfer({ [TREE_DRAG_TYPE]: "{" }));
+      expect(readDroppedItems).not.toHaveBeenCalled();
+      expect(state.handleRenamePath).not.toHaveBeenCalled();
+      expect(state.handleCopyPath).not.toHaveBeenCalled();
+    });
+
+    it("clears the highlight when the drag leaves the tree or ends", () => {
+      mount();
+      const dt = drag(row("0:main.go"));
+      dragOver(row("0:src"), dt);
+      fire(row("0:src"), "dragleave", undefined, { relatedTarget: row("0:main.go") });
+      expect(row("0:src").style.outline).toContain("1px solid");
+      fire(row("0:src"), "dragleave", undefined, { relatedTarget: document.body });
+      expect(row("0:src").style.outline).toBe("");
+      dragOver(row("0:src"), dt);
+      fire(row("0:main.go"), "dragend");
+      expect(row("0:src").style.outline).toBe("");
     });
   });
 });

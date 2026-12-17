@@ -2124,6 +2124,51 @@ Copy a file or directory, within one root or into another.
 
 ---
 
+### `POST /api/channels/{id}/file/upload`
+
+Create a file from the request body. The Files panel uses it for files dropped from the desktop.
+
+**Query Parameters:**
+
+| Param  | Type   | Required | Description |
+|--------|--------|----------|-------------|
+| `path` | string | yes      | Relative path of the new file; missing parent directories are created |
+| `root` | int    | no       | Root directory index (0 = primary, 1+ = extra directories) |
+
+**Request body:** the file's bytes, at most 1 GiB.
+
+**Response (200):**
+```json
+{"ok": true}
+```
+
+**Behavior notes:** An existing file is never overwritten. The path may not be the root or leave it, and no symlink on the way may lead out of it. When the write fails partway, the partial file is removed.
+
+**Errors:** `400` if the path or root is invalid, or leaves the root. `409` if the file already exists. `413` if the body is over 1 GiB. `500` if the write fails.
+
+---
+
+### `GET /api/channels/{id}/files/git-status`
+
+The git status of a root's files, for the Files panel's marks.
+
+**Query Parameters:**
+
+| Param  | Type | Required | Description |
+|--------|------|----------|-------------|
+| `root` | int  | no       | Root directory index (0 = primary, 1+ = extra directories) |
+
+**Response (200):**
+```json
+{"files": {"src/main.go": "M", "notes/": "U", "build/": "I", "old.txt": "D"}}
+```
+
+Paths are relative to the root. A path ending in `/` is a directory git reports whole: untracked (`U`) or ignored (`I`). The marks are `M` modified, `A` added, `R` renamed (the new path), `D` deleted, `U` untracked, `C` conflicted and `I` ignored. A root outside a repository, or one git fails on, gives `{"files": {}}`. When the root is a folder inside a repository, only paths under it are listed.
+
+**Errors:** `400` if the root is invalid.
+
+---
+
 ### `GET /api/channels/{id}/raw/{root}/{path...}`
 
 Serve a file's raw bytes by path. The editor's HTML preview uses this as the `<base href>` of the rendered page, so relative stylesheets, scripts and images resolve against the file's directory. The root index is a path segment rather than a query parameter because relative URL resolution drops the query string.

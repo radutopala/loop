@@ -2,6 +2,7 @@ package osutil
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -38,6 +39,26 @@ func OpenFileIn(root, path string) (*os.File, error) {
 func WriteFileIn(root, path string, data []byte, perm os.FileMode) error {
 	return inRoot(root, path, func(r *os.Root, rel string) error {
 		return r.WriteFile(rel, data, perm)
+	})
+}
+
+// CreateFileIn creates path under root, which must not exist yet, with
+// perm, and copies src into it. A file already there fails with
+// fs.ErrExist; when the copy fails, the partial file is removed.
+func CreateFileIn(root, path string, src io.Reader, perm os.FileMode) error {
+	return inRoot(root, path, func(r *os.Root, rel string) error {
+		f, err := r.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(f, src)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			_ = r.Remove(rel)
+		}
+		return err
 	})
 }
 
@@ -122,6 +143,9 @@ func inRoot(root, path string, fn func(r *os.Root, rel string) error) error {
 func (RealSystem) ReadFileIn(root, path string) ([]byte, error) { return ReadFileIn(root, path) }
 func (RealSystem) WriteFileIn(root, path string, data []byte, perm os.FileMode) error {
 	return WriteFileIn(root, path, data, perm)
+}
+func (RealSystem) CreateFileIn(root, path string, src io.Reader, perm os.FileMode) error {
+	return CreateFileIn(root, path, src, perm)
 }
 func (RealSystem) MkdirAllIn(root, path string, perm os.FileMode) error {
 	return MkdirAllIn(root, path, perm)

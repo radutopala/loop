@@ -60,6 +60,7 @@ describe("electron/preload.cjs", () => {
     await api.downloadUpdate?.();
     await api.installUpdate?.();
     await api.openExternal?.("https://example.com");
+    await api.showItemInFolder?.("/repo/a.txt");
     await api.microphoneAccess?.(1);
     await api.microphoneAccess?.(0);
 
@@ -73,6 +74,7 @@ describe("electron/preload.cjs", () => {
     expect(fakeElectron.ipcRenderer.invoke).toHaveBeenCalledWith("download-update");
     expect(fakeElectron.ipcRenderer.invoke).toHaveBeenCalledWith("install-update");
     expect(fakeElectron.ipcRenderer.invoke).toHaveBeenCalledWith("open-external", "https://example.com");
+    expect(fakeElectron.ipcRenderer.invoke).toHaveBeenCalledWith("show-item-in-folder", "/repo/a.txt");
     expect(fakeElectron.ipcRenderer.invoke).toHaveBeenCalledWith("microphone-access", true);
     expect(fakeElectron.ipcRenderer.invoke).toHaveBeenCalledWith("microphone-access", false);
 

@@ -12,6 +12,7 @@ import { uploadPastedImage } from "../../utils/clipboardImage";
 import { ApprovalCard } from "../chat/ApprovalCard";
 import { PaneHeaderStatus } from "./PaneHeaderStatus";
 import { PaneRootSelect } from "./PaneRootSelect";
+import { cdCommand, registerShell, takePendingShellDir } from "./shellDir";
 import { TerminalShortcuts } from "./TerminalShortcuts";
 import { TerminalToolbar } from "./TerminalToolbar";
 
@@ -255,6 +256,21 @@ export function Terminal({
       send: (data) => sendInputRef.current?.(data),
     });
   }, [channelId, inputPane, isAgentTUI]);
+
+  // A running host or Docker shell is where "Open terminal here" goes: it
+  // cds to a dir asked for before it started, then takes later ones. The
+  // Claude pane and the chat's shell aren't reached.
+  const shellKind = target === "host" ? "host" : isShell ? "docker" : undefined;
+  const runningKind = status === "running" ? shellKind : undefined;
+  useEffect(() => {
+    if (!runningKind || !channelId || !instanceId) return;
+    const dir = takePendingShellDir(runningKind, channelId);
+    if (dir) sendInputRef.current?.(cdCommand(dir));
+    return registerShell(runningKind, channelId, instanceId, {
+      send: (data) => sendInputRef.current?.(data),
+      focus: () => xtermInstRef.current?.focus(),
+    });
+  }, [runningKind, channelId, instanceId]);
 
   // Kill when killSignal increments from parent.
   const killSignalRef = useRef(killSignal ?? 0);
