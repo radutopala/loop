@@ -4,6 +4,7 @@ import {
   isPRMessage,
   prCanFix,
   prCanRerun,
+  prCheckText,
   prChip,
   prConflictText,
   prEventHint,
@@ -125,11 +126,34 @@ describe("prReasonText", () => {
     [ci({ reason: "infra_again" }), "The checks failed for runner reasons again after a re-run."],
     [ci({ reason: "fix_sent" }), "Loop sent the failure to the agent."],
     [ci({ reason: "conflict_sent" }), "Loop sent the conflict to the agent."],
+    [ci({ reason: "conflict_asked" }), "Fix it sent the conflict to the agent."],
     [ci({ reason: "fix_asked" }), "Fix it sent the failure to the agent."],
     [ci({ reason: "alerted_elsewhere" }), "Another thread that shares this PR/MR shows the failure."],
     [ci({}), ""],
   ])("%#", (d, want) => {
     expect(prReasonText(d)).toBe(want);
+  });
+});
+
+describe("prCheckText", () => {
+  const now = 1_000_000_000;
+  const at = (secsAgo: number) => now - secsAgo * 1000;
+  it.each([
+    { name: "not checked yet", d: ci({}), want: "" },
+    { name: "next check in seconds", d: ci({ checked_at: at(12), next_check_at: now + 45_000 }), want: "Checked 12s ago · next check in 45s" },
+    { name: "next check in minutes", d: ci({ checked_at: at(12), next_check_at: now + 288_000 }), want: "Checked 12s ago · next check in 4m 48s" },
+    { name: "whole minutes", d: ci({ checked_at: at(120), next_check_at: now + 300_000 }), want: "Checked 2m ago · next check in 5m" },
+    { name: "hours", d: ci({ checked_at: at(3900), next_check_at: now + 7_200_000 }), want: "Checked 1h 5m ago · next check in 2h" },
+    { name: "days", d: ci({ checked_at: at(3 * 86400), next_check_at: now }), want: "Checked 3d ago · checking now" },
+    {
+      name: "none scheduled",
+      d: ci({ checked_at: at(5) }),
+      want: "Checked 5s ago · no check scheduled: the next commit, agent run or PR lookup starts one",
+    },
+    { name: "merged", d: ci({ merged: true, checked_at: at(5), next_check_at: now + 1000 }), want: "Checked 5s ago" },
+    { name: "closed", d: ci({ closed: true, checked_at: at(5) }), want: "Checked 5s ago" },
+  ])("$name", ({ d, want }) => {
+    expect(prCheckText(d, now)).toBe(want);
   });
 });
 
@@ -160,7 +184,8 @@ describe("prCanFix", () => {
   it.each([
     { name: "a failure", d: ci({ checks: failing }), want: true },
     { name: "already fixing", d: ci({ checks: failing, pr_attention: "fixing" }), want: false },
-    { name: "a merge conflict", d: ci({ merge_state: "conflict" }), want: false },
+    { name: "a merge conflict", d: ci({ merge_state: "conflict" }), want: true },
+    { name: "a merge conflict already fixing", d: ci({ merge_state: "conflict", pr_attention: "fixing" }), want: false },
     { name: "nothing failed", d: ci({}), want: false },
     { name: "merged", d: ci({ checks: failing, merged: true }), want: false },
     { name: "closed", d: ci({ checks: failing, closed: true }), want: false },

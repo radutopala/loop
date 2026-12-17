@@ -99,6 +99,20 @@ func (s *Server) PRTarget(ctx context.Context, channelID string) (*prwatch.Targe
 	return t, nil
 }
 
+// PRConfig returns the PR config of the channel's workspace, as its config
+// layers set it: false when the channel or the global config can't be read.
+func (s *Server) PRConfig(ctx context.Context, channelID string) (config.PRConfig, bool) {
+	ch, err := s.store.GetChannel(ctx, channelID)
+	if err != nil || ch == nil {
+		return config.PRConfig{}, false
+	}
+	cfg := s.configs.merged(channelDir(ch, s.loopDir), s.workspace.resolveParentDirPath(ctx, channelID))
+	if cfg == nil {
+		return config.PRConfig{}, false
+	}
+	return cfg.PR, true
+}
+
 // PREventPrompt returns the PR event's own text: its prompt, or the file
 // its prompt_path names under pr-events/, the project's .loop/pr-events/
 // first when the project set it; and that file's path.
@@ -288,15 +302,15 @@ func (s *Server) handlePRMergeCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 // prResult answers a CI action: 204 when done, 404 without a PR/MR or the
-// failed check, 409 without a failure to fix, else 502 with the forge's
-// error.
+// failed check, 409 without a conflict or failure to fix, else 502 with
+// the forge's error.
 func (s *Server) prResult(w http.ResponseWriter, err error) {
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, prwatch.ErrNoPR), errors.Is(err, prwatch.ErrNoCheck), errors.Is(err, prwatch.ErrUnknownEvent):
 		http.Error(w, err.Error(), http.StatusNotFound)
-	case errors.Is(err, prwatch.ErrNoFailure):
+	case errors.Is(err, prwatch.ErrNoFailure), errors.Is(err, prwatch.ErrNothingToFix):
 		http.Error(w, err.Error(), http.StatusConflict)
 	default:
 		http.Error(w, err.Error(), http.StatusBadGateway)

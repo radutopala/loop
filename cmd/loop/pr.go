@@ -47,6 +47,7 @@ func prDeps(srv *api.Server, store db.Store, cs prwatch.Store, hub *api.EventsHu
 			return orchestrator.StoreSystemNotice(ctx, store, hub, channelID, content)
 		},
 		ReadPrompt: srv.PREventPrompt,
+		PRConfig:   srv.PRConfig,
 		Broadcast:  hub.BroadcastChannelPR,
 		Logger:     logger,
 	}

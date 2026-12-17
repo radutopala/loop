@@ -7,6 +7,7 @@ import {
   type PRTone,
   prCanFix,
   prCanRerun,
+  prCheckText,
   prChip,
   prConflictText,
   prEventHint,
@@ -114,6 +115,14 @@ export function PRPanel({ channelId, status, colors, onChanged }: { channelId: s
   const conflict = prConflictText(status);
   const reason = prReasonText(status);
   const failed = status.failed ?? [];
+  // The check times count down to the next check.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!status.checked_at) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [status.checked_at]);
+  const checkText = prCheckText(status, now);
   const run = (action: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -167,6 +176,11 @@ export function PRPanel({ channelId, status, colors, onChanged }: { channelId: s
           </span>
         )}
         {status.head_sha && <span style={{ color: colors.textDim, fontSize: 11 }}>head {sha(status.head_sha)}</span>}
+        {checkText && (
+          <span data-testid="git-panel-pr-checks-at" style={{ color: colors.textDim, fontSize: 11 }}>
+            {checkText}
+          </span>
+        )}
         {!!status.unresolved_threads && (
           <a href={status.url} onClick={(e) => openLink(e, status.url)} data-testid="git-panel-pr-threads" style={{ color: colors.warning, fontSize: 11, textDecoration: "none" }}>
             {status.unresolved_threads} unresolved review thread{status.unresolved_threads > 1 ? "s" : ""}
@@ -208,7 +222,12 @@ export function PRPanel({ channelId, status, colors, onChanged }: { channelId: s
             </HoverTip>
           ))}
           {prCanFix(status) && (
-            <button style={btn} disabled={busy} onClick={() => run(() => fixPR(channelId))} title="Send the failure to the agent now">
+            <button
+              style={btn}
+              disabled={busy}
+              onClick={() => run(() => fixPR(channelId))}
+              title={status.merge_state === "conflict" ? "Send the merge conflict to the agent now" : "Send the failure to the agent now"}
+            >
               Fix it
             </button>
           )}

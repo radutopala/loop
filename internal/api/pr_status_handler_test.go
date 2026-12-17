@@ -140,7 +140,7 @@ func (s *ServerSuite) TestChannelPRActions() {
 		{name: "fix now", method: "POST", path: "/api/channels/th-1/pr/fix",
 			setup: func(ci *mockPRWatcher) { ci.On("FixNow", mock.Anything, "th-1").Return(nil) }, want: http.StatusNoContent},
 		{name: "fix without a failure", method: "POST", path: "/api/channels/th-1/pr/fix",
-			setup: func(ci *mockPRWatcher) { ci.On("FixNow", mock.Anything, "th-1").Return(prwatch.ErrNoFailure) }, want: http.StatusConflict},
+			setup: func(ci *mockPRWatcher) { ci.On("FixNow", mock.Anything, "th-1").Return(prwatch.ErrNothingToFix) }, want: http.StatusConflict},
 		{name: "fix without a PR", method: "POST", path: "/api/channels/th-1/pr/fix",
 			setup: func(ci *mockPRWatcher) { ci.On("FixNow", mock.Anything, "th-1").Return(prwatch.ErrNoPR) }, want: http.StatusNotFound},
 		{name: "rerun", method: "POST", path: "/api/channels/th-1/pr/rerun",
@@ -251,6 +251,27 @@ func (s *ServerSuite) TestObservePR() {
 	s.srv.ObservePR(Event{ChannelID: "th-1", Data: upd})
 	s.srv.ObservePR(Event{ChannelID: "th-1", Data: events.MessageEventData{}})
 	ci.AssertExpectations(s.T())
+}
+
+func (s *ServerSuite) TestPRConfig() {
+	ctx := context.Background()
+	s.store.On("GetChannel", mock.Anything, "err").Return(nil, errors.New("db")).Once()
+	_, ok := s.srv.PRConfig(ctx, "err")
+	require.False(s.T(), ok)
+
+	s.store.On("GetChannel", mock.Anything, "gone").Return(nil, nil).Once()
+	_, ok = s.srv.PRConfig(ctx, "gone")
+	require.False(s.T(), ok)
+
+	s.store.On("GetChannel", mock.Anything, "th-1").Return(&db.Channel{ChannelID: "th-1", DirPath: s.T().TempDir()}, nil)
+	s.srv.configs.load = func() (*config.Config, error) { return nil, errors.New("broken") }
+	_, ok = s.srv.PRConfig(ctx, "th-1")
+	require.False(s.T(), ok)
+
+	s.srv.configs.load = func() (*config.Config, error) { return &config.Config{PR: config.PRConfig{MaxAttempts: 5}}, nil }
+	pr, ok := s.srv.PRConfig(ctx, "th-1")
+	require.True(s.T(), ok)
+	require.Equal(s.T(), 5, pr.MaxAttempts)
 }
 
 func (s *ServerSuite) TestPRTarget() {

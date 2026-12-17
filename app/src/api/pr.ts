@@ -5,7 +5,18 @@ export type PRAttention = "failed" | "fixing" | "conflict";
 
 /** Why the watcher last acted as it did on a failure. */
 export type PRReason =
-  "not_agent_commit" | "auto_fix_off" | "max_attempts" | "no_new_commit" | "same_failure" | "infra_rerun" | "infra_again" | "fix_sent" | "fix_asked" | "conflict_sent" | "alerted_elsewhere";
+  | "not_agent_commit"
+  | "auto_fix_off"
+  | "max_attempts"
+  | "no_new_commit"
+  | "same_failure"
+  | "infra_rerun"
+  | "infra_again"
+  | "fix_sent"
+  | "fix_asked"
+  | "conflict_sent"
+  | "conflict_asked"
+  | "alerted_elsewhere";
 
 /** What on a PR/MR the watcher acts on: each but "behind" sends the thread's agent a prompt; Loop itself updates a branch behind its base. */
 export type PREvent = "checks_failed" | "conflict" | "comments" | "behind";
@@ -76,6 +87,10 @@ export interface PRStatus {
   alert?: string;
   /** The newest entry of the thread's PR history: a new one means it grew. */
   log_id?: number;
+  /** When the watcher last polled the PR/MR, in Unix ms. Events fire on a poll. */
+  checked_at?: number;
+  /** When the watcher polls the PR/MR next, in Unix ms; absent when none is scheduled. */
+  next_check_at?: number;
 }
 
 /** What Loop did on a PR/MR: a PR event's prompt or update, or a re-run, stop or merge. */

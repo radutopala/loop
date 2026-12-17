@@ -51,7 +51,7 @@ function prAttentionLines(channel: Channel, status?: PRStatus | null): RowInfoLi
   const lines: RowInfoLine[] = [];
   const attention = channel.pr_attention;
   const base = `with ${status?.base_ref || "its base"}`;
-  if (attention === "fixing" && status?.reason === "conflict_sent") {
+  if (attention === "fixing" && (status?.reason === "conflict_sent" || status?.reason === "conflict_asked")) {
     lines.push({ key: "conflict", value: base, detail: "agent fixing" });
   } else if (attention === "failed" || attention === "fixing") {
     const fixing = attention === "fixing" ? "agent fixing" : "";
