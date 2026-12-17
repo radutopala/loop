@@ -5,7 +5,7 @@ import { initIdCounter, insertOppositeHorizontal, leafIdForPanel, shownPluginTil
 const leaf = (id: string, panel: LeafNode["panel"], flex = 1): LeafNode => ({ type: "leaf", id, panel, flex });
 
 describe("leafIdForPanel", () => {
-  it.each(["chat", "editor", "memory", "git", "sessions", "notes", "audit"] as const)("names a %s leaf after its panel", (panel) => {
+  it.each(["chat", "editor", "memory", "git", "sessions", "notes", "audit", "database"] as const)("names a %s leaf after its panel", (panel) => {
     expect(leafIdForPanel("ch-singleton", panel)).toBe(panel);
   });
 

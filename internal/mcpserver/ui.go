@@ -102,7 +102,7 @@ var (
 	uiPanels = []any{
 		"chat", "chat-side", "editor", "file-tree", "memory", "git", "docker-agent", "docker-shell", "host-shell",
 		"docker-browser", "host-browser", "sessions", "playground", "notes", "tasks", "kanban",
-		"workflows", "audit", "quality", "review", "plugin",
+		"workflows", "audit", "quality", "review", "database", "plugin",
 	}
 )
 

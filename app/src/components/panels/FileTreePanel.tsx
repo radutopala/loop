@@ -4,6 +4,7 @@ import { parentDirKey } from "../../hooks/editorPaths";
 import type { EditorStateApi } from "../../hooks/useEditorState";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
+import { isDatabasePath, openDatabase } from "../../utils/databaseOpen";
 import { storageGet, storageRemove, storageSet } from "../../utils/storage";
 import { HoverTip } from "../chat/HoverTip";
 import { ContextMenu, type MenuItem } from "../shared/ContextMenu";
@@ -223,6 +224,9 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
     const items: MenuItem[] = [];
     items.push({ label: "Copy relative path", onClick: () => navigator.clipboard.writeText(ctxRelPath) });
     items.push({ label: "Copy absolute path", onClick: () => navigator.clipboard.writeText(absBase + "/" + ctxRelPath) });
+    if (!contextMenu.isDir && isDatabasePath(ctxRelPath)) {
+      items.push({ label: "Open in Database", separator: true, onClick: () => openDatabase(channelId, { root: ctxRoot, path: ctxRelPath }, "file-tree") });
+    }
     if (contextMenu.isDir) {
       const prefix = ctxRelPath && ctxRelPath !== "." ? ctxRelPath + "/" : "";
       items.push({ label: "New file here", separator: true, onClick: () => setNewFileName(prefix) });

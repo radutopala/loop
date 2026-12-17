@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildRawFileBase, fetchFileBytes, fetchFileLines, searchFileBytes, searchFileLines } from "../../api/files";
@@ -9,6 +9,7 @@ import type { LspConnection, LspConnectionState } from "../../lsp/connection";
 import { type LspView, useLsp } from "../../lsp/useLsp";
 import { ThemeProvider } from "../../ThemeContext";
 import { darkColors } from "../../theme";
+import { recentDatabases } from "../../utils/databaseOpen";
 import { logErr } from "../../utils/log";
 import { openChannelFile } from "../../utils/openChannelFile";
 import { askAgent, askMessage, quoteInChat, quoteMessage } from "./askAgent";
@@ -324,10 +325,55 @@ describe("EditorPanel", () => {
       expect(searchFileBytes).toHaveBeenCalledWith("ch-1", "logs/big.md", 1, bytes, 3, false);
     });
 
+    it("offers a database file to the Database panel, and no other file", () => {
+      const opened = vi.fn();
+      window.addEventListener("loop:open-panel", opened);
+      try {
+        mount({ openTabs: ["1:logs/big.md"], selectedPath: "1:logs/big.md", fileContent: null, largeFile: { pathKey: "1:logs/big.md", line: null, seq: 1 } });
+        expect(lastLargeFileProps?.onOpenDatabase).toBeUndefined();
+        cleanup();
+        mount({ openTabs: ["1:data/app.db"], selectedPath: "1:data/app.db", fileContent: null, largeFile: { pathKey: "1:data/app.db", line: null, seq: 1 } });
+        act(() => lastLargeFileProps!.onOpenDatabase!());
+        expect((opened.mock.calls[0]![0] as CustomEvent).detail).toEqual({ channelId: "ch-1", panel: "database", anchorPanel: "editor" });
+        expect(recentDatabases("ch-1")).toEqual([{ root: 1, path: "data/app.db" }]);
+      } finally {
+        window.removeEventListener("loop:open-panel", opened);
+        localStorage.clear();
+      }
+    });
+
     it("shows another tab's file as usual", () => {
       mount({ largeFile: { pathKey: "0:big.log", line: null, seq: 1 } });
       expect(screen.queryByTestId("mock-large-file-view")).toBeNull();
     });
+  });
+
+  it("opens a CSV shown as text in the Database panel, and offers no such button elsewhere", () => {
+    const opened = vi.fn();
+    window.addEventListener("loop:open-panel", opened);
+    try {
+      mount({ openTabs: ["1:data/sales.csv"], selectedPath: "1:data/sales.csv", fileContent: "a,b\n1,2\n" });
+      fireEvent.click(screen.getByTestId("editor-open-database"));
+      expect((opened.mock.calls[0]![0] as CustomEvent).detail).toEqual({ channelId: "ch-1", panel: "database", anchorPanel: "editor" });
+      expect(recentDatabases("ch-1")).toEqual([{ root: 1, path: "data/sales.csv" }]);
+      for (const overrides of [
+        // Not a table.
+        { openTabs: ["0:notes.txt"], selectedPath: "0:notes.txt", fileContent: "x" },
+        // Still loading.
+        { openTabs: ["0:a.csv"], selectedPath: "0:a.csv", fileContent: null },
+        // In a container, out of the panel's reach.
+        { openTabs: ["ctr:abc:/tmp/a.csv"], selectedPath: "ctr:abc:/tmp/a.csv", fileContent: "a\n" },
+        // Too large to load: its header has the button.
+        { openTabs: ["0:a.csv"], selectedPath: "0:a.csv", fileContent: "a\n", largeFile: { pathKey: "0:a.csv", line: null, seq: 1 } },
+      ]) {
+        cleanup();
+        mount(overrides);
+        expect(screen.queryByTestId("editor-open-database")).toBeNull();
+      }
+    } finally {
+      window.removeEventListener("loop:open-panel", opened);
+      localStorage.clear();
+    }
   });
 
   describe("export as PDF", () => {

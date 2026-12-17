@@ -353,6 +353,8 @@ The view follows changes to the file on disk, reading again where it was.
 
 A binary file opens in the **Hex** view, with a **Hex / Strings** switch in the header.
 
+A SQLite file (`.db`, `.sqlite`, `.sqlite3`, `.db3`) also gets an **Open in Database** button there, which opens it in the [Database panel](database.md). A CSV or TSV file gets the same button over the top right of its text, or in the header of the [large file](#large-files) view. The Files panel's right-click menu has the same item.
+
 - **Hex:** a row for every 16 bytes, with the offset, the bytes in hex and their ASCII (`GET /api/channels/{id}/file/bytes`, up to 1 MiB a read). **Go to offset (hex)** jumps to a byte. Search runs from the cursor over the whole file (`GET /api/channels/{id}/file/bytesearch`) and selects the match's bytes. Pairs of hex digits separated by spaces (`de ad be ef`), or `0x` followed by them (`0xdeadbeef`), search for those bytes; anything else searches for its text, ignoring ASCII case unless match case is on.
 - **Strings:** every run of 4 or more printable ASCII characters, one per line, as `strings` prints them (`file/lines` and `file/search` with `view=strings`). Search, go to line and the scrollbar work as for [large files](#large-files).
 

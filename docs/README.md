@@ -54,6 +54,7 @@ End-to-end walkthrough — a guided tour of every panel, recorded in one continu
 - [**Playground**](playground.md) — Live interactive code sandbox, agent-driven HTML/CSS/JS rendering, global and project scopes
 - [**Sessions**](sessions.md) — Sessions panel: a channel's past Claude Code sessions, newest first, and resuming one
 - [**Review**](review.md) — Pull-request review panel, agent diff pass, inline comments pushed back to the PR
+- [**Database**](database.md) — Database panel: a SQLite file's, or a CSV file's, schema, its tables with sorting, filtering and paging, and a read-only SQL console
 - [**PR Watching**](pr.md) — A thread's PR/MR: failures on the agent's commits go back to it, the `ci`, `cnf` and `cmt` pills, merge when ready
 - [**Settings**](settings.md) — Settings panel, command palette (Cmd+K), daemon management
 

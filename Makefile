@@ -475,6 +475,9 @@ codeql-download: ## Download CodeQL bundle into Docker volume (rerun after bumpi
 				rm -rf /opt/codeql/codeql; mv /opt/codeql/.new/codeql /opt/codeql/codeql; rmdir /opt/codeql/.new'
 	@echo "==> Cached in volume loop-codeql"
 
+# Both scans leave out the alerts dismissed on GitHub that are listed in
+# scripts/codeql-dismissed.json, matched by rule, file and the flagged line's
+# code. Add an entry when you dismiss an alert there.
 codeql: ## Run CodeQL security analysis locally (via Docker)
 	@docker rm -f loop-codeql 2>/dev/null || true
 	docker run --rm --name loop-codeql --platform linux/amd64 \
@@ -499,7 +502,7 @@ codeql: ## Run CodeQL security analysis locally (via Docker)
 		/opt/codeql/codeql/codeql database analyze /db/loop go-security-and-quality \
 			--format=sarifv2.1.0 --output=/db/results.sarif; \
 		echo "==> Results:"; \
-		python3 -c "import json,sys; d=json.load(open(\"/db/results.sarif\")); rs=d.get(\"runs\",[{}])[0].get(\"results\",[]); [print(\"  \"+r[\"ruleId\"]+\" \"+r[\"locations\"][0][\"physicalLocation\"][\"artifactLocation\"][\"uri\"]+\":\"+str(r[\"locations\"][0][\"physicalLocation\"][\"region\"][\"startLine\"])+\" - \"+r[\"message\"][\"text\"]) for r in rs] or print(\"  No issues found.\"); sys.exit(len(rs))"; \
+		python3 scripts/codeql-results.py /db/results.sarif scripts/codeql-dismissed.json /src; \
 		'
 
 # The JavaScript extractor needs node on PATH, so this one runs on a node
@@ -511,6 +514,7 @@ codeql-js: ## Run CodeQL security analysis on the frontend (via Docker)
 	@docker rm -f loop-codeql-js 2>/dev/null || true
 	docker run --rm --name loop-codeql-js --platform linux/amd64 \
 		-v "$$(pwd)/app":/src:ro -v /src/node_modules -v /src/dist \
+		-v "$$(pwd)/scripts":/tools:ro \
 		-v loop-codeql:/opt/codeql \
 		-v loop-codeql-db:/db \
 		-w /src \
@@ -530,7 +534,7 @@ codeql-js: ## Run CodeQL security analysis on the frontend (via Docker)
 		/opt/codeql/codeql/codeql database analyze /db/loop-js javascript-security-and-quality \
 			--ram=4096 --threads=2 --format=sarifv2.1.0 --output=/db/results-js.sarif; \
 		echo "==> Results:"; \
-		node -e "const rs=JSON.parse(require(\"fs\").readFileSync(\"/db/results-js.sarif\",\"utf8\")).runs[0].results||[]; for(const r of rs){const l=r.locations[0].physicalLocation; console.log(\"  \"+r.ruleId+\" \"+l.artifactLocation.uri+\":\"+l.region.startLine+\" - \"+r.message.text)}; if(!rs.length)console.log(\"  No issues found.\"); process.exit(rs.length)"; \
+		python3 /tools/codeql-results.py /db/results-js.sarif /tools/codeql-dismissed.json /src; \
 		'
 
 deps-outdated: ## List outdated Go and npm dependencies (no changes made)

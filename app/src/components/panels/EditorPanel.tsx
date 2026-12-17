@@ -9,6 +9,7 @@ import { LSP_SERVER_NAMES, useLsp } from "../../lsp/useLsp";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import { parseContainerKey } from "../../utils/containerFileKey";
+import { isDatabasePath, openDatabase } from "../../utils/databaseOpen";
 import { logErr } from "../../utils/log";
 import { openChannelFile } from "../../utils/openChannelFile";
 import { Spinner } from "../chat/ExplainButton";
@@ -168,6 +169,9 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
   const large = largeFile !== null && largeFile.pathKey === selectedPath ? { state: largeFile, ...parsePathKey(largeFile.pathKey) } : null;
   const isMd = selectedRelPath ? isMarkdownFile(selectedRelPath) : false;
   const isHtml = selectedRelPath ? isHtmlFile(selectedRelPath) : false;
+  // A CSV shown whole as text opens in the Database panel from a button
+  // over it; one too large to load gets the button in its header instead.
+  const csvTarget = selected && !readOnly && !large && fileContent !== null && isDatabasePath(selected.relativePath) ? { root: selected.rootIndex, path: selected.relativePath } : null;
   // Markdown opens split, HTML opens rendered; each type remembers its own mode.
   const previewMode = isHtml ? previewModes.html : previewModes.md;
   const setPreviewMode = (mode: PreviewMode) => {
@@ -855,6 +859,30 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
               )}
             </div>
           )}
+          {csvTarget && (
+            <button
+              type="button"
+              data-testid="editor-open-database"
+              onClick={() => openDatabase(panelProps.channelId, csvTarget, "editor")}
+              style={{
+                position: "absolute",
+                top: 6,
+                right: 16,
+                zIndex: 2,
+                fontSize: 10,
+                color: colors.textDim,
+                backgroundColor: colors.sidebar,
+                border: `1px solid ${colors.border}`,
+                borderRadius: 4,
+                boxShadow: "0 1px 4px rgba(0,0,0,0.25)",
+                cursor: "pointer",
+                padding: "2px 6px",
+                lineHeight: 1,
+              }}
+            >
+              Open in Database
+            </button>
+          )}
           {large && (
             <LargeFileModes
               key={large.state.pathKey}
@@ -864,6 +892,7 @@ export function EditorPanel({ dirPath, branch, editorState, embedded, leafId, ..
               searchLines={(spec, from, back, view) => searchFileLines(panelProps.channelId, large.relativePath, large.rootIndex, spec, from, back, view)}
               readBytes={(offset, count) => fetchFileBytes(panelProps.channelId, large.relativePath, large.rootIndex, offset, count)}
               searchBytes={(spec, from, back) => searchFileBytes(panelProps.channelId, large.relativePath, large.rootIndex, spec, from, back)}
+              onOpenDatabase={isDatabasePath(large.relativePath) ? () => openDatabase(panelProps.channelId, { root: large.rootIndex, path: large.relativePath }, "editor") : undefined}
             />
           )}
           <CodeEditor

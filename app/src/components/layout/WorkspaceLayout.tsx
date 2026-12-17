@@ -83,6 +83,7 @@ import { PromptEditsBadge } from "../chat/PromptEditsBadge";
 import { ShellBadge } from "../chat/ShellBadge";
 import { AuditPanel } from "../panels/AuditPanel";
 import { BrowserPanel } from "../panels/BrowserPanel";
+import { DatabasePanel } from "../panels/DatabasePanel";
 import { makePathKey } from "../panels/EditorFileTree";
 import { EditorPanel } from "../panels/EditorPanel";
 import { FileTreePanel } from "../panels/FileTreePanel";
@@ -1589,6 +1590,8 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
           return <WorkflowsLayoutPanel key={`layout-workflows-${channelId}`} channelId={channelId} />;
         case "audit":
           return <AuditPanel key={`layout-audit-${channelId}`} channelId={channelId} />;
+        case "database":
+          return <DatabasePanel key={`layout-database-${channelId}`} channelId={channelId} />;
         case "quality":
           return <QualityPanel key={`layout-quality-${channelId}`} channelId={channelId} dirPath={dirPath} branch={branch} embedded onClose={() => handleRemoveLeaf(leaf.id)} />;
         case "plugin":

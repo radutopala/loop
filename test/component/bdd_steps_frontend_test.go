@@ -281,6 +281,7 @@ func registerFrontendSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^I select "([^"]*)" from "([^"]*)"$`, tc.selectFrom)
 	ctx.Step(`^I open the file "([^"]*)" in the editor tree$`, tc.openFileInEditorTree)
 	ctx.Step(`^I append "([^"]*)" to the code editor$`, tc.appendToCodeEditor)
+	ctx.Step(`^I type "([^"]*)" into the database console$`, tc.typeIntoDatabaseConsole)
 	ctx.Step(`^I save the editor$`, tc.saveEditor)
 	ctx.Step(`^I click the code editor line "([^"]*)"$`, tc.clickCodeEditorLine)
 	ctx.Step(`^I scroll the code editor until "([^"]*)" is the top line$`, tc.scrollCodeEditorTo)
@@ -1904,6 +1905,30 @@ func (tc *TestContext) clearField(selector string) error {
 // panel (data-testid="file-tree-panel"), loading it into the CodeMirror editor.
 func (tc *TestContext) openFileInEditorTree(name string) error {
 	return tc.clickInRegion(name, "file-tree-panel")
+}
+
+// typeIntoDatabaseConsole replaces the Database panel console's text with
+// text, typed as keys, and waits for it to show.
+func (tc *TestContext) typeIntoDatabaseConsole(text string) error {
+	const content = `document.querySelector("[data-testid='db-console-editor'] .cm-content")`
+	var ok bool
+	if err := chromedp.Run(tc.chromeTab.ctx,
+		chromedp.Poll(fmt.Sprintf(`!!%s`, content), nil, chromedp.WithPollingTimeout(15*time.Second)),
+		chromedp.Evaluate(fmt.Sprintf(`(() => { %s.focus(); return true; })()`, content), &ok),
+		chromedp.KeyEvent("a", chromedp.KeyModifiers(input.ModifierCtrl)),
+		chromedp.KeyEvent(kb.Backspace),
+		chromedp.KeyEvent(text),
+	); err != nil {
+		return err
+	}
+	if err := chromedp.Run(tc.chromeTab.ctx,
+		chromedp.Poll(fmt.Sprintf(`%s.textContent === %q`, content, text), nil, chromedp.WithPollingTimeout(5*time.Second), chromedp.WithPollingInterval(50*time.Millisecond)),
+	); err != nil {
+		var got string
+		_ = chromedp.Run(tc.chromeTab.ctx, chromedp.Evaluate(content+".textContent", &got))
+		return fmt.Errorf("the database console holds %q, not %q: %w", got, text, err)
+	}
+	return nil
 }
 
 // appendToCodeEditor focuses the CodeMirror editor, moves the caret to the end

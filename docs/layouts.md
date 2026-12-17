@@ -100,13 +100,14 @@ interface SplitNode {
 | Audit | `audit` | `"audit"` | Yes | Agent gate audit logs — file list on the left, `tail -f` via docker exec on the right (see [gates.md](gates.md)) |
 | Quality | `quality` | `"quality"` | Yes | Architectural quality signal (see [quality.md](quality.md)) |
 | Review | `review` | `"review"` | Yes | Load a GitHub PR into a local worktree, run an agent review pass, and push inline comments back to the PR (see [review.md](review.md)) |
+| Database | `database` | `"database"` | Yes | Browse and query a SQLite, CSV or TSV file from the channel's folders, read-only (see [database.md](database.md)) |
 | Playground | `playground` | `"playground-N"` | No | Live interactive code sandbox (HTML/CSS/JS) |
 | Side Chat | `chat-side` | `"chat-side-N"` | No | A [side chat](chat.md#side-chats): a chat with its own live session next to the channel's, offered as **Chat (Resume with fork)** and **Chat (Fresh session)**. The header reads `Chat · fork` or `Chat · fresh`. The pane's side chat id is kept in `localStorage` under `side-chats:<channelId>` (pane id → side chat id); closing the pane deletes the side chat, and side chats with no pane left are deleted when the layout loads. |
 | Chat Terminal | `docker-agent` | `"docker-agent-N"` | No | Docker-isolated terminal running Claude Code: Claude's own terminal app on the channel's session, for its slash commands (`/model`, `/compact`, `/context`) and the Swarm. Labelled "Docker Agent" before; only the label changed, so saved layouts keep their `docker-agent` leaves as they are. The pane-split menu and `EmptyLayoutPicker` expose three variants — **Resume**, **Resume with fork**, **Fresh session** — that choose how the pane boots Claude relative to the channel's stored session (see [Agent Open Modes](#agent-open-modes) below). |
 | Host Shell | `host-shell` | `"host-shell-N"` | No | Local machine shell session |
 | Docker Shell | `docker-shell` | `"docker-shell-N"` | No | Plain bash shell inside the Docker container (no Claude) |
 
-**Singleton panels** (chat, editor, memory, git, docker-browser, host-browser, sessions, notes, tasks, kanban, workflows, audit) can appear at most once in a layout tree. The `canAddPanel()` function enforces this: if the panel type is in `SINGLETON_PANELS` and already present in the tree, the add operation is rejected.
+**Singleton panels** (chat, editor, memory, git, docker-browser, host-browser, sessions, notes, tasks, kanban, workflows, audit, quality, review, database) can appear at most once in a layout tree. The `canAddPanel()` function enforces this: if the panel type is in `SINGLETON_PANELS` and already present in the tree, the add operation is rejected.
 
 **Hidden layout tabs**: The Sessions tab is hidden from the layout tab bar in threads; the Review tab is hidden unless the channel has reviews enabled. Every other tab, Kanban included, is available in channels, threads and worktree threads alike.
 

@@ -555,6 +555,7 @@ const PANEL_COLORS: Record<PanelType, string> = {
   audit: "#ef4444",
   quality: "#22c55e",
   review: "#facc15",
+  database: "#0ea5e9",
   plugin: "#2dd4bf",
 };
 
