@@ -6,5 +6,13 @@
     "code": "if err := c.conn.QueryRowContext(ctx, \"SELECT count(*)\"+from).Scan(&page.Total); err != nil {",
     "reason": "won't fix",
     "comment": "The Database panel's WHERE filter is raw SQL by design; the connection is read-only and SQLite refuses writes."
+  },
+  {
+    "alert": 67,
+    "rule": "go/sql-injection",
+    "path": "internal/db/db.go",
+    "code": "return s.reader.QueryContext(ctx, query, args...)",
+    "reason": "won't fix",
+    "comment": "The same WHERE filter flow as alert 70: CodeQL resolves dbview's QueryContext interface call to every implementation, this one included."
   }
 ]
