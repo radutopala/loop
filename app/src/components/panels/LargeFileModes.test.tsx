@@ -28,7 +28,7 @@ const state = { pathKey: "0:a.bin", line: null, seq: 1 };
 const found: LineSearch = { found: true, line: 2, total_lines: 9 };
 const spec = { query: "x", regexp: false, caseSensitive: false, wholeWord: false };
 
-const renderModes = () => {
+const renderModes = (onOpenDatabase?: () => void) => {
   const props = {
     readLines: vi.fn(async () => ({ size: 1, total_lines: 1, start: 0, end: 1, text: "s\n" })),
     searchLines: vi.fn(async () => found),
@@ -37,7 +37,7 @@ const renderModes = () => {
   };
   render(
     <ThemeProvider initialTheme="dark">
-      <LargeFileModes relPath="a.bin" state={state} {...props} />
+      <LargeFileModes relPath="a.bin" state={state} {...props} onOpenDatabase={onOpenDatabase} />
     </ThemeProvider>,
   );
   return props;
@@ -83,5 +83,21 @@ describe("LargeFileModes", () => {
     expect(screen.getByTestId("view").textContent).toContain("hex");
     // Each view mounts afresh, to read its own lines.
     expect(mounts.mock.calls.map(([v]) => v)).toEqual(["text", "hex", "strings", "hex"]);
+  });
+
+  it("offers to open the file in the Database panel when asked to, as text or binary", () => {
+    const open = vi.fn();
+    renderModes(open);
+    fireEvent.click(screen.getByTestId("editor-open-database"));
+    act(() => shown!.onBinary!());
+    fireEvent.click(screen.getByTestId("editor-open-database"));
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers no Database button without a way to open one", () => {
+    renderModes();
+    expect(screen.queryByTestId("editor-open-database")).toBeNull();
+    act(() => shown!.onBinary!());
+    expect(screen.queryByTestId("editor-open-database")).toBeNull();
   });
 });

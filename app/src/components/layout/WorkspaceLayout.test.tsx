@@ -190,6 +190,7 @@ vi.mock("../chat/PromptEditsBadge", () => ({ PromptEditsBadge: stubs.badge("Edit
 vi.mock("../chat/ShellBadge", () => ({ ShellBadge: stubs.badge("Shell") }));
 vi.mock("../panels/Terminal", () => ({ Terminal: vi.fn(stubs.box((p) => `terminal-${p.instanceId}`)), getCloseForInstance: vi.fn() }));
 vi.mock("../panels/AuditPanel", () => ({ AuditPanel: stubs.box(() => "audit-panel") }));
+vi.mock("../panels/DatabasePanel", () => ({ DatabasePanel: stubs.box(() => "database-panel") }));
 vi.mock("../panels/BrowserPanel", () => ({ BrowserPanel: stubs.box((p) => `browser-${p.fixedMode}`) }));
 vi.mock("../panels/EditorPanel", () => ({ EditorPanel: vi.fn(stubs.box(() => "editor-panel")) }));
 vi.mock("../panels/FileTreePanel", () => ({ FileTreePanel: vi.fn(stubs.box(() => "file-tree-panel")) }));
@@ -1747,6 +1748,7 @@ describe("WorkspaceLayout renderLeaf panel coverage and plugin portal lifecycle"
       leaf("kanban", "kanban"),
       leaf("workflows", "workflows"),
       leaf("audit", "audit"),
+      leaf("database", "database"),
       leaf("quality", "quality"),
       leaf("review", "review"),
       leaf("plugin-3", "plugin", { plugin: { id: "acme", panel: "board", label: "Board" } }),
@@ -1771,6 +1773,7 @@ describe("WorkspaceLayout renderLeaf panel coverage and plugin portal lifecycle"
     expect(screen.getByTestId("kanban-panel")).toBeTruthy();
     expect(screen.getByTestId("workflows-panel")).toBeTruthy();
     expect(screen.getByTestId("audit-panel")).toBeTruthy();
+    expect(screen.getByTestId("database-panel")).toBeTruthy();
     expect(screen.getByTestId("quality-panel")).toBeTruthy();
     expect(screen.getByTestId("review-panel")).toBeTruthy();
     expect(screen.getByTestId("plugin-panel-plugin-3")).toBeTruthy();

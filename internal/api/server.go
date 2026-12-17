@@ -19,6 +19,7 @@ import (
 	"github.com/radutopala/loop/internal/bot"
 	"github.com/radutopala/loop/internal/container"
 	"github.com/radutopala/loop/internal/db"
+	"github.com/radutopala/loop/internal/dbview"
 	"github.com/radutopala/loop/internal/filewatch"
 	"github.com/radutopala/loop/internal/osutil"
 	"github.com/radutopala/loop/internal/scheduler"
@@ -175,6 +176,8 @@ type Server struct {
 	memoryIndexer           MemoryIndexer
 	dictation               DictationService                  // runs voice dictation; nil disables /api/dictation/*
 	pdf                     PDFRenderer                       // prints HTML to PDF; nil disables /api/pdf
+	databases               dbview.Engine                     // opens the Database panel's database files
+	dbTimeoutOverride       time.Duration                     // tests shorten dbview.QueryTimeout
 	newFileWatcher          func() (filewatch.Watcher, error) // starts each /files/watch connection's watcher
 	editorCmds              editorCommands                    // runs the editor's formatters and content search
 	fileWatchDebounce       time.Duration                     // how long file changes gather before /files/watch reports them
@@ -432,6 +435,7 @@ func NewServer(sched scheduler.Scheduler, channels ChannelEnsurer, threads Threa
 		messages:          messages,
 		removeMCPConfig:   bot.RemoveMCPConfig,
 		newFileWatcher:    filewatch.New,
+		databases:         dbview.NewFiles(),
 		fileWatchDebounce: filewatch.DefaultDebounce,
 		newBackupKey:      age.GenerateHybridIdentity,
 		deliverAsync:      func(f func()) { go f() },
@@ -463,6 +467,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	s.registerGitRoutes(mux)
 	s.registerReviewRoutes(mux)
 	s.registerFileRoutes(mux)
+	s.registerDatabaseRoutes(mux)
 	s.registerPlaygroundRoutes(mux)
 	s.registerAgentRoutes(mux)
 	s.registerWorkflowRoutes(mux)

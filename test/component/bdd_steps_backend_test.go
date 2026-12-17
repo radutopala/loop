@@ -72,6 +72,7 @@ func registerBackendSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^I delete the file "([^"]*)" in the repo$`, tc.deleteRepoFile)
 	ctx.Step(`^the memory index has the repo file "([^"]*)"$`, tc.indexRepoMemoryFile)
 	ctx.Step(`^I create a file "([^"]*)" in the repo with (\d+) numbered lines$`, tc.createNumberedRepoFile)
+	ctx.Step(`^I create a SQLite database "([^"]*)" in the repo$`, tc.createRepoDatabase)
 	ctx.Step(`^the file "([^"]*)" in the repo should contain "([^"]*)"$`, tc.repoFileShouldContain)
 	ctx.Step(`^the file "([^"]*)" in the repo should be exactly "([^"]*)"$`, tc.repoFileShouldBe)
 	ctx.Step(`^the file "([^"]*)" in the repo should (exist|not exist)$`, tc.repoFileShouldExist)
@@ -958,6 +959,31 @@ func (tc *TestContext) createNumberedRepoFile(name string, n int) error {
 		fmt.Fprintf(&b, "line %d\n", i)
 	}
 	return tc.createRepoFile(name, &godog.DocString{Content: b.String()})
+}
+
+// createRepoDatabase writes a SQLite database into the channel's repo: an
+// authors table of three rows and an events table of 600, more than a page.
+func (tc *TestContext) createRepoDatabase(name string) error {
+	if tc.ChannelDir == "" {
+		return fmt.Errorf("no channel dir set; use 'I set up a test channel via API for git repo' step first")
+	}
+	sqlDB, err := sql.Open("sqlite", "file:"+filepath.Join(tc.ChannelDir, name))
+	if err != nil {
+		return fmt.Errorf("creating %s: %w", name, err)
+	}
+	defer sqlDB.Close()
+	stmts := []string{
+		"CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+		"INSERT INTO authors (name) VALUES ('Ann'), ('Bob'), ('Cy')",
+		"CREATE TABLE events (n INTEGER PRIMARY KEY, label TEXT)",
+		"WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 600) INSERT INTO events SELECT n, 'event ' || n FROM seq",
+	}
+	for _, stmt := range stmts {
+		if _, err := sqlDB.Exec(stmt); err != nil {
+			return fmt.Errorf("filling %s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // deleteRepoFile removes a file from the channel's repo, outside Loop.

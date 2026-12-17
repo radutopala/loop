@@ -16,6 +16,8 @@ interface LargeFileModesProps {
   readBytes: (offset: number, count: number) => Promise<FileBytes>;
   /** Finds the next match in the file's bytes. */
   searchBytes: (spec: ByteSearchSpec, from: number, back: boolean) => Promise<ByteSearch>;
+  /** Opens the file in the Database panel; offered in the header when set. */
+  onOpenDatabase?: () => void;
 }
 
 const VIEWS: { view: BinaryView; label: string }[] = [
@@ -25,33 +27,46 @@ const VIEWS: { view: BinaryView; label: string }[] = [
 
 /** A file read a window at a time: its lines, or once it turns out binary,
  * its hex rows or strings, switched in the header. */
-export function LargeFileModes({ relPath, state, readLines, searchLines, readBytes, searchBytes }: LargeFileModesProps) {
+export function LargeFileModes({ relPath, state, readLines, searchLines, readBytes, searchBytes, onOpenDatabase }: LargeFileModesProps) {
   const { colors } = useTheme();
   const [view, setView] = useState<BinaryView | null>(null);
   // Shared by the hex reads and searches, across renders.
   const layout = useRef<HexLayout>({ width: 8, size: 0 }).current;
 
+  const openButton = onOpenDatabase && (
+    <button
+      type="button"
+      data-testid="editor-open-database"
+      onClick={onOpenDatabase}
+      style={{ fontSize: 12, padding: "1px 8px", border: `1px solid ${colors.inputBorder}`, borderRadius: 4, cursor: "pointer", background: "transparent", color: colors.text }}
+    >
+      Open in Database
+    </button>
+  );
   const toolbar = view && (
-    <span role="group" aria-label="Binary view" style={{ display: "inline-flex", border: `1px solid ${colors.inputBorder}`, borderRadius: 4, overflow: "hidden" }}>
-      {VIEWS.map(({ view: v, label }) => (
-        <button
-          key={v}
-          type="button"
-          aria-pressed={view === v}
-          onClick={() => setView(v)}
-          style={{
-            fontSize: 12,
-            padding: "1px 8px",
-            border: "none",
-            cursor: "pointer",
-            background: view === v ? colors.surface : "transparent",
-            color: view === v ? colors.text : colors.textDim,
-          }}
-        >
-          {label}
-        </button>
-      ))}
-    </span>
+    <>
+      <span role="group" aria-label="Binary view" style={{ display: "inline-flex", border: `1px solid ${colors.inputBorder}`, borderRadius: 4, overflow: "hidden" }}>
+        {VIEWS.map(({ view: v, label }) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={view === v}
+            onClick={() => setView(v)}
+            style={{
+              fontSize: 12,
+              padding: "1px 8px",
+              border: "none",
+              cursor: "pointer",
+              background: view === v ? colors.surface : "transparent",
+              color: view === v ? colors.text : colors.textDim,
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </span>
+      {openButton}
+    </>
   );
 
   if (view === "hex") {
@@ -75,6 +90,7 @@ export function LargeFileModes({ relPath, state, readLines, searchLines, readByt
       key="text"
       relPath={relPath}
       state={state}
+      toolbar={openButton}
       read={(start, count) => readLines(start, count)}
       search={(spec, from, back) => searchLines(spec, from, back)}
       onBinary={() => setView("hex")}

@@ -140,6 +140,13 @@ const PANEL_ICONS: Record<PanelType, React.ReactNode> = {
       <path d="M14 18h4" />
     </svg>
   ),
+  database: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <ellipse cx="12" cy="5" rx="8" ry="3" />
+      <path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
+      <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" />
+    </svg>
+  ),
   plugin: (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
       <path d="M9 3v4M15 3v4" />
@@ -170,6 +177,7 @@ const PANEL_DESCRIPTIONS: Record<PanelType, string> = {
   audit: "Agent gate audit logs",
   quality: "Architectural quality signal",
   review: "Review a GitHub PR's diff",
+  database: "Browse and query a SQLite file, read-only",
   plugin: "A plugin's panel",
 };
 

@@ -29,7 +29,7 @@ export function initIdCounter(channelId: string, tree: PaneNode) {
 /** The id of a new leaf of panel: a singleton's is its panel, any other's
  *  is numbered per channel. */
 export function leafIdForPanel(channelId: string, panel: PanelType): string {
-  if (panel === "chat" || panel === "editor" || panel === "memory" || panel === "git" || panel === "sessions" || panel === "notes" || panel === "audit") {
+  if (panel === "chat" || panel === "editor" || panel === "memory" || panel === "git" || panel === "sessions" || panel === "notes" || panel === "audit" || panel === "database") {
     return panel;
   }
   return nextId(channelId, panel);

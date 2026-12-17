@@ -615,6 +615,26 @@ describe("FileTreePanel", () => {
       expect(menuLabels()).toEqual(["Copy relative path", "Copy absolute path", "New file here", "New directory here"]);
     });
 
+    it("opens a database file in the Database panel", async () => {
+      vi.mocked(searchFiles).mockResolvedValue([hit({ root_index: 1, rel_path: "data/app.db", name: "app.db" })]);
+      const opened = vi.fn();
+      window.addEventListener("loop:open-database", opened);
+      mount();
+      fireEvent.change(search(), { target: { value: "app" } });
+      const [result] = await screen.findAllByTestId("file-search-result");
+      fireEvent.contextMenu(result!);
+      expect(menuLabels()).toContain("Open in Database");
+      fireEvent.click(menuItem("Open in Database"));
+      window.removeEventListener("loop:open-database", opened);
+      expect((opened.mock.calls[0]![0] as CustomEvent).detail).toEqual({ channelId: "ch", target: { root: 1, path: "data/app.db" } });
+    });
+
+    it("offers no Database on a directory or another file", () => {
+      mount();
+      fireEvent.contextMenu(row("0:main.go"));
+      expect(menuLabels()).not.toContain("Open in Database");
+    });
+
     it.each([
       ["a file", "0:main.go", "Delete main.go?", "handleDeleteFilePath"],
       ["a directory", "0:src", "Delete src and everything in it?", "handleDeleteDirPath"],

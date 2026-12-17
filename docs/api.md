@@ -2409,6 +2409,90 @@ All file operations validate the relative path against the channel's root direct
 
 ---
 
+## Database
+
+Read a SQLite file, or a CSV or TSV file as a one-table database, in one of the channel's folders, for the [Database panel](database.md). These routes take the owner token only; an agent token gets `403`. Every route names the file with `path` and `root` as for [`file/lines`](#get-apichannelsidfilelines), with the same [path validation](#path-validation). The database is opened read-only: a statement that would write is refused with `400` and "the Database panel only reads: …". Each request stops after 30 seconds, with `400` and "stopped after 30s".
+
+Values come back as JSON: `null` for NULL; an integer beyond ±2^53 as a string; a blob as `{"$blob": <size>, "hex": "<first 64 bytes>"}`; a text over 16 KB as `{"$text": "<first 16 KB>", "size": <bytes>}`.
+
+**Errors (all routes):** `400` for an invalid path or parameter, an unknown table or column, or SQLite's own error; `404` if the file doesn't exist; `422` if it isn't a SQLite database; `400` for a CSV or TSV file that is empty or over 256 MB; `501` if channels are not configured.
+
+---
+
+### `GET /api/channels/{id}/db/schema`
+
+The database's tables, views, indexes and triggers.
+
+**Response (200):**
+```json
+{"objects": [
+  {"type": "table", "name": "authors", "sql": "CREATE TABLE authors (…)",
+   "columns": [{"name": "id", "type": "INTEGER", "pk": 1}, {"name": "name", "type": "TEXT", "not_null": true}]},
+  {"type": "table", "name": "books", "sql": "…",
+   "columns": […], "foreign_keys": [{"from": "author_id", "table": "authors", "to": "id"}]},
+  {"type": "index", "name": "books_title", "table": "books", "sql": "…", "index_columns": ["title"], "unique": true}
+]}
+```
+
+A column may also carry `default` and `hidden` (1 for a virtual table's hidden column, 2 or 3 for a generated one). An object whose details couldn't be read has `error`.
+
+---
+
+### `GET /api/channels/{id}/db/rows`
+
+A page of a table's or view's rows.
+
+**Query Parameters:**
+
+| Param    | Type   | Description |
+|----------|--------|-------------|
+| `table`  | string | The table or view |
+| `where`  | string | A SQL condition rows must meet (optional) |
+| `order`  | string | A column to sort on (optional) |
+| `dir`    | string | `desc` sorts descending |
+| `offset` | int    | Rows to skip (default `0`) |
+| `limit`  | int    | Rows to return (default and at most `500`) |
+
+**Response (200):**
+```json
+{"columns": [{"name": "id", "type": "INTEGER"}, {"name": "name", "type": "TEXT"}],
+ "rows": [[1, "Ann"], [2, null]], "more": false, "elapsed_ms": 3, "total": 2}
+```
+
+`total` counts every row that meets `where`; `more` is set when rows follow the page.
+
+---
+
+### `POST /api/channels/{id}/db/query`
+
+Runs one SQL statement.
+
+**Request Body:**
+```json
+{"sql": "SELECT name FROM authors ORDER BY name", "limit": 500}
+```
+
+`limit` defaults to `500` and is at most `5000`. The response is as for [`db/rows`](#get-apichannelsiddbrows), without `total`; `more` is set when the statement returned more rows than `limit`.
+
+---
+
+### `POST /api/channels/{id}/db/export`
+
+Streams a result as CSV (`text/csv`), with a header row and no row limit. Blobs are written as hex.
+
+**Request Body:** either a statement:
+```json
+{"sql": "SELECT * FROM books WHERE year > 2000"}
+```
+or a table, filtered and sorted as for [`db/rows`](#get-apichannelsiddbrows):
+```json
+{"table": "books", "where": "year > 2000", "order": "title", "desc": false}
+```
+
+An error after the download has started ends it early, and the daemon logs it.
+
+---
+
 ## Diff
 
 ### `GET /api/channels/{id}/diff`

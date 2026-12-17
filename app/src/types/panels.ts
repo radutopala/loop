@@ -22,6 +22,7 @@ export type PanelType =
   | "audit"
   | "quality"
   | "review"
+  | "database"
   | "plugin";
 export const SINGLETON_PANELS: PanelType[] = [
   "chat",
@@ -39,6 +40,7 @@ export const SINGLETON_PANELS: PanelType[] = [
   "audit",
   "quality",
   "review",
+  "database",
 ];
 
 /** Panels that exclude each other -- if one is present, the others in the same group are blocked. */
@@ -66,6 +68,7 @@ export const PANEL_OPTIONS: { panel: PanelType; label: string }[] = [
   { panel: "audit", label: "Audit" },
   { panel: "quality", label: "Quality" },
   { panel: "review", label: "Review" },
+  { panel: "database", label: "Database" },
 ];
 
 /** Display labels for panel headers and tiles. Plugin panes aren't in
