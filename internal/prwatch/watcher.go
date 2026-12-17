@@ -38,6 +38,9 @@ const (
 	defaultLinger   = 2 * time.Minute
 	defaultGrace    = 15 * time.Second
 	defaultParallel = 4
+	// defaultConfigEvery is how often the open PR/MRs' config is checked
+	// for a change.
+	defaultConfigEvery = 5 * time.Second
 	// maxAgentSHAs bounds the commits remembered per thread.
 	maxAgentSHAs = 50
 	// maxLogs bounds the failed checks whose logs go into a prompt.
@@ -88,6 +91,9 @@ type Deps struct {
 	// ReadPrompt returns a PR event's own text, for an event with one, and
 	// the file it was read from ("" for text in the config).
 	ReadPrompt func(event string, c config.PREventConfig) (text, file string, err error)
+	// PRConfig returns the PR config of the thread's workspace, false when
+	// it can't be read. Nil leaves config changes to the next poll.
+	PRConfig func(ctx context.Context, channelID string) (config.PRConfig, bool)
 	// Broadcast tells the UI of a thread's CI.
 	Broadcast func(data events.PREventData)
 	Logger    *slog.Logger
@@ -130,6 +136,11 @@ type Watcher struct {
 	linger   time.Duration
 	grace    time.Duration
 	parallel int
+	// configEvery is how often configs is checked against the config.
+	configEvery time.Duration
+	// configs is the PR config each open PR/MR's thread was last seen
+	// with. Only Run's goroutine uses it.
+	configs map[string]config.PRConfig
 
 	mu      sync.Mutex
 	entries map[string]*entry
@@ -141,13 +152,15 @@ type Watcher struct {
 // New returns a Watcher.
 func New(d Deps) *Watcher {
 	return &Watcher{
-		Deps:     d,
-		now:      time.Now,
-		tick:     defaultTick,
-		linger:   defaultLinger,
-		grace:    defaultGrace,
-		parallel: defaultParallel,
-		entries:  map[string]*entry{},
+		Deps:        d,
+		now:         time.Now,
+		tick:        defaultTick,
+		linger:      defaultLinger,
+		grace:       defaultGrace,
+		parallel:    defaultParallel,
+		configEvery: defaultConfigEvery,
+		configs:     map[string]config.PRConfig{},
+		entries:     map[string]*entry{},
 	}
 }
 
@@ -169,6 +182,8 @@ func (w *Watcher) Run(ctx context.Context) {
 	w.restore(ctx)
 	t := time.NewTicker(w.tick)
 	defer t.Stop()
+	cfg := time.NewTicker(w.configEvery)
+	defer cfg.Stop()
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	sem := make(chan struct{}, w.parallel)
@@ -176,6 +191,8 @@ func (w *Watcher) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-cfg.C:
+			w.configChanged(ctx)
 		case <-t.C:
 			for _, id := range w.dueNow() {
 				select {
@@ -215,6 +232,42 @@ func (w *Watcher) restore(ctx context.Context) {
 			w.mu.Lock()
 			e.due = w.now()
 			w.mu.Unlock()
+		}
+	}
+}
+
+// configChanged has the threads of open PR/MRs polled now when their PR
+// config changed since it was last looked at, so an event turned on in the
+// config acts on the PR/MR as it is rather than at its next idle poll. A
+// thread's first look only records its config: the restore polled it.
+func (w *Watcher) configChanged(ctx context.Context) {
+	if w.PRConfig == nil {
+		return
+	}
+	states, err := w.Store.ListPRStates(ctx)
+	if err != nil {
+		w.Logger.Warn("pr: listing PR state", "error", err)
+		return
+	}
+	open := make(map[string]bool, len(states))
+	for _, st := range states {
+		if !st.Open {
+			continue
+		}
+		open[st.ChannelID] = true
+		cfg, ok := w.PRConfig(ctx, st.ChannelID)
+		if !ok {
+			continue
+		}
+		last, seen := w.configs[st.ChannelID]
+		w.configs[st.ChannelID] = cfg
+		if seen && !reflect.DeepEqual(last, cfg) {
+			w.Kick(st.ChannelID)
+		}
+	}
+	for id := range w.configs {
+		if !open[id] {
+			delete(w.configs, id)
 		}
 	}
 }
@@ -267,7 +320,6 @@ func (w *Watcher) Poll(ctx context.Context, channelID string) {
 	e.lock.Unlock()
 	now := w.now()
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	e.polling = false
 	switch {
 	case keep || now.Before(e.until):
@@ -277,6 +329,25 @@ func (w *Watcher) Poll(ctx context.Context, channelID string) {
 	default:
 		e.due = time.Time{}
 	}
+	var told *events.PREventData
+	if e.last != nil && e.last.Kind != "" {
+		e.last.CheckedAt, e.last.NextCheckAt = now.UnixMilli(), unixMilli(e.due)
+		d := *e.last
+		told = &d
+	}
+	w.mu.Unlock()
+	if told != nil {
+		// When the PR/MR is polled next, for the UI.
+		w.Broadcast(*told)
+	}
+}
+
+// unixMilli is t in Unix milliseconds, 0 for the zero time.
+func unixMilli(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
 }
 
 // load returns the thread's stored state, a new one when it has none.
@@ -384,7 +455,7 @@ func (w *Watcher) poll(ctx context.Context, channelID string, e *entry) (bool, t
 		}
 		// A conflict not sent to the agent is the owner's to resolve: it
 		// lights the thread's conflict pill and alerts no one.
-		st.Attention, st.Reason, st.Failed = events.PRAttentionConflict, "", nil
+		w.leaveConflict(ctx, t, ci, st, agent)
 		st.Watching = st.MergeArmed != ""
 	case ci.Checks.Pending > 0:
 		w.checkArmedHead(ctx, st, ci, agent)
@@ -666,6 +737,24 @@ func (w *Watcher) sendFix(ctx context.Context, e *entry, st *db.PRState, sha, ha
 	w.sendPrompt(ctx, e, st, config.PREventChecksFailed, sha, prompt, reason, text)
 }
 
+// leaveConflict leaves the conflict to the owner, lighting the thread's
+// conflict pill. One the conflict event would send but for the head or
+// max_attempts says why, in the tab and, the first time, in the PR log.
+func (w *Watcher) leaveConflict(ctx context.Context, t *Target, ci *forge.Status, st *db.PRState, agent bool) {
+	reason, why := "", ""
+	switch {
+	case !eventOn(t, st, config.PREventConflict):
+	case !agent:
+		reason, why = events.PRReasonNotAgent, "the head commit isn't one this thread's agent made"
+	case st.Attempts >= t.PR.MaxAttempts:
+		reason, why = events.PRReasonMaxAttempts, fmt.Sprintf("Loop stopped sending fixes after %s", plural(st.Attempts, "attempt"))
+	}
+	if reason != "" && (st.Attention != events.PRAttentionConflict || st.Reason != reason) {
+		w.record(ctx, st, config.PREventConflict, ci.HeadSHA, fmt.Sprintf("Left the merge conflict with %s to you: %s. Fix it sends it to the agent.", ci.BaseRef, why), "")
+	}
+	st.Attention, st.Reason, st.Failed = events.PRAttentionConflict, reason, nil
+}
+
 // fixInFlight reports whether the thread's fix is queued or running.
 func (w *Watcher) fixInFlight(e *entry) bool {
 	w.mu.Lock()
@@ -732,6 +821,10 @@ func (w *Watcher) publish(e *entry, data events.PREventData) {
 	w.mu.Lock()
 	data.LogID = e.logID
 	last := e.last
+	if last != nil && data.Kind != "" {
+		// The poll times are told after each poll, by Poll.
+		data.CheckedAt, data.NextCheckAt = last.CheckedAt, last.NextCheckAt
+	}
 	quiet := data
 	quiet.Alert = ""
 	e.last = &quiet

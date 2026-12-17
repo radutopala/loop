@@ -69,6 +69,7 @@ func (s *PRWatcherSuite) TestPRDeps() {
 	require.Regexp(s.T(), `^pr-[0-9a-f]{32}$`, msgID)
 	require.Equal(s.T(), msgID, msgs.Calls[0].Arguments.String(3))
 
+	require.NotNil(s.T(), d.PRConfig)
 	text, _, err := d.ReadPrompt("conflict", config.PREventConfig{Prompt: "merge it"})
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "merge it", text)

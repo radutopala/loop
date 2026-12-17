@@ -93,11 +93,37 @@ export function prReasonText(d: PRStatus): string {
       return "Loop sent the conflict to the agent.";
     case "fix_asked":
       return "Fix it sent the failure to the agent.";
+    case "conflict_asked":
+      return "Fix it sent the conflict to the agent.";
     case "alerted_elsewhere":
       return "Another thread that shares this PR/MR shows the failure.";
     default:
       return "";
   }
+}
+
+/** A span of ms as "45s", "4m 48s", "2h 5m" or "3d". */
+function span(ms: number): string {
+  const secs = Math.max(0, Math.round(ms / 1000));
+  if (secs < 60) return `${secs}s`;
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return secs % 60 ? `${mins}m ${secs % 60}s` : `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return mins % 60 ? `${hours}h ${mins % 60}m` : `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+/**
+ * When the watcher last checked the PR/MR and checks it next, as of now:
+ * the PR events fire on a check. Empty before a check is told.
+ */
+export function prCheckText(d: PRStatus, now: number): string {
+  if (!d.checked_at) return "";
+  const checked = `Checked ${span(now - d.checked_at)} ago`;
+  if (d.merged || d.closed) return checked;
+  if (!d.next_check_at) return `${checked} · no check scheduled: the next commit, agent run or PR lookup starts one`;
+  const left = d.next_check_at - now;
+  return `${checked} · ${left > 0 ? `next check in ${span(left)}` : "checking now"}`;
 }
 
 /** Whether the thread's checkout is at another commit than the PR/MR's head. */
@@ -112,7 +138,7 @@ export function prCanRerun(d: PRStatus): boolean {
 
 /** Whether "Fix it" has a failure to send; a merge conflict is yours to resolve. */
 export function prCanFix(d: PRStatus): boolean {
-  return !d.merged && !d.closed && d.checks.failed > 0 && d.pr_attention !== "fixing";
+  return !d.merged && !d.closed && (d.checks.failed > 0 || d.merge_state === "conflict") && d.pr_attention !== "fixing";
 }
 
 const prEventNames: Record<PREvent, string> = {

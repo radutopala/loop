@@ -316,7 +316,7 @@ func prAttentionLines(ch *statusChannel, pr *statusPR) []string {
 		base = pr.BaseRef
 	}
 	switch {
-	case ch.PRAttention == "fixing" && pr != nil && pr.Reason == "conflict_sent":
+	case ch.PRAttention == "fixing" && pr != nil && (pr.Reason == "conflict_sent" || pr.Reason == "conflict_asked"):
 		lines = append(lines, "conflict: with "+base+", agent fixing")
 	case ch.PRAttention == "failed" || ch.PRAttention == "fixing":
 		fixing := ""
@@ -403,6 +403,8 @@ func prReasonText(pr *statusPR) string {
 		return "Loop sent the conflict to the agent."
 	case "fix_asked":
 		return "Fix it sent the failure to the agent."
+	case "conflict_asked":
+		return "Fix it sent the conflict to the agent."
 	case "alerted_elsewhere":
 		return "Another thread that shares this PR/MR shows the failure."
 	default:

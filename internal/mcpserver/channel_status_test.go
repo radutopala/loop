@@ -179,6 +179,12 @@ func (s *MCPServerSuite) TestChannelStatusPRLines() {
 			want: []string{"pr: #1 ⚠ conflicts", "conflict: with main, agent fixing"},
 		},
 		{
+			name: "a conflict Fix it sent to the agent",
+			ch:   statusChannel{PRAttention: "fixing"},
+			pr:   &statusPR{Number: 1, MergeState: "conflict", BaseRef: "main", Reason: "conflict_asked"},
+			want: []string{"pr: #1 ⚠ conflicts", "conflict: with main, agent fixing"},
+		},
+		{
 			name: "a merged PR's events aren't listed",
 			pr: &statusPR{Number: 1, Merged: true, Events: map[string]struct {
 				Enabled bool `json:"enabled"`
@@ -239,6 +245,7 @@ func (s *MCPServerSuite) TestChannelStatusReasonText() {
 		"fix_sent":          "Loop sent the failure to the agent.",
 		"conflict_sent":     "Loop sent the conflict to the agent.",
 		"fix_asked":         "Fix it sent the failure to the agent.",
+		"conflict_asked":    "Fix it sent the conflict to the agent.",
 		"alerted_elsewhere": "Another thread that shares this PR/MR shows the failure.",
 		"":                  "",
 	}

@@ -47,6 +47,8 @@ const (
 	PRReasonFixAsked = "fix_asked"
 	// PRReasonConflictSent: the conflict with the base went to the agent.
 	PRReasonConflictSent = "conflict_sent"
+	// PRReasonConflictAsked: the owner sent the conflict to the agent.
+	PRReasonConflictAsked = "conflict_asked"
 	// PRReasonElsewhere: another thread sharing the PR/MR shows the failure.
 	PRReasonElsewhere = "alerted_elsewhere"
 )
@@ -98,4 +100,9 @@ type PREventData struct {
 	UnresolvedThreads int                      `json:"unresolved_threads,omitempty"`
 	Alert             string                   `json:"alert,omitempty"`
 	LogID             int64                    `json:"log_id,omitempty"`
+	// CheckedAt is when the watcher last polled the PR/MR, and NextCheckAt
+	// when it polls it next, in Unix milliseconds: 0 for none scheduled.
+	// Events fire on a poll.
+	CheckedAt   int64 `json:"checked_at,omitempty"`
+	NextCheckAt int64 `json:"next_check_at,omitempty"`
 }

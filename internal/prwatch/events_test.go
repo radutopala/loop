@@ -2,6 +2,7 @@ package prwatch
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/stretchr/testify/mock"
@@ -161,11 +162,15 @@ func (s *WatcherSuite) TestConflictNotSent() {
 		name    string
 		st      db.PRState
 		running bool
+		reason  string
+		logged  []string
 	}{
-		{name: "someone else's head", st: db.PRState{AgentSHAs: []string{"other"}, EventOverrides: on}},
+		{name: "someone else's head", st: db.PRState{AgentSHAs: []string{"other"}, EventOverrides: on}, reason: events.PRReasonNotAgent,
+			logged: []string{"conflict: Left the merge conflict with main to you: the head commit isn't one this thread's agent made. Fix it sends it to the agent. ()"}},
 		{name: "the event off", st: db.PRState{AgentSHAs: []string{"h1"}}},
 		{name: "already sent", st: db.PRState{AgentSHAs: []string{"h1"}, EventOverrides: on, ConflictSentSHA: "h1"}},
-		{name: "out of attempts", st: db.PRState{AgentSHAs: []string{"h1"}, EventOverrides: on, Attempts: config.DefaultPRMaxAttempts}},
+		{name: "out of attempts", st: db.PRState{AgentSHAs: []string{"h1"}, EventOverrides: on, Attempts: config.DefaultPRMaxAttempts}, reason: events.PRReasonMaxAttempts,
+			logged: []string{fmt.Sprintf("conflict: Left the merge conflict with main to you: Loop stopped sending fixes after %d attempts. Fix it sends it to the agent. ()", config.DefaultPRMaxAttempts)}},
 		{name: "the agent running", st: db.PRState{AgentSHAs: []string{"h1"}, EventOverrides: on}, running: true},
 	}
 	for _, tc := range tests {
@@ -175,10 +180,15 @@ func (s *WatcherSuite) TestConflictNotSent() {
 			tc.st.ChannelID, tc.st.Forge, tc.st.Number = ch, forge.KindPR, 12
 			s.store.put(tc.st)
 			s.setRunning(tc.running)
-			s.conflicting("h1").Once()
-			s.poll()
-			require.Empty(s.T(), s.enqueued)
-			require.Equal(s.T(), events.PRAttentionConflict, s.store.get(ch).Attention)
+			s.conflicting("h1").Twice()
+			// Logged once, not on each poll that finds the conflict.
+			for range 2 {
+				s.poll()
+				require.Empty(s.T(), s.enqueued)
+				require.Equal(s.T(), events.PRAttentionConflict, s.store.get(ch).Attention)
+				require.Equal(s.T(), tc.reason, s.store.get(ch).Reason)
+				require.Equal(s.T(), tc.logged, s.store.logged())
+			}
 		})
 	}
 }

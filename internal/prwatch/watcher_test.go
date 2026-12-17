@@ -930,12 +930,22 @@ func (s *WatcherSuite) TestFixNow() {
 	require.Equal(s.T(), []string{"checks_failed: Sent the failed checks on h1 to the agent, as asked. (p1)"}, s.store.logged())
 
 	s.ci("h1", green).Once()
-	require.ErrorIs(s.T(), s.w.FixNow(s.ctx, ch), ErrNoFailure)
+	require.ErrorIs(s.T(), s.w.FixNow(s.ctx, ch), ErrNothingToFix)
 
-	// A merge conflict is the owner's: it never goes to the agent.
+	// A merge conflict goes to the agent, whoever made the head and with
+	// the conflict event off, ahead of the failure.
+	s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, Attention: events.PRAttentionConflict, Reason: events.PRReasonNotAgent, Failed: []forge.FailedCheck{lint}})
 	s.conflicting("h1").Once()
-	require.ErrorIs(s.T(), s.w.FixNow(s.ctx, ch), ErrNoFailure)
-	require.Len(s.T(), s.enqueued, 1)
+	require.NoError(s.T(), s.w.FixNow(s.ctx, ch))
+	require.Len(s.T(), s.enqueued, 2)
+	require.Contains(s.T(), s.enqueued[1], "#conflict")
+	st := s.store.get(ch)
+	require.Equal(s.T(), events.PRAttentionFixing, st.Attention)
+	require.Equal(s.T(), events.PRReasonConflictAsked, st.Reason)
+	require.Equal(s.T(), "h1", st.ConflictSentSHA)
+	require.Nil(s.T(), st.Failed)
+	require.Equal(s.T(), 1, st.Attempts)
+	require.Equal(s.T(), "conflict: Sent the merge conflict with main to the agent, as asked. (p2)", s.store.logged()[1])
 
 	s.ci("h1", failing).Once()
 	s.forge.On("FailedChecks", mock.Anything, s.target.Ref).Return(nil, errors.New("boom")).Once()
@@ -1137,6 +1147,7 @@ func (s *WatcherSuite) TestRun() {
 		return s.target, nil
 	}
 	s.w.tick = time.Millisecond
+	s.w.configEvery = time.Millisecond
 	s.w.now = time.Now
 	ctx, cancel := context.WithCancel(s.ctx)
 	done := make(chan struct{})
@@ -1188,6 +1199,89 @@ func (s *WatcherSuite) TestRunBusy() {
 	cancel()
 	close(block)
 	<-done
+}
+
+// TestCheckTimes tells when the PR/MR was polled and is polled next,
+// after each poll, without counting them as a change of its status.
+func (s *WatcherSuite) TestCheckTimes() {
+	s.settings()
+	s.store.put(db.PRState{ChannelID: ch, Forge: forge.KindPR, Number: 12, Open: true})
+	s.ci("h1", green).Twice()
+	s.w.Poll(s.ctx, ch)
+	idle := s.now.Add(time.Duration(config.DefaultPRIdlePollSec) * time.Second)
+	require.Len(s.T(), s.broadcasts, 2, "the status, then its poll times")
+	require.Zero(s.T(), s.broadcasts[0].NextCheckAt)
+	require.Equal(s.T(), s.now.UnixMilli(), s.lastBroadcast().CheckedAt)
+	require.Equal(s.T(), idle.UnixMilli(), s.lastBroadcast().NextCheckAt)
+	require.Equal(s.T(), idle.UnixMilli(), s.w.Status(s.ctx, ch).NextCheckAt)
+
+	// The same status again: its poll times only.
+	s.now = s.now.Add(time.Minute)
+	s.w.Poll(s.ctx, ch)
+	require.Len(s.T(), s.broadcasts, 3)
+	require.Equal(s.T(), s.now.UnixMilli(), s.lastBroadcast().CheckedAt)
+
+	// A kick shows as due now.
+	s.w.Kick(ch)
+	require.Equal(s.T(), s.now.UnixMilli(), s.w.Status(s.ctx, ch).NextCheckAt)
+
+	// The PR/MR gone: told without poll times.
+	s.target = nil
+	s.w.Poll(s.ctx, ch)
+	require.Len(s.T(), s.broadcasts, 4)
+	require.Equal(s.T(), events.PREventData{ChannelID: ch}, s.lastBroadcast())
+}
+
+func (s *WatcherSuite) TestConfigChanged() {
+	due := func(id string) time.Time {
+		s.w.mu.Lock()
+		defer s.w.mu.Unlock()
+		if e, ok := s.w.entries[id]; ok {
+			return e.due
+		}
+		return time.Time{}
+	}
+
+	// Without a way to read the config, nothing is looked at.
+	s.store.listErr = errors.New("not reached")
+	s.w.configChanged(s.ctx)
+	s.store.listErr = nil
+
+	cfgs := map[string]config.PRConfig{"open": config.DefaultPRConfig(), "closed": config.DefaultPRConfig()}
+	s.w.PRConfig = func(_ context.Context, id string) (config.PRConfig, bool) {
+		cfg, ok := cfgs[id]
+		return cfg, ok
+	}
+	s.store.listErr = errors.New("db")
+	s.w.configChanged(s.ctx)
+	require.Empty(s.T(), s.w.configs)
+	s.store.listErr = nil
+
+	s.store.put(db.PRState{ChannelID: "open", Open: true})
+	s.store.put(db.PRState{ChannelID: "closed"})
+	s.store.put(db.PRState{ChannelID: "unreadable", Open: true})
+
+	// The first look records the open PR/MRs' config only.
+	s.w.configChanged(s.ctx)
+	require.Equal(s.T(), map[string]config.PRConfig{"open": config.DefaultPRConfig()}, s.w.configs)
+	require.True(s.T(), due("open").IsZero())
+
+	// The same config again polls nothing.
+	s.w.configChanged(s.ctx)
+	require.True(s.T(), due("open").IsZero())
+
+	// An event turned on in the config has the thread polled now.
+	on := config.DefaultPRConfig()
+	on.Events.Comments.Enabled = !on.Events.Comments.Enabled
+	cfgs["open"] = on
+	s.w.configChanged(s.ctx)
+	require.Equal(s.T(), s.now, due("open"))
+	require.Equal(s.T(), on, s.w.configs["open"])
+
+	// A PR/MR no longer open is forgotten.
+	s.store.put(db.PRState{ChannelID: "open"})
+	s.w.configChanged(s.ctx)
+	require.Empty(s.T(), s.w.configs)
 }
 
 func (s *WatcherSuite) TestScheduling() {

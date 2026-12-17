@@ -185,6 +185,28 @@ describe("PRPanel", () => {
     expect(box.disabled).toBe(false);
   });
 
+  it("offers Fix it for a merge conflict", async () => {
+    vi.mocked(fixPR).mockResolvedValue();
+    renderPanel(status({ merge_state: "conflict" }));
+    const fix = screen.getByRole("button", { name: "Fix it" });
+    expect(fix.getAttribute("title")).toBe("Send the merge conflict to the agent now");
+    await userEvent.click(fix);
+    expect(fixPR).toHaveBeenCalledWith("ch1");
+  });
+
+  it("counts down to the next check", () => {
+    vi.useFakeTimers({ now: 1_000_000_000 });
+    try {
+      const { unmount } = renderPanel(status({ checked_at: 1_000_000_000 - 2000, next_check_at: 1_000_000_000 + 3000 }));
+      expect(screen.getByTestId("git-panel-pr-checks-at").textContent).toBe("Checked 2s ago · next check in 3s");
+      act(() => vi.advanceTimersByTime(4000));
+      expect(screen.getByTestId("git-panel-pr-checks-at").textContent).toBe("Checked 6s ago · checking now");
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("offers Fix it and Re-run failed for failures", async () => {
     vi.mocked(fixPR).mockResolvedValue();
     vi.mocked(rerunPRChecks).mockResolvedValue();

@@ -18,7 +18,7 @@ Loop polls the PR/MR every `pr.poll_sec` seconds (30 by default) while any of th
 - a merge is armed;
 - a commit or an agent run happened in the last two minutes, so a push is likely.
 
-Otherwise an open PR/MR is polled every `pr.idle_poll_sec` seconds (300 by default), so a merge conflict caused by its base moving, or a push from elsewhere, is seen while the thread is idle. A merged or closed one is left alone until the thread's next commit, agent run or PR lookup. What Loop knows about each thread (the attempts, the agent's commits, an armed merge) is kept in the database, so a daemon restart picks up where it left off.
+Otherwise an open PR/MR is polled every `pr.idle_poll_sec` seconds (300 by default), so a merge conflict caused by its base moving, or a push from elsewhere, is seen while the thread is idle. A change to a thread's `pr` config (in Settings, its project config, or the file by hand) has its open PR/MR polled within a few seconds, so an event turned on acts on the PR/MR as it is now. A merged or closed one is left alone until the thread's next commit, agent run or PR lookup. What Loop knows about each thread (the attempts, the agent's commits, an armed merge) is kept in the database, so a daemon restart picks up where it left off.
 
 Loop acts only once all of a head's checks are done.
 
@@ -110,7 +110,7 @@ The `ci` and `ci…` pills clear when the checks pass, when the PR/MR is merged 
 
 ## Merge conflicts
 
-When the PR/MR conflicts with its base (GitHub's `DIRTY`, GitLab's `conflict`), the PR/MR tab shows "Merge conflicts with main." It takes precedence over failing checks, which GitHub doesn't run on a conflicting PR. With the `conflict` event on and the agent's commit at the head, Loop sends the conflict to the agent (see [Conflicts](#conflicts)). Otherwise it's yours to resolve: the thread's `cnf` pill lights, no notification is raised, and **Fix it** doesn't send it either. The pill clears once the PR/MR no longer conflicts.
+When the PR/MR conflicts with its base (GitHub's `DIRTY`, GitLab's `conflict`), the PR/MR tab shows "Merge conflicts with main." It takes precedence over failing checks, which GitHub doesn't run on a conflicting PR. With the `conflict` event on and the agent's commit at the head, Loop sends the conflict to the agent (see [Conflicts](#conflicts)). Otherwise it's yours to resolve: the thread's `cnf` pill lights and no notification is raised. When the event is on but the head isn't the agent's, or `pr.max_attempts` is reached, the tab's **Why** says so and the history gets one entry for it. **Fix it** sends the conflict to the agent anyway. The pill clears once the PR/MR no longer conflicts.
 
 ## Unresolved review threads
 
@@ -120,12 +120,12 @@ Each poll of an open PR/MR also counts its unresolved review threads: GitHub rev
 
 When the thread's branch has a PR/MR, the Git panel gets a **PR** tab (**MR** on GitLab). Its label carries the state, so it reads from any other tab: `PR ⚠` (a merge conflict), `PR ✗ 2`, `PR ◌ 3/7`, `PR ✓`, `PR merged` or `PR closed`. The tab shows:
 
-- **The chip.** It reads `PR #342` or `MR !57`, then the state: `⚠ conflicts`, `✓ checks`, `✗ 2 failing`, `◌ 3/7 running`, `merging when ready`, `merged` or `closed`. Clicking it opens the PR/MR. Below it are the check counts, the head commit and the count of unresolved review threads, which links to the PR/MR.
+- **The chip.** It reads `PR #342` or `MR !57`, then the state: `⚠ conflicts`, `✓ checks`, `✗ 2 failing`, `◌ 3/7 running`, `merging when ready`, `merged` or `closed`. Clicking it opens the PR/MR. Below it are the check counts, the head commit, when Loop last checked the PR/MR and checks it next (its events fire on a check, so this is when one can next fire), and the count of unresolved review threads, which links to the PR/MR.
 - **A stale checkout.** When the thread's checkout is at another commit than the head, the tab says so: the head was pushed from elsewhere, or the checkout has commits not pushed yet. Loop sends no event for a head pushed from elsewhere. A checkout behind only because Loop [updated the branch](#branch-behind-its-base) says that instead, until Loop pulls the update in.
 - **Why.** What the watcher last did about the failure, and why (see the table below).
 - **Send failed checks**, **Send conflicts** and **Send review comments.** Each toggle overrides its event's `enabled` for the thread. Its label shows the config's default when the thread differs from it, and flipping it back to the default clears the override.
 - **Fix attempts.** The prompts sent for failures and conflicts on this PR/MR, out of `pr.max_attempts`.
-- **Fix it.** Sends the current failure to the agent now, whoever made the commit and whatever the guards say.
+- **Fix it.** Sends the merge conflict, else the current failure, to the agent now, whoever made the commit and whatever the guards say.
 - **Re-run failed.** Re-runs the failed checks on the forge: each failed GitHub workflow run once, or each failed GitLab job.
 - **Merge when ready**, **Cancel auto-merge** and **Merge now.** Each button shows the merge method it uses.
 - **The failed checks.** Each one links to its job on the forge, and **Log** shows the tail of its log. A runner failure is marked `(runner)`.
@@ -143,6 +143,7 @@ When the thread's branch has a PR/MR, the Git panel gets a **PR** tab (**MR** on
 | `fix_sent` | Loop sent the failure to the agent. |
 | `conflict_sent` | Loop sent the conflict to the agent. |
 | `fix_asked` | Fix it sent the failure to the agent. |
+| `conflict_asked` | Fix it sent the conflict to the agent. |
 | `alerted_elsewhere` | Another thread that shares this PR/MR shows the failure. |
 
 Each message `loop-pr` sends carries a red `PR` badge in the chat.

@@ -11,9 +11,13 @@ import (
 	"github.com/radutopala/loop/internal/forge"
 )
 
-// ErrNoFailure is returned by FixNow and Rerun when the PR/MR's checks
-// aren't failing.
+// ErrNoFailure is returned by Rerun when the PR/MR's checks aren't
+// failing.
 var ErrNoFailure = errors.New("no failing checks to fix")
+
+// ErrNothingToFix is returned by FixNow when the PR/MR neither conflicts
+// with its base nor has failing checks.
+var ErrNothingToFix = errors.New("no merge conflict or failing checks to fix")
 
 // ErrNoCheck is returned by Log for a check that isn't among the failed
 // ones.
@@ -127,7 +131,10 @@ func (w *Watcher) Status(ctx context.Context, channelID string) *events.PREventD
 	if last == nil || last.Kind == "" {
 		return nil
 	}
+	w.mu.Lock()
 	d := *last
+	d.NextCheckAt = unixMilli(e.due)
+	w.mu.Unlock()
 	return &d
 }
 
@@ -185,8 +192,9 @@ func (w *Watcher) SetEvent(ctx context.Context, channelID, event string, on *boo
 	return nil
 }
 
-// FixNow sends the PR/MR's current failure to the thread's agent, whoever made the commit and whatever the guards say: the
-// owner asked.
+// FixNow sends the PR/MR's merge conflict, else its current failure, to
+// the thread's agent, whoever made the commit and whatever the guards say:
+// the owner asked.
 func (w *Watcher) FixNow(ctx context.Context, channelID string) error {
 	e := w.entry(channelID)
 	e.lock.Lock()
@@ -203,16 +211,23 @@ func (w *Watcher) FixNow(ctx context.Context, channelID string) error {
 	if err != nil {
 		return err
 	}
-	if ci.Checks.Failed == 0 {
-		return ErrNoFailure
+	switch {
+	case ci.MergeState == forge.MergeConflict:
+		st.ConflictSentSHA = ci.HeadSHA
+		st.Failed = nil
+		w.sendPrompt(ctx, e, st, config.PREventConflict, ci.HeadSHA, w.promptText(ctx, t, st.ChannelID, config.PREventConflict, promptData(t, ci)), events.PRReasonConflictAsked,
+			fmt.Sprintf("Sent the merge conflict with %s to the agent, as asked.", ci.BaseRef))
+	case ci.Checks.Failed == 0:
+		return ErrNothingToFix
+	default:
+		fcs, err := f.FailedChecks(ctx, t.Ref)
+		if err != nil {
+			return err
+		}
+		st.Failed = fcs
+		prompt, hash := w.prompt(ctx, f, t, st, ci, fcs)
+		w.sendFix(ctx, e, st, ci.HeadSHA, hash, prompt, events.PRReasonFixAsked)
 	}
-	fcs, err := f.FailedChecks(ctx, t.Ref)
-	if err != nil {
-		return err
-	}
-	st.Failed = fcs
-	prompt, hash := w.prompt(ctx, f, t, st, ci, fcs)
-	w.sendFix(ctx, e, st, ci.HeadSHA, hash, prompt, events.PRReasonFixAsked)
 	if err := w.Store.SavePRState(ctx, st); err != nil {
 		return err
 	}

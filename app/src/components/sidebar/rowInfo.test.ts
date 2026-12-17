@@ -207,6 +207,12 @@ describe("rowInfoLines with lit PR/MR pills", () => {
       { ...status, checks: { total: 7, passed: 7, failed: 0, pending: 0 }, failed: [], pr_attention: "fixing", reason: "conflict_sent" },
       [{ key: "conflict", value: "with main", detail: "agent fixing" }],
     ],
+    [
+      "an agent fixing a merge conflict Fix it sent",
+      { pr_attention: "fixing" },
+      { ...status, checks: { total: 7, passed: 7, failed: 0, pending: 0 }, failed: [], pr_attention: "fixing", reason: "conflict_asked" },
+      [{ key: "conflict", value: "with main", detail: "agent fixing" }],
+    ],
     ["a merge conflict before the status loads", { pr_attention: "conflict" }, null, [{ key: "conflict", value: "with its base", detail: "yours to resolve" }]],
     ["one review thread", { unresolved_threads: 1 }, null, [{ key: "cmt", value: "1 unresolved review thread" }]],
     [
