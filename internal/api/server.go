@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -113,6 +114,7 @@ type serverSystem interface {
 	ReadFileIn(root, name string) ([]byte, error)
 	WriteFileIn(root, name string, data []byte, perm os.FileMode) error
 	MkdirAllIn(root, name string, perm os.FileMode) error
+	CreateFileIn(root, name string, src io.Reader, perm os.FileMode) error
 	RenameIn(root, oldpath, newpath string) error
 	CopyIn(srcRoot, src, dstRoot, dst string) error
 	RemoveIn(root, name string) error
@@ -623,6 +625,8 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/channels/{id}/file", s.handleDeleteFile)
 	mux.HandleFunc("POST /api/channels/{id}/file/rename", s.handleRenameFile)
 	mux.HandleFunc("POST /api/channels/{id}/file/copy", s.handleCopyFile)
+	mux.HandleFunc("POST /api/channels/{id}/file/upload", s.handleUploadFile)
+	mux.HandleFunc("GET /api/channels/{id}/files/git-status", s.handleFilesGitStatus)
 	mux.HandleFunc("GET /api/channels/{id}/raw/{root}/{path...}", s.handleRawFile)
 	mux.HandleFunc("POST /api/channels/{id}/files/exists", s.handleFilesExists)
 	mux.HandleFunc("POST /api/channels/{id}/container-files/exists", s.handleContainerFilesExists)

@@ -9,6 +9,7 @@ import { useXTerminal } from "../../hooks/useXTerminal";
 import type { GateApprovalRequestedData } from "../../types";
 import { getTerminalInput, subscribeUiChanged } from "../../uiBridge/registry";
 import { uploadPastedImage } from "../../utils/clipboardImage";
+import { openTerminalAt, takePendingShellDir } from "./shellDir";
 import { getCloseForInstance, Terminal } from "./Terminal";
 
 vi.mock("../../hooks/useTerminalWs", () => ({ useTerminalWs: vi.fn() }));
@@ -244,6 +245,41 @@ describe("Terminal", () => {
     vi.advanceTimersByTime(5000);
     expect(changed).toHaveBeenCalledTimes(1);
     unsub();
+  });
+
+  it.each([
+    ["host", { target: "host" }],
+    ["docker", { target: "agent", cmd: ["/bin/bash"] }],
+  ] as const)("takes a running %s shell to the dir asked for, before and after it starts", (kind, props) => {
+    const term = { ...makeTerm(), focus: vi.fn() };
+    openTerminalAt(kind, "ch-1", "/w/early", "file-tree", new EventTarget());
+    const { ws, wsOpts, unmount } = setup({ ...props, cmd: "cmd" in props ? [...props.cmd] : undefined }, term);
+    expect(ws.sendInput).not.toHaveBeenCalled();
+    act(() => wsOpts().onStatus("running"));
+    expect(ws.sendInput).toHaveBeenCalledWith("cd '/w/early'\r");
+    openTerminalAt(kind, "ch-1", "/w/later", "file-tree", new EventTarget());
+    expect(ws.sendInput).toHaveBeenLastCalledWith("cd '/w/later'\r");
+    expect(term.focus).toHaveBeenCalled();
+    act(() => wsOpts().onStatus("completed"));
+    openTerminalAt(kind, "ch-1", "/w/gone", "file-tree", new EventTarget());
+    expect(ws.sendInput).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(takePendingShellDir(kind, "ch-1")).toBe("/w/gone");
+  });
+
+  it("starts a shell where it is when no dir waits, and leaves the Claude pane and the chat's shell out", () => {
+    const { ws, wsOpts, unmount } = setup({ target: "host" });
+    act(() => wsOpts().onStatus("running"));
+    expect(ws.sendInput).not.toHaveBeenCalled();
+    unmount();
+    for (const props of [{ target: "agent" as const }, { target: "chat" as const, cmd: ["/bin/bash"] }]) {
+      const other = setup(props);
+      act(() => other.wsOpts().onStatus("running"));
+      openTerminalAt("docker", "ch-1", "/w/x", "file-tree", new EventTarget());
+      expect(other.ws.sendInput).not.toHaveBeenCalledWith("cd '/w/x'\r");
+      other.unmount();
+      expect(takePendingShellDir("docker", "ch-1")).toBe("/w/x");
+    }
   });
 
   it("registers the agent TUI for UI commands", () => {

@@ -12,8 +12,11 @@ import { contentHits, useContentSearch } from "./contentSearch";
 import { FileTree, makePathKey, nameCutOff, parsePathKey } from "./EditorFileTree";
 import { FilePanel } from "./FilePanel";
 import { fileSearchLabel, nextSearchIndex, useFileSearch } from "./fileSearch";
+import { dropDirKey, planTreeDrop, readDragSource, readDroppedItems, TREE_DRAG_TYPE, type TreeDragSource, treeRowOf, uploadDropped } from "./fileTreeDrop";
 import { followActiveFileKey, followTooltip, resolveFollow, storedFollow } from "./followActiveFile";
+import { useGitStatus } from "./gitMarks";
 import { ContentResults, SearchBar } from "./SearchControls";
+import { openTerminalAt } from "./shellDir";
 
 interface FileTreePanelProps {
   channelId: string;
@@ -42,6 +45,8 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
     refreshTree,
     showTree,
     toggleDir,
+    collapseAll,
+    treeRestored,
     revealDir,
     revealRequest,
     setSelectedDir,
@@ -81,6 +86,9 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
   const renameInputRef = useRef<HTMLInputElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const [revealed, setRevealed] = useState<string | null>(null);
+  // The tree row being dragged, and the dir a drop would land in.
+  const dragSourceRef = useRef<TreeDragSource | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   // Scroll a directory opened from the search into view once the tree shows it.
   useEffect(() => {
@@ -108,8 +116,13 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
   const follow = resolveFollow(editorConfig, followStored.key === followKey ? followStored.value : storageGet(followKey));
   const revealDirRef = useRef(revealDir);
   revealDirRef.current = revealDir;
+  // Back on a channel, the tree shows the folders as they were left, not
+  // opened onto the active tab again; the next tab switch follows.
+  const keepRestoredRef = useRef(treeRestored);
   useEffect(() => {
-    if (!follow.on || !selectedPath) return;
+    const keep = keepRestoredRef.current;
+    keepRestoredRef.current = false;
+    if (keep || !follow.on || !selectedPath) return;
     revealDirRef.current(parentDirKey(selectedPath));
     setRevealed(selectedPath);
   }, [follow.on, selectedPath]);
@@ -217,6 +230,70 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
     return { key: makePathKey(file.root_index, file.rel_path), name, where: fileSearchLabel({ ...file, name }, roots).where };
   };
 
+  // Drops onto the tree: a row moves within its root, or copies to another
+  // root or with Alt held; files and folders from the desktop upload. A
+  // drop over a file lands in the file's directory.
+  const dragKind = (dt: DataTransfer) => (dt.types.includes(TREE_DRAG_TYPE) ? "tree" : dt.types.includes("Files") ? "files" : null);
+  const onTreeDragStart = (e: React.DragEvent) => {
+    dragSourceRef.current = readDragSource(e.dataTransfer);
+  };
+  const onTreeDragOver = (e: React.DragEvent) => {
+    const kind = dragKind(e.dataTransfer);
+    const row = treeRowOf(e.target);
+    if (!kind || !row) return;
+    e.preventDefault();
+    const dest = dropDirKey(row);
+    const source = dragSourceRef.current;
+    const copy = kind === "files" || e.altKey || (!!source && parsePathKey(source.pathKey).rootIndex !== parsePathKey(dest).rootIndex);
+    e.dataTransfer.dropEffect = copy ? "copy" : "move";
+    setDropTarget(dest);
+  };
+  const onTreeDragLeave = (e: React.DragEvent) => {
+    if (!treeRef.current?.contains(e.relatedTarget as Node | null)) setDropTarget(null);
+  };
+  const onTreeDragEnd = () => {
+    dragSourceRef.current = null;
+    setDropTarget(null);
+  };
+  const onTreeDrop = (e: React.DragEvent) => {
+    const row = treeRowOf(e.target);
+    const kind = dragKind(e.dataTransfer);
+    setDropTarget(null);
+    if (!row || !kind) return;
+    e.preventDefault();
+    const dest = dropDirKey(row);
+    setTreeError(null);
+    const fail = (fallback: string) => (err: unknown) => setTreeError(err instanceof Error ? err.message : fallback);
+    if (kind === "files") {
+      readDroppedItems(e.dataTransfer)
+        .then((items) => uploadDropped(channelId, dest, items))
+        .then((key) => {
+          const { rootIndex, relativePath } = parsePathKey(dest);
+          loadDir(relativePath || ".", rootIndex);
+          revealDir(dest);
+          if (key) setRevealed(key);
+        })
+        .catch(fail("Failed to upload"));
+      return;
+    }
+    const source = readDragSource(e.dataTransfer);
+    dragSourceRef.current = null;
+    if (!source) return;
+    const plan = planTreeDrop(source, dest, e.altKey);
+    if (plan.kind === "error") setTreeError(plan.message);
+    else if (plan.kind === "copy") pasteInto(source, dest, true);
+    else if (plan.kind === "move") {
+      handleRenamePath(source.pathKey, plan.to)
+        .then(() => {
+          revealDir(dest);
+          setRevealed(makePathKey(parsePathKey(dest).rootIndex, plan.to));
+        })
+        .catch(fail("Failed to move"));
+    }
+  };
+
+  const gitIndexes = useGitStatus(channelId, roots, dirContents);
+
   const getContextMenuItems = (contextMenu: { x: number; y: number; path: string; isDir: boolean }): MenuItem[] => {
     const { rootIndex: ctxRoot, relativePath: ctxRelPath } = parsePathKey(contextMenu.path);
     const ctxRootEntry = roots.find((r) => r.index === ctxRoot);
@@ -224,6 +301,15 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
     const items: MenuItem[] = [];
     items.push({ label: "Copy relative path", onClick: () => navigator.clipboard.writeText(ctxRelPath) });
     items.push({ label: "Copy absolute path", onClick: () => navigator.clipboard.writeText(absBase + "/" + ctxRelPath) });
+    // The host path, for the shell and Finder; the root itself when it's the root.
+    const hostBase = ctxRootEntry?.path ?? dirPath;
+    const hostPath = (rel: string) => (rel && rel !== "." ? `${hostBase}/${rel}` : hostBase);
+    const dirRel = contextMenu.isDir ? ctxRelPath : parsePathKey(parentDirKey(contextMenu.path)).relativePath;
+    // The workspace sits at its host paths in the container too.
+    items.push({ label: "Open host terminal here", separator: true, onClick: () => openTerminalAt("host", channelId, hostPath(dirRel), "file-tree") });
+    items.push({ label: "Open Docker terminal here", onClick: () => openTerminalAt("docker", channelId, hostPath(dirRel), "file-tree") });
+    const showItemInFolder = window.loopAPI?.showItemInFolder;
+    if (showItemInFolder) items.push({ label: "Reveal in Finder", onClick: () => void showItemInFolder(hostPath(ctxRelPath)) });
     if (!contextMenu.isDir && isDatabasePath(ctxRelPath)) {
       items.push({ label: "Open in Database", separator: true, onClick: () => openDatabase(channelId, { root: ctxRoot, path: ctxRelPath }, "file-tree") });
     }
@@ -299,6 +385,25 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
                 <line x1="12" y1="20" x2="12" y2="23" />
                 <line x1="1" y1="12" x2="4" y2="12" />
                 <line x1="20" y1="12" x2="23" y2="12" />
+              </svg>
+            </button>
+          </HoverTip>
+          <HoverTip text={"Collapse all\nFold every open folder"}>
+            <button
+              onClick={collapseAll}
+              aria-label="Collapse all"
+              data-testid="file-tree-collapse-all"
+              style={{ background: "none", border: "none", color: colors.textDim, cursor: "pointer", padding: 0, lineHeight: 1, display: "flex", alignItems: "center", marginRight: 4 }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.color = colors.textLight;
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.color = colors.textDim;
+              }}
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="7 20 12 15 17 20" />
+                <polyline points="7 4 12 9 17 4" />
               </svg>
             </button>
           </HoverTip>
@@ -478,7 +583,17 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
             />
           </div>
         )}
-        <div ref={treeRef} onKeyDown={onTreeKeyDown} style={{ flex: 1, overflow: "auto", padding: "2px 0" }}>
+        <div
+          ref={treeRef}
+          data-testid="file-tree-scroll"
+          onKeyDown={onTreeKeyDown}
+          onDragStart={onTreeDragStart}
+          onDragOver={onTreeDragOver}
+          onDragLeave={onTreeDragLeave}
+          onDragEnd={onTreeDragEnd}
+          onDrop={onTreeDrop}
+          style={{ flex: 1, overflow: "auto", padding: "2px 0" }}
+        >
           {contentActive && (
             <ContentResults content={content} activeHit={activeResult} selectedPath={selectedPath} label={hitLabel} onHover={setActiveResult} onOpen={openHit} onPromote={promoteFile} />
           )}
@@ -523,6 +638,7 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
               const rootKey = makePathKey(root.index, "");
               const isRootExpanded = expandedDirs.has(rootKey);
               const isRootSelected = selectedDir === rootKey;
+              const isRootDropTarget = dropTarget === rootKey;
               return (
                 <div key={root.index}>
                   <HoverTip text={root.name} when={nameCutOff}>
@@ -549,7 +665,9 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
                         flexShrink: 0,
                         padding: "3px 8px",
                         border: "none",
-                        background: isRootSelected ? colors.dirSelectedBg : "none",
+                        background: isRootDropTarget ? colors.hoverBg : isRootSelected ? colors.dirSelectedBg : "none",
+                        outline: isRootDropTarget ? `1px solid ${colors.active}` : undefined,
+                        outlineOffset: -1,
                         color: colors.textLight,
                         cursor: "pointer",
                         fontSize: 12,
@@ -612,6 +730,8 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
                       onFileClick={(path) => openFile(path)}
                       onFileDoubleClick={(path) => promoteFile(path)}
                       onContextMenu={handleContextMenu}
+                      gitIndex={gitIndexes.get(root.index)}
+                      dropTarget={dropTarget}
                     />
                   )}
                 </div>

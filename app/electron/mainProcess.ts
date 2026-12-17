@@ -645,6 +645,11 @@ export function startMainProcess(deps: MainProcessDeps): void {
     await shell.openExternal(url);
   });
 
+  // Shows a host file or folder selected in Finder.
+  ipcMain.handle("show-item-in-folder", (_event, p: unknown) => {
+    if (typeof p === "string" && path.isAbsolute(p)) shell.showItemInFolder(p);
+  });
+
   ipcMain.handle("get-update-status", () => updateStatus);
 
   ipcMain.handle("download-update", async () => {

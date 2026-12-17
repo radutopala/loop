@@ -143,6 +143,7 @@ The sidebar occupies the left side of the editor panel with:
 The tree header contains:
 - **"FILES" label** -- uppercase, dimmed
 - **Follow active file button** (target icon) -- when on, the tree opens the folders of the active tab's file and scrolls to it on every tab switch. It's on by default and set by [`editor.follow_active_file`](#editor-settings) in the global or project config. A click overrides it for this channel only (each thread and worktree thread is a channel of its own), kept in the browser's storage; clicking back to the config's value drops the override, so the config applies again. The hover tip says where the value comes from: the default, the global config, the project config, or this channel
+- **Collapse all button** -- folds every open folder, leaving the roots open
 - **Refresh button** -- reloads the root and all expanded directories, and re-reads the currently open file from disk
 - **New file button** (`+`) -- opens an inline input for creating a new file
 - **Add directory button** (desktop app) -- adds another folder as a root of the channel's workspace
@@ -181,6 +182,29 @@ Files are fetched from the API (`GET /api/channels/{id}/files?path=<dir>`). The 
 - **Files** display with their name; clicking opens them in a tab
 - The tree tracks expanded directories in a `Set<string>` and directory contents in a `Map<string, FileEntry[]>`
 
+### Git Status Marks
+
+Rows in a git repository show their state, from `GET /api/channels/{id}/files/git-status`. The tree asks every root when it shows, then every 5 seconds, and shortly after a listing changes (a file made, moved or deleted).
+
+| Mark | Colour | Meaning |
+|------|--------|---------|
+| `M` | yellow | Modified |
+| `R` | yellow | Renamed |
+| `A` | green | Added to the index |
+| `U` | green | Untracked |
+| `D` | red | Deleted |
+| `C` | red | Conflicted (unmerged) |
+
+A file's name takes its mark's colour, with the letter after it; the letter's hover tip says what it means. A folder with a change somewhere below it shows a small dot. A file or folder git ignores shows in grey, without a letter. Inside a folder git reports whole (untracked or ignored), every row takes the folder's mark. A root outside git shows no marks.
+
+### Drag and Drop
+
+- **Within a root**, dragging a file or folder onto a folder moves it there (as Rename does: open tabs, unsaved edits and expanded folders follow it). Dropped on a file, it lands in the file's folder; on a root, at the root's top.
+- **Onto another root**, or with **Alt** held, it copies instead, as Copy and Paste do, with the same ` copy` names when one is taken.
+- **From Finder** (or any file manager), dropped files and folders upload into the folder via `POST /api/channels/{id}/file/upload`, folders with everything in them, empty ones too. A top-level name already taken there gets ` copy`, ` copy 2` and so on; nothing is overwritten.
+
+The folder a drop would land in is outlined while dragging. A folder can't move into one of its own folders; a drop where the item already is does nothing.
+
 ### Right-Click Context Menu
 
 Right-clicking a file or directory opens a context menu with:
@@ -189,6 +213,9 @@ Right-clicking a file or directory opens a context menu with:
 |------|-------------|--------|
 | Copy relative path | File, Directory | Copies relative path to clipboard |
 | Copy absolute path | File, Directory | Copies `dirPath + "/" + relativePath` to clipboard |
+| Open host terminal here | File, Directory | Takes the channel's host shell to the directory (the file's directory, for a file) with `cd`, and shows it. With no host shell running, a Shell pane opens beside the tree and starts there. |
+| Open Docker terminal here | File, Directory | The same for a Docker shell, in the channel's container, where the workspace sits at the same paths as on the host |
+| Reveal in Finder | File, Directory (desktop app) | Shows it selected in Finder |
 | New file here | Directory only | Opens inline input prefilled with directory path |
 | New directory here | Directory only | Opens inline input prefilled with directory path; creates via `POST /api/channels/{id}/dir` which supports nested creation (`MkdirAll`) |
 | Copy | File, Directory (not a root) | Remembers the entry for Paste. Cmd/Ctrl+C on the focused tree row does the same (text selected in the tree still copies as text). |

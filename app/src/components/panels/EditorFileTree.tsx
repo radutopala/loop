@@ -3,6 +3,8 @@ import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import { storageGet, storageSet } from "../../utils/storage";
 import { HoverTip } from "../chat/HoverTip";
+import { TREE_DRAG_TYPE } from "./fileTreeDrop";
+import { type GitIndex, MARK_LABEL, markColor, rowMark } from "./gitMarks";
 
 /**
  * Whether the pane cuts off a tree row's name: rows are as wide as their name,
@@ -174,6 +176,10 @@ export interface FileTreeProps {
   onFileClick: (path: string, entry: FileEntry) => void;
   onFileDoubleClick: (path: string, entry: FileEntry) => void;
   onContextMenu: (e: React.MouseEvent, path: string, isDir: boolean) => void;
+  /** The root's git status, for the marks on its rows. */
+  gitIndex?: GitIndex;
+  /** The dir a drag would drop into, shown highlighted. */
+  dropTarget?: string | null;
 }
 
 export function FileTree({
@@ -190,6 +196,8 @@ export function FileTree({
   onFileClick,
   onFileDoubleClick,
   onContextMenu,
+  gitIndex,
+  dropTarget,
 }: FileTreeProps) {
   const { colors } = useTheme();
   return (
@@ -205,6 +213,9 @@ export function FileTree({
         const isExpanded = expandedDirs.has(pathKey);
         const isSelected = pathKey === selectedPath;
         const isDirSelected = isDir && pathKey === selectedDir;
+        const isDropTarget = isDir && pathKey === dropTarget;
+        const git = gitIndex ? rowMark(gitIndex, childRel, isDir) : {};
+        const gitColor = markColor(git.mark, colors);
 
         return (
           <div key={pathKey}>
@@ -213,6 +224,12 @@ export function FileTree({
                 data-testid="file-tree-entry"
                 data-path={pathKey}
                 data-dir={isDir || undefined}
+                data-git={git.mark ?? (git.changed ? "changed" : undefined)}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(TREE_DRAG_TYPE, JSON.stringify({ pathKey, isDir }));
+                  e.dataTransfer.effectAllowed = "copyMove";
+                }}
                 onClick={() => (isDir ? onDirClick(pathKey) : onFileClick(pathKey, entry))}
                 onDoubleClick={() => {
                   if (!isDir) onFileDoubleClick(pathKey, entry);
@@ -228,8 +245,10 @@ export function FileTree({
                   flexShrink: 0,
                   padding: `3px 8px 3px ${8 + depth * 16}px`,
                   border: "none",
-                  background: isSelected ? colors.selectedBg : isDirSelected ? colors.dirSelectedBg : "none",
-                  color: isSelected || isDirSelected ? colors.textLight : colors.text,
+                  background: isDropTarget ? colors.hoverBg : isSelected ? colors.selectedBg : isDirSelected ? colors.dirSelectedBg : "none",
+                  outline: isDropTarget ? `1px solid ${colors.active}` : undefined,
+                  outlineOffset: -1,
+                  color: gitColor ?? (isSelected || isDirSelected ? colors.textLight : colors.text),
                   cursor: "pointer",
                   fontSize: 12,
                   fontFamily: fonts.mono,
@@ -276,6 +295,18 @@ export function FileTree({
                   <FileIcon name={entry.name} />
                 )}
                 {entry.name}
+                {git.mark && git.mark !== "I" && (
+                  <HoverTip text={MARK_LABEL[git.mark]}>
+                    <span data-testid="file-tree-git-mark" style={{ marginLeft: 6, fontSize: 10, fontWeight: 600 }}>
+                      {git.mark}
+                    </span>
+                  </HoverTip>
+                )}
+                {git.changed && (
+                  <HoverTip text="Changes inside">
+                    <span data-testid="file-tree-git-dot" style={{ marginLeft: 6, width: 5, height: 5, borderRadius: "50%", background: colors.warning, flexShrink: 0 }} />
+                  </HoverTip>
+                )}
               </button>
             </HoverTip>
             {isDir && isExpanded && dirContents.has(pathKey) && (
@@ -293,6 +324,8 @@ export function FileTree({
                 onFileClick={onFileClick}
                 onFileDoubleClick={onFileDoubleClick}
                 onContextMenu={onContextMenu}
+                gitIndex={gitIndex}
+                dropTarget={dropTarget}
               />
             )}
           </div>

@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"io"
 	"io/fs"
 	"os"
 
@@ -56,6 +57,10 @@ func (m *MockSystem) RenameIn(_, oldpath, newpath string) error { return m.Renam
 
 func (m *MockSystem) CopyIn(srcRoot, src, dstRoot, dst string) error {
 	return m.Called(srcRoot, src, dstRoot, dst).Error(0)
+}
+
+func (m *MockSystem) CreateFileIn(root, name string, src io.Reader, perm os.FileMode) error {
+	return m.Called(root, name, src, perm).Error(0)
 }
 
 func (m *MockSystem) RemoveIn(_, name string) error { return m.Remove(name) }

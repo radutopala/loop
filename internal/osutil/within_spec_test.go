@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-// Spec: the *In helpers (CheckIn, ReadFileIn, WriteFileIn, MkdirAllIn,
+// Spec: the *In helpers (CheckIn, ReadFileIn, WriteFileIn, CreateFileIn, MkdirAllIn,
 // RenameIn, RemoveIn, OpenRootIn) and RootFS keep every file operation
 // inside root. In random trees on a real temp dir, with symlinks of every
 // kind (out of root, absolute and relative, to a file, a dir or a missing
@@ -49,6 +49,7 @@ type withinHelpers struct {
 	stat      func(root, path string) (os.FileInfo, error)
 	readFile  func(root, path string) ([]byte, error)
 	writeFile func(root, path string, data []byte) error
+	create    func(root, path string, data []byte) error
 	mkdirAll  func(root, path string) error
 	remove    func(root, path string) error
 	rename    func(root, oldpath, newpath string) error
@@ -61,10 +62,13 @@ func realWithinHelpers() withinHelpers {
 		stat:      func(root, path string) (os.FileInfo, error) { return RootFS{Root: root}.Stat(path) },
 		readFile:  func(root, path string) ([]byte, error) { return RootFS{Root: root}.ReadFile(path) },
 		writeFile: func(root, path string, data []byte) error { return RootFS{Root: root}.WriteFile(path, data, 0o644) },
-		mkdirAll:  func(root, path string) error { return RootFS{Root: root}.MkdirAll(path, 0o755) },
-		remove:    func(root, path string) error { return RootFS{Root: root}.Remove(path) },
-		rename:    func(root, oldpath, newpath string) error { return RootFS{Root: root}.Rename(oldpath, newpath) },
-		openRoot:  OpenRootIn,
+		create: func(root, path string, data []byte) error {
+			return CreateFileIn(root, path, bytes.NewReader(data), 0o644)
+		},
+		mkdirAll: func(root, path string) error { return RootFS{Root: root}.MkdirAll(path, 0o755) },
+		remove:   func(root, path string) error { return RootFS{Root: root}.Remove(path) },
+		rename:   func(root, oldpath, newpath string) error { return RootFS{Root: root}.Rename(oldpath, newpath) },
+		openRoot: OpenRootIn,
 	}
 }
 
@@ -313,7 +317,7 @@ type specOp func(w *specWorld, h withinHelpers, name, other string) error
 // specOps are run in order, the ones that change nothing first.
 var specOps = []specOp{
 	(*specWorld).checkCheck, (*specWorld).checkStat, (*specWorld).checkRead, (*specWorld).checkOpenRoot,
-	(*specWorld).checkWrite, (*specWorld).checkMkdirAll, (*specWorld).checkRename, (*specWorld).checkRemove,
+	(*specWorld).checkCreate, (*specWorld).checkWrite, (*specWorld).checkMkdirAll, (*specWorld).checkRename, (*specWorld).checkRemove,
 }
 
 // checkHelpers drives h with every name and returns the first violation:
@@ -462,6 +466,31 @@ func (w *specWorld) checkWrite(h withinHelpers, name, _ string) error {
 	}
 	if !ok {
 		return violation("WriteFile", name, ref, err)
+	}
+	return nil
+}
+
+// checkCreate: a new file is made only at a missing name; an existing
+// entry, a link included, is never replaced or followed.
+func (w *specWorld) checkCreate(h withinHelpers, name, _ string) error {
+	ref := w.refResolve(name, true)
+	data := []byte("created:" + name)
+	err := h.create(w.root, name, data)
+	ok := refused(ref, err)
+	switch {
+	case ref.kind == refEscape:
+		// O_EXCL doesn't follow a link at the name: it exists.
+		ok = IsEscape(err) || errors.Is(err, fs.ErrExist)
+	case ref.finalLink:
+		ok = err != nil
+	case ref.kind == refInside:
+		ok = errors.Is(err, fs.ErrExist)
+	case ref.kind == refMissing:
+		got, gerr := os.ReadFile(ref.path)
+		ok = err == nil && gerr == nil && bytes.Equal(got, data)
+	}
+	if !ok {
+		return violation("CreateFileIn", name, ref, err)
 	}
 	return nil
 }

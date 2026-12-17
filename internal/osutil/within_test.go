@@ -2,8 +2,10 @@ package osutil
 
 import (
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -212,4 +214,49 @@ func (s *WithinSuite) TestIsEscape() {
 	_, err = ReadFileIn(s.root, s.in("missing"))
 	s.Require().False(IsEscape(err))
 	s.Require().False(IsEscape(nil))
+}
+
+// failingReader yields some bytes, then fails.
+type failingReader struct{ sent bool }
+
+func (r *failingReader) Read(p []byte) (int, error) {
+	if r.sent {
+		return 0, io.ErrUnexpectedEOF
+	}
+	r.sent = true
+	return copy(p, "part"), nil
+}
+
+func (s *WithinSuite) TestCreateFileIn() {
+	s.Run("new file", func() {
+		s.Require().NoError(RealSystem{}.CreateFileIn(s.root, s.in("new.bin"), strings.NewReader("data"), 0o600))
+		got, err := os.ReadFile(s.in("new.bin"))
+		s.Require().NoError(err)
+		s.Require().Equal("data", string(got))
+		info, err := os.Stat(s.in("new.bin"))
+		s.Require().NoError(err)
+		s.Require().Equal(os.FileMode(0o600), info.Mode().Perm())
+	})
+	s.Run("an existing file is kept", func() {
+		err := CreateFileIn(s.root, s.in("plain.md"), strings.NewReader("new"), 0o644)
+		s.Require().ErrorIs(err, fs.ErrExist)
+		got, _ := os.ReadFile(s.in("plain.md"))
+		s.Require().Equal("plain", string(got))
+	})
+	s.Run("a failed copy leaves nothing", func() {
+		err := CreateFileIn(s.root, s.in("broken.bin"), &failingReader{}, 0o644)
+		s.Require().ErrorIs(err, io.ErrUnexpectedEOF)
+		_, err = os.Lstat(s.in("broken.bin"))
+		s.Require().ErrorIs(err, fs.ErrNotExist)
+	})
+	for name, path := range s.escapes() {
+		s.Run(name, func() {
+			s.Require().Error(CreateFileIn(s.root, path, strings.NewReader("pwned"), 0o644))
+		})
+	}
+	got, err := os.ReadFile(s.secret)
+	s.Require().NoError(err)
+	s.Require().Equal("secret", string(got))
+	_, err = os.Stat(filepath.Join(s.outside, "new.json"))
+	s.Require().ErrorIs(err, os.ErrNotExist, "the dangling link's target wasn't created")
 }
