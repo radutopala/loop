@@ -334,6 +334,27 @@ func (s *SQLiteSuite) TestOpenPathWithURIChars() {
 	require.Len(s.T(), schema.Objects, 1)
 }
 
+// A file name can't add DSN parameters: each of these opens the named file,
+// still read-only.
+func (s *SQLiteSuite) TestOpenPathCannotAddDSNParameters() {
+	for _, name := range []string{
+		"x?mode=rw&_pragma=query_only(0)#.db",
+		"c&vfs=memdb.db",
+		"d%3Fmode=rwc.db",
+		"a%20b.db",
+	} {
+		dir := s.T().TempDir()
+		path := filepath.Join(dir, name)
+		require.NoError(s.T(), os.Rename(s.fixture(dir, "plain.db", "CREATE TABLE t (a); INSERT INTO t VALUES (1)"), path))
+		c := s.open(path)
+		res, err := c.Query(s.ctx, "SELECT a FROM t", 10)
+		require.NoError(s.T(), err, name)
+		require.Equal(s.T(), [][]any{{int64(1)}}, res.Rows, name)
+		_, err = c.Query(s.ctx, "INSERT INTO t VALUES (2)", 10)
+		require.ErrorContains(s.T(), err, "only reads", name)
+	}
+}
+
 func (s *SQLiteSuite) TestOpenRefused() {
 	dir := s.T().TempDir()
 	write := func(name, content string) string {

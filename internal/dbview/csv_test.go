@@ -85,24 +85,24 @@ func (s *CSVSuite) TestReadsATable() {
 	require.NoError(s.T(), err)
 	require.Len(s.T(), schema.Objects, 1)
 	table := schema.Objects[0]
-	require.Equal(s.T(), "sales 2026", table.Name)
+	require.Equal(s.T(), "sales_2026", table.Name)
 	var cols []string
 	for _, col := range table.Columns {
 		cols = append(cols, col.Name+" "+col.Type)
 	}
 	require.Equal(s.T(), []string{"id INTEGER", "name TEXT", "price REAL", "zip TEXT", "column 5 TEXT", "name_2 TEXT", "column 7 TEXT"}, cols)
 
-	page, err := c.Rows(s.ctx, TableQuery{Table: "sales 2026", Where: "price IS NULL", Limit: 10})
+	page, err := c.Rows(s.ctx, TableQuery{Table: "sales_2026", Where: "price IS NULL", Limit: 10})
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), int64(1), page.Total)
 	require.Equal(s.T(), []any{int64(2), "Bo", nil, "02000", nil, nil, nil}, page.Rows[0])
 
-	res, err := c.Query(s.ctx, "SELECT name, zip, \"column 7\" FROM \"sales 2026\" ORDER BY id", 10)
+	res, err := c.Query(s.ctx, "SELECT name, zip, \"column 7\" FROM sales_2026 ORDER BY id", 10)
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), [][]any{{"Ann, Jr", "01234", nil}, {"Bo", "02000", nil}, {"Cy", "12345", "extra"}}, res.Rows)
 
 	var out bytes.Buffer
-	require.NoError(s.T(), c.Export(s.ctx, ExportQuery{SQL: "SELECT id, price FROM \"sales 2026\""}, &out))
+	require.NoError(s.T(), c.Export(s.ctx, ExportQuery{SQL: "SELECT id, price FROM sales_2026"}, &out))
 	require.Equal(s.T(), "id,price\n1,9.5\n2,\n3,10\n", out.String())
 }
 
@@ -165,6 +165,21 @@ func (s *CSVSuite) TestValueKinds() {
 		require.Equal(s.T(), tc.want, valueKind(tc.v), tc.v)
 	}
 	require.Equal(s.T(), []csvKind{kindReal, kindText, kindText, kindInteger}, columnKinds([][]string{{"1", "a", "", "3"}, {"2.5", "1", ""}}, 4))
+}
+
+func (s *CSVSuite) TestTableName() {
+	for path, want := range map[string]string{
+		"/w/sales.csv":                "sales",
+		"/w/sales 2026.csv":           "sales_2026",
+		"/w/2026-q1.tsv":              "t_2026_q1",
+		"/w/_9.csv":                   "_9",
+		"/w/Ventes été.CSV":           "Ventes_été",
+		`/w/x"; DROP TABLE y; --.csv`: "x___DROP_TABLE_y____",
+		"/w/.csv":                     "data",
+		"/w/a.b.csv":                  "a_b",
+	} {
+		require.Equal(s.T(), want, tableName(path), path)
+	}
 }
 
 func (s *CSVSuite) TestHeaderNames() {

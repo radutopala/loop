@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strconv"
 
 	"github.com/radutopala/loop/internal/dbview"
@@ -33,7 +34,14 @@ func (s *Server) withDatabase(w http.ResponseWriter, r *http.Request, run func(c
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	path, err := s.validateFilePath(dir, r.URL.Query().Get("path"))
+	rel := r.URL.Query().Get("path")
+	// The file must lie in the folder: no absolute path and no "..", before
+	// validateFilePath also follows symlinks to check where it really is.
+	if !filepath.IsLocal(rel) {
+		http.Error(w, "the path must lie in the channel's folder", http.StatusBadRequest)
+		return
+	}
+	path, err := s.validateFilePath(dir, rel)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

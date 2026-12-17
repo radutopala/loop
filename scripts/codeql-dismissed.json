@@ -1,0 +1,10 @@
+[
+  {
+    "alert": 70,
+    "rule": "go/sql-injection",
+    "path": "internal/dbview/sqlite.go",
+    "code": "if err := c.conn.QueryRowContext(ctx, \"SELECT count(*)\"+from).Scan(&page.Total); err != nil {",
+    "reason": "won't fix",
+    "comment": "The Database panel's WHERE filter is raw SQL by design; the connection is read-only and SQLite refuses writes."
+  }
+]

@@ -128,6 +128,8 @@ func (s *ServerSuite) TestDBExport() {
 func (s *ServerSuite) TestDBRefused() {
 	dir := s.dbChannel()
 	require.NoError(s.T(), os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("plain text, not a database"), 0o644))
+	// A link inside the folder to one outside it.
+	require.NoError(s.T(), os.Symlink(s.realTempDir(), filepath.Join(dir, "out")))
 	cases := []struct {
 		name   string
 		method string
@@ -138,7 +140,10 @@ func (s *ServerSuite) TestDBRefused() {
 	}{
 		{"missing file", "GET", "/api/channels/ch-1/db/schema?path=nope.db", "", http.StatusNotFound, "database not found"},
 		{"not a database", "GET", "/api/channels/ch-1/db/schema?path=notes.txt", "", http.StatusUnprocessableEntity, "not a SQLite database"},
-		{"outside the folder", "GET", "/api/channels/ch-1/db/schema?path=../app.db", "", http.StatusBadRequest, "path traversal"},
+		{"outside the folder", "GET", "/api/channels/ch-1/db/schema?path=../app.db", "", http.StatusBadRequest, "must lie in the channel's folder"},
+		{"absolute path", "GET", "/api/channels/ch-1/db/schema?path=/etc/app.db", "", http.StatusBadRequest, "must lie in the channel's folder"},
+		{"no path", "GET", "/api/channels/ch-1/db/schema", "", http.StatusBadRequest, "must lie in the channel's folder"},
+		{"through a symlink out", "GET", "/api/channels/ch-1/db/schema?path=out/app.db", "", http.StatusBadRequest, "path traversal"},
 		{"no such root", "GET", "/api/channels/ch-1/db/schema?path=app.db&root=3", "", http.StatusBadRequest, "invalid root index"},
 		{"unknown table", "GET", "/api/channels/ch-1/db/rows?path=app.db&table=nope", "", http.StatusBadRequest, "no such table: nope"},
 		{"bad limit", "GET", "/api/channels/ch-1/db/rows?path=app.db&table=notes&limit=0", "", http.StatusBadRequest, "invalid limit"},

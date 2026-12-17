@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const (
@@ -294,7 +295,7 @@ func (c *CSV) read(ctx context.Context, cp *csvCopy) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	name := strings.TrimSuffix(filepath.Base(cp.path), filepath.Ext(cp.path))
+	name := tableName(cp.path)
 	header, records, err := parseCSV(f, strings.EqualFold(filepath.Ext(cp.path), ".tsv"))
 	if err != nil {
 		return err
@@ -454,6 +455,29 @@ func columnKinds(records [][]string, width int) []csvKind {
 		}
 	}
 	return kinds
+}
+
+// tableName names the table after the file, without its extension, as a
+// plain identifier: letters, digits and "_", every other character an "_",
+// and a "t_" before a leading digit. The console can then name it without
+// quotes, and nothing of the file name reaches SQL but those characters.
+func tableName(path string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) {
+		switch {
+		case r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r):
+			if b.Len() == 0 && unicode.IsDigit(r) {
+				b.WriteString("t_")
+			}
+			b.WriteRune(r)
+		default:
+			b.WriteRune('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "data"
+	}
+	return b.String()
 }
 
 // fill creates the table and inserts the rows, in one transaction on conn.

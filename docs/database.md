@@ -21,7 +21,7 @@ The file must lie in one of the channel's folders (its directory or an [extra di
 
 ## CSV and TSV files
 
-A CSV or TSV file opens as a database with one table, named after the file without its extension: `sales 2026.csv` becomes the table `"sales 2026"`. Everything else works as for a SQLite file: the table, its filter and sorting, the console and the exports.
+A CSV or TSV file opens as a database with one table, named after the file without its extension, with any character other than a letter, a digit or `_` turned into `_`: `sales 2026.csv` becomes the table `sales_2026`, and `2026-q1.csv` becomes `t_2026_q1`. Everything else works as for a SQLite file: the table, its filter and sorting, the console and the exports.
 
 - **Columns:** the first row names them. A blank name becomes `column 3` (its position), and a repeated name gets `_2`, `_3`. A row longer than the header adds columns; a shorter one leaves the rest `NULL`.
 - **Separator:** a `.tsv` file is split on tabs. For a `.csv` file, the separator is whichever of `,` `;` tab and `|` the first line holds most, outside quotes.
