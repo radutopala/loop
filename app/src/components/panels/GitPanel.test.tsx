@@ -535,6 +535,28 @@ describe("GitPanel", () => {
       slot.remove();
     });
 
+    it("keeps the picked root per pane across a remount", async () => {
+      api.roots.mockResolvedValue(roots);
+      const first = renderPanel({ embedded: true, hasBranch: true });
+      await first.user.click(await screen.findByTestId("git-panel-root-select"));
+      await first.user.click(screen.getByRole("menuitemradio", { name: /extra/ }));
+      await waitFor(() => expect(api.diff).toHaveBeenCalledWith("ch-1", undefined, undefined, 1));
+      first.unmount();
+      api.diff.mockClear();
+
+      renderPanel({ embedded: true, hasBranch: true });
+      await waitFor(() => expect(api.diff).toHaveBeenCalledWith("ch-1", undefined, undefined, 1));
+      expect(api.diff).not.toHaveBeenCalledWith("ch-1", undefined, undefined, 0);
+    });
+
+    it("falls back to the primary root when the kept one is gone", async () => {
+      localStorage.setItem("loop-pane-root", JSON.stringify({ "ch-1:L1": 4 }));
+      api.roots.mockResolvedValue(roots);
+      renderPanel({ embedded: true, leafId: "L1" });
+      await waitFor(() => expect(api.diff).toHaveBeenCalledWith("ch-1", undefined, undefined, 0));
+      expect(localStorage.getItem("loop-pane-root")).toBe("{}");
+    });
+
     it("hides the picker for a single root or a failed root fetch", async () => {
       api.roots.mockRejectedValue(new Error("down"));
       renderPanel({ embedded: true });

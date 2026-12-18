@@ -90,6 +90,7 @@ function addSlot(leafId = "inst-1") {
 describe("Terminal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     rootsMock.mockResolvedValue([]);
     shortcutsMock.mockResolvedValue([]);
     bashMock.mockResolvedValue([]);
@@ -392,6 +393,34 @@ describe("Terminal", () => {
     await waitFor(() => expect(wsOpts().rootIndex).toBe(1));
     expect(term.reset).toHaveBeenCalledOnce();
     expect(ws.sendCreate).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the picked root across a remount and reattaches there", async () => {
+    addSlot();
+    rootsMock.mockResolvedValue(roots);
+    const user = userEvent.setup();
+    const first = setup({ target: "host" });
+    await user.click(await screen.findByTestId("terminal-root-select"));
+    await user.click(screen.getByRole("menuitemradio", { name: /extra/ }));
+    await waitFor(() => expect(first.wsOpts().rootIndex).toBe(1));
+    first.unmount();
+
+    const { ws, wsOpts } = setup({ target: "host" });
+    expect(wsOpts().rootIndex).toBe(1);
+    expect((await screen.findByTestId("terminal-root-select")).title).toBe("Workspace root the shell opens in\n/work/extra");
+    expect(ws.sendCreate).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the primary root without a re-create when the kept one is gone", async () => {
+    localStorage.setItem("loop-pane-root", JSON.stringify({ "ch-1:inst-1": 5 }));
+    rootsMock.mockResolvedValue(roots);
+    const term = makeTerm();
+    const { ws, wsOpts } = setup({ cmd: ["bash"] }, term);
+    expect(wsOpts().rootIndex).toBe(5);
+    await waitFor(() => expect(wsOpts().rootIndex).toBe(0));
+    expect(localStorage.getItem("loop-pane-root")).toBe("{}");
+    expect(term.reset).not.toHaveBeenCalled();
+    expect(ws.sendCreate).not.toHaveBeenCalled();
   });
 
   it("hides the root picker with a single root or a failed fetch", async () => {

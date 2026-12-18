@@ -17,6 +17,8 @@ Terminals open as panels in any layout (see [Layouts](layouts.md)). Each pane is
 - **Docker Shell** — a plain `/bin/bash` inside the container, for running commands next to the agent.
 - **Host Shell** — a shell on your machine.
 
+In a channel with [extra directories](editor.md#multi-root-file-tree), a Docker or Host Shell pane has a root picker in its header that picks which directory the shell opens in. Each pane keeps its pick, so after you switch channels or views it reattaches with the same root still selected.
+
 The terminal WebSocket is owner-only: it needs the owner API token (see [Authentication](api.md#authentication)), and an agent container's token gets a 403. That's what keeps a host shell out of an agent's reach, since a host shell runs as you, outside any container.
 
 ### Image paste

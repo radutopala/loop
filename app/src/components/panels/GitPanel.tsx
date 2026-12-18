@@ -23,6 +23,7 @@ import { DiffViewer, fileKey } from "./DiffViewer";
 import { COMMITS_PAGE, type GitMode, type GitView, gitViewKey, loadGitView } from "./gitView";
 import { PaneRootSelect } from "./PaneRootSelect";
 import { PRPanel, prToneColor } from "./PRPanel";
+import { loadPaneRoot, savePaneRoot } from "./paneRoot";
 import { RootPicker } from "./RootPicker";
 import { WorktreesPanel } from "./WorktreesPanel";
 
@@ -130,7 +131,17 @@ export function GitPanel({
   // Multi-root workspace support: primary dir_path + extra_dirs. When the
   // channel has no extras, roots.length is 1 and the dropdown is hidden.
   const [roots, setRoots] = useState<RootEntry[]>([]);
-  const [rootIndex, setRootIndex] = useState(0);
+  // Kept per pane ("git" for the standalone panel), so the remount a channel
+  // or view switch does keeps the selected root.
+  const rootPaneId = leafId ?? "git";
+  const [rootIndex, setRootIndexState] = useState(() => loadPaneRoot(channelId, rootPaneId));
+  const setRootIndex = useCallback(
+    (index: number) => {
+      setRootIndexState(index);
+      savePaneRoot(channelId, rootPaneId, index);
+    },
+    [channelId, rootPaneId],
+  );
   // Track which channel's PR has seeded sourceBranch so a manual re-pick by
   // the user isn't clobbered when the same channel's PR refreshes.
   const prSeededRef = useRef<string>("");
@@ -188,10 +199,10 @@ export function GitPanel({
   }, [loadPR]);
 
   // Fetch the channel's roots (primary dir_path + extra_dirs) so the diff can
-  // be scoped to any of them via a dropdown. Reset selection when switching
-  // channels so we don't carry over an index that's out of range for the next.
+  // be scoped to any of them via a dropdown. On a channel switch, take that
+  // channel's kept root; one that's gone from the channel falls back to 0.
   useEffect(() => {
-    setRootIndex(0);
+    setRootIndexState(loadPaneRoot(channelId, rootPaneId));
     if (!channelId) {
       setRoots([]);
       return;
@@ -199,7 +210,9 @@ export function GitPanel({
     let cancelled = false;
     fetchRoots(channelId)
       .then((r) => {
-        if (!cancelled) setRoots(r);
+        if (cancelled) return;
+        setRoots(r);
+        if (loadPaneRoot(channelId, rootPaneId) >= r.length) setRootIndex(0);
       })
       .catch(() => {
         if (!cancelled) setRoots([]);
@@ -207,7 +220,7 @@ export function GitPanel({
     return () => {
       cancelled = true;
     };
-  }, [channelId]);
+  }, [channelId, rootPaneId, setRootIndex]);
 
   // Fetch branch list when switching to branch or commits mode. Re-runs when
   // `pr` or `rootIndex` changes so the dropdown reflects the active workspace
