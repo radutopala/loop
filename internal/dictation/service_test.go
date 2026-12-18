@@ -178,8 +178,12 @@ func (s *ServiceSuite) TestEnsureModel() {
 				require.True(s.T(), s.svc.DownloadModel(done))
 				<-done
 			}
+			// Hold the download open so a started one can't end on the
+			// server's 404 before the check sees it under way.
+			s.holding.Store(true)
 			s.svc.EnsureModel()
 			require.Equal(s.T(), tc.starts, s.dl.Progress().Active)
+			close(s.release)
 			if tc.starts {
 				s.downloadFailed()
 			}
