@@ -355,6 +355,15 @@ describe("ChatMessages timeline", () => {
     expectOrder(container, ["hi", "before", "Rewound to an earlier message", "after", "reply"]);
   });
 
+  it("shows a fork marker on its own, after the history it was forked with", () => {
+    installBrowser();
+    const fork: TimelineItem = { kind: "fork", position: 3, id: 3, session_id: "sess-src", tags: { origin_channel: "t1", origin_channel_name: "research" } };
+    const { container } = renderMessages(
+      chatState({ items: [item(msg(1, "u1", { content: "hi" })), thinking(2, "before"), fork, thinking(4, "after"), item(msg(5, "b1", { is_bot: true, content: "reply" }))] }),
+    );
+    expectOrder(container, ["hi", "before", "Forked from", "after", "reply"]);
+  });
+
   it("hides the latest compacted marker while compacting is under way", () => {
     installBrowser();
     const items = [compacting(1), item(msg(2, "u1")), compacting(3), thinking(4, "after")];

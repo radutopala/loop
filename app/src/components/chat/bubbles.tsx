@@ -47,6 +47,39 @@ export function RewindMarker({ sessionId }: { sessionId?: string }) {
   );
 }
 
+/**
+ * Where a forked thread's own conversation starts: what came before it was
+ * copied from the channel or thread it was forked from, linked here, and
+ * from the session named here, which the fork no longer writes to.
+ */
+export function ForkMarker({ sessionId, tags }: { sessionId?: string; tags?: Record<string, string> }) {
+  const { colors } = useTheme();
+  const origin = messageOrigin(tags);
+  return (
+    <div data-testid="fork-marker" style={{ ...buildActivityStyle(colors), flexWrap: "wrap" }}>
+      <span style={{ opacity: 0.5 }}>⑂</span>
+      <span style={{ color: colors.textMuted }}>
+        Forked from{" "}
+        {origin ? (
+          <a data-testid="fork-origin" href={origin.href} style={{ color: colors.active, textDecoration: "none" }}>
+            #{origin.name}
+          </a>
+        ) : (
+          "another conversation"
+        )}
+      </span>
+      {sessionId && (
+        <span style={{ color: colors.textMuted }}>
+          · origin session{" "}
+          <code data-testid="fork-origin-session" style={{ fontFamily: fonts.mono, userSelect: "text" }}>
+            {sessionId}
+          </code>
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function CompactingMarker() {
   const { colors } = useTheme();
   const activityStyle = buildActivityStyle(colors);
@@ -1256,6 +1289,9 @@ function renderTimelineEvent(it: TimelineItem, resultsByToolUseID: Map<string, {
   }
   if (it.kind === "rewind") {
     return <RewindMarker key={`rw-${it.id}`} sessionId={it.session_id} />;
+  }
+  if (it.kind === "fork") {
+    return <ForkMarker key={`fk-${it.id}`} sessionId={it.session_id} tags={it.tags} />;
   }
   return null;
 }

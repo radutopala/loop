@@ -104,37 +104,6 @@ func (s *SQLiteStore) IsChannelActive(ctx context.Context, channelID string) (bo
 	return count > 0, nil
 }
 
-// PendingFork is a channel left waiting to fork a session on its next run,
-// as Loop forked before it copied transcripts at fork time.
-type PendingFork struct {
-	ChannelID string
-	DirPath   string
-	Kind      string
-	// From is the session the channel was to fork, and ResumeAt the
-	// transcript entry it was to cut that fork at ("" for all of it).
-	From     string
-	ResumeAt string
-}
-
-// PendingForks returns the channels left waiting to fork a session.
-func (s *SQLiteStore) PendingForks(ctx context.Context) ([]PendingFork, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT channel_id, dir_path, kind, fork_from_session, fork_resume_at FROM channels WHERE fork_pending = 1 ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var forks []PendingFork
-	for rows.Next() {
-		var f PendingFork
-		if err := rows.Scan(&f.ChannelID, &f.DirPath, &f.Kind, &f.From, &f.ResumeAt); err != nil {
-			return nil, err
-		}
-		forks = append(forks, f)
-	}
-	return forks, rows.Err()
-}
-
 // SessionInUse reports whether a channel other than exceptChannelID has
 // sessionID as its session.
 func (s *SQLiteStore) SessionInUse(ctx context.Context, sessionID, exceptChannelID string) (bool, error) {
@@ -146,11 +115,10 @@ func (s *SQLiteStore) SessionInUse(ctx context.Context, sessionID, exceptChannel
 	return n > 0, err
 }
 
-// UpdateSessionID sets the channel's session; a channel waiting to fork
-// one (see PendingForks) no longer is.
+// UpdateSessionID sets the channel's session.
 func (s *SQLiteStore) UpdateSessionID(ctx context.Context, channelID string, sessionID string) error {
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE channels SET session_id = ?, fork_pending = 0, fork_from_session = '', fork_resume_at = '', updated_at = ? WHERE channel_id = ?`,
+		`UPDATE channels SET session_id = ?, updated_at = ? WHERE channel_id = ?`,
 		sessionID, s.nowFunc(), channelID,
 	)
 	return err

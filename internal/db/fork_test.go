@@ -55,31 +55,30 @@ func (s *IntegrationSuite) TestForkAtMessage() {
 
 }
 
-// TestForkFromSessionMigration covers a channel left waiting to fork by a
-// daemon from before forks copied transcripts: the migration moves the
-// session it borrowed to fork_from_session for PendingForks, and storing a
-// session of its own ends the wait.
-func (s *IntegrationSuite) TestForkFromSessionMigration() {
+// TestDropForkPendingMigration covers a channel an older Loop left waiting
+// to fork on its next run: the migration clears the session it borrowed,
+// so it starts fresh instead of writing into its source's, and drops the
+// columns that tracked the wait.
+func (s *IntegrationSuite) TestDropForkPendingMigration() {
 	store, err := NewSQLiteStore(filepath.Join(s.T().TempDir(), "loop.db"))
 	require.NoError(s.T(), err)
 	defer store.Close()
 	ctx := context.Background()
 	for _, ch := range []*Channel{
-		{ChannelID: "pending", Name: "pending", DirPath: "/p", SessionID: "src-1"},
-		{ChannelID: "pending-empty", Name: "pending-empty"},
+		{ChannelID: "pending", Name: "pending", SessionID: "src-1"},
 		{ChannelID: "plain", Name: "plain", SessionID: "own-1"},
 	} {
 		require.NoError(s.T(), store.UpsertChannel(ctx, ch))
 	}
 
 	first := slices.IndexFunc(migrations, func(m migration) bool {
-		return strings.Contains(m.sql, "ADD COLUMN fork_from_session")
+		return strings.Contains(m.sql, "WHERE fork_pending = 1")
 	})
 	require.Positive(s.T(), first)
 	for _, stmt := range []string{
-		`ALTER TABLE channels DROP COLUMN fork_from_session`,
+		`ALTER TABLE channels ADD COLUMN fork_pending INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE channels ADD COLUMN fork_resume_at TEXT NOT NULL DEFAULT ''`,
 		`UPDATE channels SET fork_pending = 1, fork_resume_at = 'uuid-1' WHERE channel_id = 'pending'`,
-		`UPDATE channels SET fork_pending = 1 WHERE channel_id = 'pending-empty'`,
 	} {
 		_, err = store.db.ExecContext(ctx, stmt)
 		require.NoError(s.T(), err)
@@ -88,24 +87,13 @@ func (s *IntegrationSuite) TestForkFromSessionMigration() {
 	require.NoError(s.T(), err)
 	require.NoError(s.T(), RunMigrations(ctx, store.writer))
 
-	forks, err := store.PendingForks(ctx)
-	require.NoError(s.T(), err)
-	require.Equal(s.T(), []PendingFork{
-		{ChannelID: "pending", DirPath: "/p", From: "src-1", ResumeAt: "uuid-1"},
-		{ChannelID: "pending-empty"},
-	}, forks)
-	for id, want := range map[string]string{"pending": "", "pending-empty": "", "plain": "own-1"} {
+	for id, want := range map[string]string{"pending": "", "plain": "own-1"} {
 		ch, err := store.GetChannel(ctx, id)
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), want, ch.SessionID, id)
 	}
-
-	require.NoError(s.T(), store.UpdateSessionID(ctx, "pending", "fork-1"))
-	require.NoError(s.T(), store.UpdateSessionID(ctx, "pending-empty", ""))
-	forks, err = store.PendingForks(ctx)
-	require.NoError(s.T(), err)
-	require.Empty(s.T(), forks)
-	inUse, err := store.SessionInUse(ctx, "fork-1", "other")
-	require.NoError(s.T(), err)
-	require.True(s.T(), inUse)
+	var n int
+	require.NoError(s.T(), store.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('channels') WHERE name IN ('fork_pending', 'fork_resume_at')`).Scan(&n))
+	require.Zero(s.T(), n)
 }

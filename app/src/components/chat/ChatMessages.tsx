@@ -868,9 +868,9 @@ function groupTimelineItems(items: TimelineItem[], queuedMsgIdSet: Set<string>):
       flushBucket();
       out.push({ kind: "message", data: it });
       if (!it.data.is_bot) emitTriggered(it.data.msg_id);
-    } else if (it.kind === "rewind") {
-      // A rewind divides the conversation: it stands alone, never folded
-      // into a run of agent events.
+    } else if (it.kind === "rewind" || it.kind === "fork") {
+      // A rewind or a fork divides the conversation: it stands alone, never
+      // folded into a run of agent events.
       flushBucket();
       out.push({ kind: "agent", items: [it] });
     } else {

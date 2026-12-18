@@ -85,6 +85,8 @@ Hovering a message shows **+fork**, which forks the conversation at that message
 - **At a user message:** the fork stops just before that message, and the message's text is put in the new thread's composer, so you can edit it and send it again. A message that started its session forks into a thread with no session.
 - **Worktree threads:** the fork also gets its own worktree, as with [forking a thread](api.md#post-apithreadsidfork). It starts from the source's current commit, not from the commit at the time of the message.
 
+The new thread gets its own session: a copy of the source's, cut at the message, so the fork and the source never write to the same session file. Its chat opens with the messages up to that point and a **⑂ Forked from** divider that links to the channel or thread it came from (and, for a fork at a message, to that message) and shows the session it was copied from, if there was one. Forking a whole thread from the sidebar adds the same divider.
+
 Only replies that recorded their place in the session can be forked: replies streamed from a run, not a subagent's, and not replies stored before Loop recorded this. A user message can be forked once one of its replies has been recorded; messages a fork or resume imports into a thread keep their place too. If the message can't be forked, the button turns red and says `Fork failed`, with the reason in its tooltip. The fork button is in the chat view, not the Learn view.
 
 ### Rewind to a Message

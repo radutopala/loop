@@ -40,20 +40,28 @@ type TestContext struct {
 	LinkedMessageID int64
 
 	// Entity tracking for cleanup
-	ChannelID                string
-	ChannelDir               string // git repo directory for the current channel
-	TaskID                   string
-	CreatedChannelIDs        []string
-	CreatedThreadIDs         []string
-	CreatedTaskIDs           []string
-	CreatedDirs              []string
-	FakeBinPaths             []string // fake gh/glab installed on the daemon's PATH
-	WorktreeThreadID         string
-	LearnChannelID           string   // hidden learn thread seeded under ChannelID
-	ExplainMsgID             string   // last bot message of a turn seeded in ChannelID
-	AddedUUID                string   // uuid of the message seeded as added to ChannelID's running turn
-	TurnMsgIDs               []string // last bot message of each turn seeded in ChannelID, in order
-	ExplainChannelID         string   // hidden explain thread seeded under ChannelID
+	ChannelID         string
+	ChannelDir        string // git repo directory for the current channel
+	TaskID            string
+	CreatedChannelIDs []string
+	CreatedThreadIDs  []string
+	CreatedTaskIDs    []string
+	CreatedDirs       []string
+	FakeBinPaths      []string // fake gh/glab installed on the daemon's PATH
+	WorktreeThreadID  string
+	LearnChannelID    string   // hidden learn thread seeded under ChannelID
+	ExplainMsgID      string   // last bot message of a turn seeded in ChannelID
+	AddedUUID         string   // uuid of the message seeded as added to ChannelID's running turn
+	TurnMsgIDs        []string // last bot message of each turn seeded in ChannelID, in order
+	// SeededTurns are the turns seeded in a session in ChannelID, in order,
+	// for writeSessionTranscript.
+	SeededTurns []seededTurn
+	// SourceSessionID is the session writeSessionTranscript put ChannelID
+	// on, and CreatedTranscripts the transcripts it and the checks of its
+	// copies found, removed after the scenario.
+	SourceSessionID          string
+	CreatedTranscripts       []string
+	ExplainChannelID         string // hidden explain thread seeded under ChannelID
 	WorktreePath             string
 	CreatedShortcutNames     []string
 	CreatedBashShortcutNames []string
@@ -188,6 +196,10 @@ func (tc *TestContext) cleanup() {
 	}
 
 	for _, p := range tc.FakeBinPaths {
+		os.Remove(p) //nolint:errcheck
+	}
+
+	for _, p := range tc.CreatedTranscripts {
 		os.Remove(p) //nolint:errcheck
 	}
 

@@ -615,15 +615,15 @@ func (s *SQLiteStore) InsertAgentEvent(ctx context.Context, evt *Message) error 
 	evt.IsProcessed = true
 	result, err := s.db.ExecContext(ctx,
 		`INSERT INTO messages (chat_id, channel_id, msg_id, author_id, author_name, content, is_bot, is_processed, trigger_msg_id, created_at,
-		                       kind, chain_position, tool_use_id, tool_name, is_error, container_id, session_id)
+		                       kind, chain_position, tool_use_id, tool_name, is_error, container_id, session_id, tags)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		         COALESCE((SELECT MAX(chain_position) FROM messages WHERE channel_id = ?), 0) + 1,
-		         ?, ?, ?, ?, ?)`,
+		         ?, ?, ?, ?, ?, ?)`,
 		evt.ChatID, evt.ChannelID, evt.MsgID, evt.AuthorID, evt.AuthorName, evt.Content,
 		boolToInt(evt.IsBot), boolToInt(evt.IsProcessed), evt.TriggerMsgID, evt.CreatedAt,
 		string(evt.Kind),
 		evt.ChannelID,
-		evt.ToolUseID, evt.ToolName, boolToInt(evt.IsError), evt.ContainerID, evt.SessionID,
+		evt.ToolUseID, evt.ToolName, boolToInt(evt.IsError), evt.ContainerID, evt.SessionID, encodeTags(evt.Tags),
 	)
 	if err != nil {
 		return err

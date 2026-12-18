@@ -504,6 +504,8 @@ Forks a thread: creates a sibling thread that continues the source thread's conv
 
 For **worktree threads**, the fork additionally creates a new git worktree branched from whatever the source worktree has checked out: its current branch, whatever it's named, or its commit when HEAD is detached. It starts from the committed state; uncommitted changes stay behind. The new thread's `base_branch` is set to that branch (or commit) so its diff shows only the fork's own delta. The source's transcript is copied from the source worktree's own Claude project dir (a worktree thread's transcripts live there, not under the parent channel's) into the new worktree's, and its history is imported from there. When the source has no session, or its transcript is gone, the fork starts with no session rather than the parent channel's.
 
+The fork also gets a `fork` item in its [timeline](#get-apichannelsidtimeline), right after any imported history: its `tags` name the source thread, and its `session_id` is the source's session, when it had one, so the chat can show where the fork came from.
+
 **Response (201):**
 ```json
 { "thread_id": "abc123", "worktree_path": "/path/to/.worktrees/wt-1a2b" }
@@ -520,7 +522,7 @@ Forks a channel's or thread's conversation at one of its messages: like [`POST /
 - **Agent reply:** the reply must record where it sits in its session's transcript; such messages carry `"forkable": true` in the message list, the timeline and `message.created` events. The new thread gets its own copy of the reply's session, cut after the reply's transcript entry, so it keeps the reply and drops everything after it. See [Orchestrator: Fork at a turn](orchestrator.md#fork-at-a-turn).
 - **User message:** Claude Code doesn't report a prompt's uuid, so Loop finds it when the message's run ends: it walks the transcript back through `parentUuid` from the run's first reply that records a uuid to the prompt, and records the prompt's uuid on the message. The fork cuts at the entry before the prompt. A message from before Loop recorded prompts is located the same way at fork time, from its first reply that records a uuid. When the prompt started its session, the new thread starts with no session. Either way, the response's `prompt` is the message's text, for the composer to offer again.
 
-The history up to the cut is imported into the new thread for display. Worktree threads also get a new worktree, as in the thread fork.
+The history up to the cut is imported into the new thread for display, followed by a `fork` timeline item as in the thread fork, whose `tags` also carry the forked message's row id as `origin_message` when the message is the source channel's own. Worktree threads also get a new worktree, as in the thread fork.
 
 **Response (201):**
 ```json
@@ -1241,12 +1243,13 @@ List the channel's interleaved timeline — chat messages plus persisted agent e
 
 | Field                    | Type     | Description |
 |--------------------------|----------|-------------|
-| `items[].kind`           | string   | One of `"message"`, `"thinking"`, `"tool_use"`, `"tool_result"`, `"compacting"`, `"rewind"` |
+| `items[].kind`           | string   | One of `"message"`, `"thinking"`, `"tool_use"`, `"tool_result"`, `"compacting"`, `"rewind"`, `"fork"` |
 | `items[].position`       | int64    | Per-channel monotonic chain position. `0` for legacy rows that pre-date the timeline feature. |
 | `items[].id`             | int64    | Row id; used as a stable tiebreaker for cursor pagination |
 | `items[].data`           | object   | Present when `kind == "message"`; same shape as `/messages` rows (`id`, `channel_id`, `msg_id`, `author_id`, `author_name`, `content`, `is_bot`, `is_processed`, `trigger_msg_id`, `created_at`) |
 | `items[].text`           | string   | Present when `kind ∈ {"thinking", "tool_result"}`. Capped at 8 KiB inline; the full content was truncated server-side at the same cap when the run wrote it. For `"rewind"`, the `msg_id` the conversation was [rewound to](#post-apichannelsidmessagesmsgidrewind). |
-| `items[].session_id`     | string   | Present when `kind == "rewind"` and the channel had a session: the session it held before the rewind. |
+| `items[].session_id`     | string   | Present when `kind == "rewind"` and the channel had a session: the session it held before the rewind. For `"fork"`, the session the thread was [forked](#post-apithreadsidfork) from. |
+| `items[].tags`           | object   | Present on `"fork"` items: `origin_channel` and `origin_channel_name`, the channel or thread it was forked from, and for a [fork at a message](#post-apichannelsidmessagesmsgidfork) `origin_message`, that message's row id. |
 | `items[].truncated`      | bool     | `true` when the row's content was truncated to fit the inline cap |
 | `items[].tool_use_id`    | string   | Pairs `tool_use` rows with their matching `tool_result` row (and matching live `tool.use` / `tool.result` events) |
 | `items[].tool_name`      | string   | Present on `tool_use` rows |

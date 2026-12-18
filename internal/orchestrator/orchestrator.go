@@ -455,9 +455,6 @@ func (o *Orchestrator) SetWorkflowEngine(we WorkflowEngine) {
 
 // Start registers handlers, slash commands, and starts the bot and scheduler.
 func (o *Orchestrator) Start(ctx context.Context) error {
-	// Before anything can run: a channel waiting to fork must hold its copy.
-	o.finishPendingForks(ctx)
-
 	o.bot.OnMessage(o.HandleMessage)
 	o.bot.OnInteraction(o.HandleInteraction)
 	o.bot.OnChannelDelete(o.HandleChannelDelete)

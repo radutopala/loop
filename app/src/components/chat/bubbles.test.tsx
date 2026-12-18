@@ -256,6 +256,20 @@ describe("renderTimelineItem", () => {
     expect(screen.queryByTestId("rewind-old-session")).toBeNull();
   });
 
+  it("renders a fork marker linking to where it came from, with its session", () => {
+    renderItem({ kind: "fork", position: 1, id: 1, session_id: "sess-src", tags: { origin_channel: "t1", origin_channel_name: "research", origin_message: "42" } });
+    expect(screen.getByTestId("fork-marker").textContent).toContain("Forked from #research");
+    expect(screen.getByTestId("fork-origin").getAttribute("href")).toContain("t1/42");
+    expect(screen.getByTestId("fork-origin-session").textContent).toBe("sess-src");
+  });
+
+  it("renders a fork marker without an origin or a session", () => {
+    renderItem({ kind: "fork", position: 1, id: 1 });
+    expect(screen.getByTestId("fork-marker").textContent).toContain("Forked from another conversation");
+    expect(screen.queryByTestId("fork-origin")).toBeNull();
+    expect(screen.queryByTestId("fork-origin-session")).toBeNull();
+  });
+
   it("renders a compacting marker", () => {
     renderItem({ kind: "compacting", position: 1, id: 1 });
     expect(screen.getByText("Compacted context")).toBeTruthy();

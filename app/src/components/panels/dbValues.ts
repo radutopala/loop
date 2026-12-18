@@ -36,7 +36,7 @@ export const MAX_COLUMN_WIDTH = 400;
  * A column's starting width: wide enough for its header (name and type)
  * and the longest value among the first rows, within the grid's bounds.
  */
-export function columnWidth(name: string, type: string, rows: DbValue[][], index: number): number {
+export function columnWidth(name: string, type: string | undefined, rows: DbValue[][], index: number): number {
   // The header's type label is smaller and set apart from the name.
   let chars = name.length + (type ? Math.ceil(type.length * 0.85) + 1 : 0);
   const sample = Math.min(rows.length, WIDTH_SAMPLE);

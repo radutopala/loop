@@ -85,6 +85,10 @@ func registerBackendSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^the current channel has "([^"]*)" added to its running turn$`, tc.seedAddedMessage)
 	ctx.Step(`^the agent takes in the added message$`, tc.takeAddedMessage)
 	ctx.Step(`^the current channel has a finished turn "([^"]*)" replying "([^"]*)" in session "([^"]*)"$`, tc.seedTurnInSession)
+	ctx.Step(`^the current channel is on session "([^"]*)", whose transcript holds its turns and then "([^"]*)" replying "([^"]*)"$`, tc.writeSessionTranscript)
+	ctx.Step(`^the current channel's fork is on a session of its own, cut at the last seeded reply$`, tc.assertForkCutAtReply)
+	ctx.Step(`^the current channel is on a new session, cut at the last seeded reply$`, tc.assertRewoundCutAtReply)
+	ctx.Step(`^the current channel is still on session "([^"]*)"$`, tc.assertOnSession)
 	ctx.Step(`^the current channel's learn passes review turns (\d+) and (\d+), and none is superseded$`, tc.assertLearnPassesPerTurn)
 	ctx.Step(`^the turn has an explanation:$`, tc.seedExplanation)
 	ctx.Step(`^the current channel becomes its side chat$`, tc.useSideChat)
@@ -1766,9 +1770,15 @@ func (tc *TestContext) seedTurn(prompt, reply, sessionID string) error {
 	}
 	defer sqlDB.Close()
 	store := db.NewSQLiteStoreFromDB(sqlDB)
+	// A run's messages belong to the channel's chat.
+	ch, err := store.GetChannel(context.Background(), tc.ChannelID)
+	if err != nil || ch == nil {
+		return fmt.Errorf("looking up channel %s: %v", tc.ChannelID, err)
+	}
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
 	now := time.Now().UTC()
 	user := &db.Message{
+		ChatID:      ch.ID,
 		ChannelID:   tc.ChannelID,
 		MsgID:       "explain-bdd-prompt-" + suffix,
 		AuthorID:    "user",
@@ -1781,6 +1791,7 @@ func (tc *TestContext) seedTurn(prompt, reply, sessionID string) error {
 		return fmt.Errorf("inserting the turn's prompt: %w", err)
 	}
 	bot := &db.Message{
+		ChatID:       ch.ID,
 		ChannelID:    tc.ChannelID,
 		MsgID:        "explain-bdd-reply-" + suffix,
 		AuthorID:     "bot",
@@ -1794,6 +1805,9 @@ func (tc *TestContext) seedTurn(prompt, reply, sessionID string) error {
 	if sessionID != "" {
 		bot.SessionID = sessionID
 		bot.TranscriptUUID = "bdd-uuid-" + suffix
+	}
+	if sessionID != "" {
+		tc.SeededTurns = append(tc.SeededTurns, seededTurn{prompt: prompt, reply: reply, uuid: bot.TranscriptUUID})
 	}
 	if err := store.InsertMessage(context.Background(), bot); err != nil {
 		return fmt.Errorf("inserting the turn's reply: %w", err)

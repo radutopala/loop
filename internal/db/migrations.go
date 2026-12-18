@@ -801,11 +801,13 @@ var migrations = []migration{
 	// by is_running. Without an index it scanned the whole table while
 	// holding the writer, which blocked every write behind it.
 	sqlMigration(`CREATE INDEX IF NOT EXISTS idx_messages_running ON messages(is_running) WHERE is_running = 1`),
-	// fork_from_session is the session a fork_pending channel was to fork,
-	// kept apart from session_id for PendingForks, which makes the fork
-	// when Loop starts: forks now copy the transcript when they're made.
-	sqlMigration(`ALTER TABLE channels ADD COLUMN fork_from_session TEXT NOT NULL DEFAULT ''`),
-	sqlMigration(`UPDATE channels SET fork_from_session = session_id, session_id = '' WHERE fork_pending = 1 AND session_id != ''`),
+	// Forks now copy the transcript when they're made, so nothing waits to
+	// fork on its next run. A thread an older Loop left waiting still holds
+	// the session it borrowed from its source, which resuming would write
+	// into, so it starts fresh instead.
+	sqlMigration(`UPDATE channels SET session_id = '' WHERE fork_pending = 1`),
+	sqlMigration(`ALTER TABLE channels DROP COLUMN fork_pending`),
+	sqlMigration(`ALTER TABLE channels DROP COLUMN fork_resume_at`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

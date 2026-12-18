@@ -452,7 +452,6 @@ func (s *OrchestratorSuite) TestStart() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			s.SetupTest()
-			s.store.On("PendingForks", s.ctx).Return([]db.PendingFork(nil), nil).Once()
 			s.bot.On("OnMessage", mock.Anything).Return()
 			s.bot.On("OnInteraction", mock.Anything).Return()
 			s.bot.On("OnChannelDelete", mock.Anything).Return()

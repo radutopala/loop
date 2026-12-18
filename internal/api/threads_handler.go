@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/radutopala/loop/internal/bot"
@@ -311,6 +312,11 @@ type forkPoint struct {
 	ResumeAt string
 	// Prompt is returned to the caller as forkThreadResponse.Prompt.
 	Prompt string
+	// From is the channel or thread forked, and FromMsgID the id of the
+	// message in it forked at (0 for a whole thread), for the fork's chat
+	// to show where it came from.
+	From      *db.Channel
+	FromMsgID int64
 }
 
 // handleForkThread creates a sibling of the given thread that continues its
@@ -341,7 +347,7 @@ func (s *Server) handleForkThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	at := forkPoint{SessionID: src.SessionID}
+	at := forkPoint{SessionID: src.SessionID, From: src}
 	if src.Worktree {
 		s.forkWorktreeThread(w, r, src, at)
 		return
@@ -383,7 +389,36 @@ func (s *Server) giveForkSession(ctx context.Context, threadID string, at forkPo
 		return err
 	}
 	s.importSessionMessagesFrom(ctx, dstDir, threadID, sessionID)
+	s.markFork(ctx, threadID, at)
 	return nil
+}
+
+// markFork records in fork threadID's chat, after its imported history,
+// where it was forked from. It's only for the chat to show; the fork
+// stands without it.
+func (s *Server) markFork(ctx context.Context, threadID string, at forkPoint) {
+	thread, err := s.store.GetChannel(ctx, threadID)
+	if err != nil || thread == nil {
+		s.logger.Warn("recording the fork in the chat", "error", err, "channel_id", threadID)
+		return
+	}
+	tags := map[string]string{
+		bot.TagOriginChannel:     at.From.ChannelID,
+		bot.TagOriginChannelName: at.From.Name,
+	}
+	if at.FromMsgID > 0 {
+		tags[bot.TagOriginMessage] = strconv.FormatInt(at.FromMsgID, 10)
+	}
+	if err := s.store.InsertAgentEvent(ctx, &db.Message{
+		ChatID:    thread.ID,
+		ChannelID: threadID,
+		Kind:      db.MessageKindFork,
+		SessionID: at.SessionID,
+		Tags:      tags,
+		CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		s.logger.Warn("recording the fork in the chat", "error", err, "channel_id", threadID)
+	}
 }
 
 // giveParentSession gives new thread ch in dstDir, a worktree, its own

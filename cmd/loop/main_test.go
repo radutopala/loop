@@ -586,7 +586,6 @@ func (s *MainSuite) setupServeMocks() *serveMocks {
 	m.store.On("ListWorkflowRunsByStatus", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	m.store.On("ListChannels", mock.Anything).Return(nil, nil).Maybe()
 	m.store.On("ResetStaleRunningTasks", mock.Anything).Return(int64(0), nil).Maybe()
-	m.store.On("PendingForks", mock.Anything).Return(([]db.PendingFork)(nil), nil).Maybe()
 	m.store.On("ResetStaleRunningMessages", mock.Anything).Return(([]db.StaleRunningMessage)(nil), nil).Maybe()
 	m.store.On("FailInterruptedExplanations", mock.Anything).Return(int64(0), nil).Maybe()
 	m.store.On("FailInterruptedLearnPasses", mock.Anything).Return(int64(0), nil).Maybe()

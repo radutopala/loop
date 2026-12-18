@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,6 +23,7 @@ func (s *ServerSuite) TestForkThread_Plain() {
 	s.threads.On("CreateThread", mock.Anything, "ch1", "research (fork)", "", "").Return("t2", nil)
 	s.forker.On("Fork", "/proj", "sess-1", "/proj", "").Return("sess-2", nil)
 	s.store.On("UpdateSessionID", mock.Anything, "t2", "sess-2").Return(nil)
+	s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(nil)
 	// The copy's history import finds no file on disk, harmlessly.
 	s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{ChannelID: "ch1", DirPath: "/proj"}, nil).Maybe()
 	s.store.On("GetChannel", mock.Anything, "t2").Return(&db.Channel{ChannelID: "t2", ParentID: "ch1"}, nil).Maybe()
@@ -35,6 +37,45 @@ func (s *ServerSuite) TestForkThread_Plain() {
 	require.Empty(s.T(), resp.WorktreePath)
 	s.threads.AssertExpectations(s.T())
 	s.store.AssertCalled(s.T(), "UpdateSessionID", mock.Anything, "t2", "sess-2")
+	// The fork's chat says where it came from: the thread and its session.
+	s.store.AssertCalled(s.T(), "InsertAgentEvent", mock.Anything, mock.MatchedBy(func(m *db.Message) bool {
+		return m.ChannelID == "t2" && m.Kind == db.MessageKindFork && m.SessionID == "sess-1" &&
+			maps.Equal(m.Tags, map[string]string{"origin_channel": "t1", "origin_channel_name": "research"})
+	}))
+}
+
+// TestForkThread_MarkFails: the marker is only for show, so a fork whose
+// marker can't be written, or whose thread is gone by then, still succeeds.
+func (s *ServerSuite) TestForkThread_MarkFails() {
+	tests := []struct {
+		name   string
+		lookup error // the marker's look-up of the fork, after placeFork's
+		insert error
+	}{
+		{name: "insert fails", insert: errors.New("db")},
+		{name: "lookup fails", lookup: errors.New("db")},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.store.On("GetChannel", mock.Anything, "t1").Return(&db.Channel{
+				ChannelID: "t1", ParentID: "ch1", Name: "research",
+			}, nil)
+			s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{ChannelID: "ch1", DirPath: "/proj"}, nil)
+			thread := &db.Channel{ID: 9, ChannelID: "t2", ParentID: "ch1"}
+			s.store.On("GetChannel", mock.Anything, "t2").Return(thread, nil).Once()
+			s.store.On("GetChannel", mock.Anything, "t2").Return(thread, tc.lookup)
+			s.threads.On("CreateThread", mock.Anything, "ch1", "research (fork)", "", "").Return("t2", nil)
+			s.store.On("UpdateSessionID", mock.Anything, "t2", "").Return(nil)
+			s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(tc.insert).Maybe()
+
+			rec := s.testRequest("POST", "/api/threads/t1/fork", "")
+			require.Equal(s.T(), http.StatusCreated, rec.Code)
+			if tc.lookup != nil {
+				s.store.AssertNotCalled(s.T(), "InsertAgentEvent", mock.Anything, mock.Anything)
+			}
+		})
+	}
 }
 
 // TestForkThread_CopyFails: a transcript Claude Code has pruned can't be
@@ -48,6 +89,7 @@ func (s *ServerSuite) TestForkThread_CopyFails() {
 	s.threads.On("CreateThread", mock.Anything, "ch1", "research (fork)", "", "").Return("t2", nil)
 	s.forker.On("Fork", "/proj", "sess-pruned", "/proj", "").Return("", errors.New("no transcript"))
 	s.store.On("UpdateSessionID", mock.Anything, "t2", "").Return(nil)
+	s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(nil)
 
 	rec := s.testRequest("POST", "/api/threads/t1/fork", "")
 	require.Equal(s.T(), http.StatusCreated, rec.Code)
@@ -62,6 +104,7 @@ func (s *ServerSuite) TestForkThread_PlainWithoutSessionSkipsCopy() {
 	s.store.On("GetChannel", mock.Anything, "t2").Return(&db.Channel{ChannelID: "t2", ParentID: "ch1"}, nil)
 	s.threads.On("CreateThread", mock.Anything, "ch1", "research (fork)", "", "").Return("t2", nil)
 	s.store.On("UpdateSessionID", mock.Anything, "t2", "").Return(nil)
+	s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(nil)
 
 	rec := s.testRequest("POST", "/api/threads/t1/fork", "")
 	require.Equal(s.T(), http.StatusCreated, rec.Code)
@@ -109,6 +152,7 @@ func (s *ServerSuite) TestForkThread_NestedSource() {
 	})).Return(nil)
 	s.forker.On("Fork", wt.DirPath, "sess-1", wt.DirPath, "").Return("sess-2", nil)
 	s.store.On("UpdateSessionID", mock.Anything, "t2", "sess-2").Return(nil)
+	s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(nil)
 	s.sys.On("Open", mock.Anything).Return(nil, os.ErrNotExist).Maybe()
 
 	rec := s.testRequest("POST", "/api/threads/t1/fork", "")
@@ -180,6 +224,7 @@ func (s *ServerSuite) TestForkThread_Worktree() {
 	s.store.On("GetChannel", mock.Anything, "wt2").Return(&db.Channel{ChannelID: "wt2", ParentID: "ch1", Active: true}, nil)
 	s.forker.On("Fork", dir+"/.worktrees/src-wt", "sess-1", mock.Anything, "").Return("sess-2", nil)
 	s.store.On("UpdateSessionID", mock.Anything, "wt2", "sess-2").Return(nil)
+	s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(nil)
 	upserted := make(chan *db.Channel, 1)
 	s.store.On("UpsertChannel", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		select {
@@ -321,6 +366,7 @@ func (s *ServerSuite) TestForkThread_WorktreeCheckedOutRef() {
 				upserted <- args.Get(1).(*db.Channel)
 			}).Return(nil)
 			s.store.On("UpdateSessionID", mock.Anything, "wt2", "").Return(nil)
+			s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(nil)
 
 			rec := s.testRequest("POST", "/api/threads/wt1/fork", "")
 			require.Equal(s.T(), http.StatusCreated, rec.Code, rec.Body.String())
@@ -394,6 +440,7 @@ func (s *ServerSuite) TestForkThread_WorktreeSessionNotCopied() {
 	s.store.On("GetChannel", mock.Anything, "wt2").Return(&db.Channel{ChannelID: "wt2", ParentID: "ch1", Active: true, SessionID: "sess-channel"}, nil)
 	s.store.On("UpsertChannel", mock.Anything, mock.Anything).Return(nil)
 	s.store.On("UpdateSessionID", mock.Anything, "wt2", "").Return(nil)
+	s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(nil)
 
 	rec := s.testRequest("POST", "/api/threads/wt1/fork", "")
 	require.Equal(s.T(), http.StatusCreated, rec.Code, rec.Body.String())

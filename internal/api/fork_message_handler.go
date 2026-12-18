@@ -68,7 +68,7 @@ func (s *Server) handleForkAtMessage(w http.ResponseWriter, r *http.Request) {
 	if src.Worktree && src.ParentID != "" {
 		at, err := s.forkPointAt(ctx, src.DirPath, msg)
 		if !writeForkPointError(w, err) {
-			s.forkWorktreeThread(w, r, src, at)
+			s.forkWorktreeThread(w, r, src, forkedFrom(at, src, msg))
 		}
 		return
 	}
@@ -93,6 +93,7 @@ func (s *Server) handleForkAtMessage(w http.ResponseWriter, r *http.Request) {
 	if writeForkPointError(w, err) {
 		return
 	}
+	at = forkedFrom(at, src, msg)
 
 	newID, err := s.threads.CreateThread(ctx, parentID, src.Name+" (fork)", "", "")
 	if err != nil {
@@ -166,6 +167,17 @@ func (s *Server) forkPointAt(ctx context.Context, projectDir string, msg *db.Mes
 	return at, nil
 }
 
+// forkedFrom returns at, forked at msg in src, for the fork's chat to link
+// back to. A side chat's message is linked as its base channel only: the
+// side chat has no place in the sidebar to go to.
+func forkedFrom(at forkPoint, src *db.Channel, msg *db.Message) forkPoint {
+	at.From = src
+	if msg.ChannelID == src.ChannelID {
+		at.FromMsgID = msg.ID
+	}
+	return at
+}
+
 type rewindResponse struct {
 	// Deferred reports that a run is in progress and the rewind waits for
 	// its end.
@@ -227,7 +239,7 @@ func (s *Server) handleRewindAtMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	// The marker is only for the chat to show; the rewind stands without it.
 	if err := s.store.InsertAgentEvent(ctx, &db.Message{
-		ChatID:    msg.ChatID,
+		ChatID:    ch.ID,
 		ChannelID: channelID,
 		Kind:      db.MessageKindRewind,
 		Content:   msg.MsgID,

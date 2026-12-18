@@ -12,7 +12,7 @@ import (
 )
 
 func (s *ServerSuite) TestRewindAtMessage() {
-	ch := &db.Channel{ChannelID: "ch1", Name: "research", DirPath: "/proj", SessionID: "sess-old"}
+	ch := &db.Channel{ID: 3, ChannelID: "ch1", Name: "research", DirPath: "/proj", SessionID: "sess-old"}
 	tests := []struct {
 		name      string
 		msg       *db.Message
@@ -64,7 +64,7 @@ func (s *ServerSuite) TestRewindAtMessage() {
 			}
 			switcher.On("RewindSession", mock.Anything, "ch1", tc.wantAt.SessionID, tc.wantAt.ResumeAt).Return(tc.deferred, nil)
 			s.store.On("InsertAgentEvent", mock.Anything, mock.MatchedBy(func(m *db.Message) bool {
-				return m.ChatID == 7 && m.ChannelID == "ch1" && m.Kind == db.MessageKindRewind && m.Content == tc.msg.MsgID && m.SessionID == "sess-old" && !m.CreatedAt.IsZero()
+				return m.ChatID == 3 && m.ChannelID == "ch1" && m.Kind == db.MessageKindRewind && m.Content == tc.msg.MsgID && m.SessionID == "sess-old" && !m.CreatedAt.IsZero()
 			})).Return(tc.markerErr)
 
 			rec := s.testRequest("POST", "/api/channels/ch1/messages/"+tc.msg.MsgID+"/rewind", "")

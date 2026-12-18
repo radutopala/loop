@@ -60,6 +60,7 @@ func (s *StoreSuite) TestInsertMessageErrors() {
 	s.mock.ExpectQuery(`SELECT chain_position FROM messages WHERE id`).WithArgs(int64(99)).WillReturnError(sql.ErrConnDone)
 	err = s.store.InsertMessage(context.Background(), &Message{ChatID: 1, ChannelID: "ch1", MsgID: "msg1", AuthorID: "u1", CreatedAt: time.Now().UTC()})
 	require.Error(s.T(), err)
+	require.NoError(s.T(), s.mock.ExpectationsWereMet())
 }
 
 func (s *StoreSuite) TestMarkMessagesProcessed() {
@@ -564,10 +565,11 @@ func (s *StoreSuite) TestInsertAgentEvent() {
 		CreatedAt:     now,
 		ContainerID:   "ctr-1",
 		SessionID:     "sess-1",
+		Tags:          map[string]string{"origin_channel": "ch0"},
 	}
 	s.mock.ExpectExec(`INSERT INTO messages`).
 		WithArgs(int64(1), "ch1", "uuid-tu", "", "agent", "", 1, 1, "trig-1", now,
-			"tool_use", "ch1", "toolu_42", "", 0, "ctr-1", "sess-1").
+			"tool_use", "ch1", "toolu_42", "", 0, "ctr-1", "sess-1", `{"origin_channel":"ch0"}`).
 		WillReturnResult(sqlmock.NewResult(123, 1))
 	s.mock.ExpectQuery(`SELECT chain_position FROM messages WHERE id = \?`).
 		WithArgs(int64(123)).
@@ -590,7 +592,7 @@ func (s *StoreSuite) TestInsertAgentEventExecError() {
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
-		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 	}
 	s.mock.ExpectExec(`INSERT INTO messages`).WithArgs(anyArgs...).WillReturnError(sql.ErrConnDone)
 
@@ -607,7 +609,7 @@ func (s *StoreSuite) TestInsertAgentEventLastInsertIDError() {
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
-		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 	}
 	s.mock.ExpectExec(`INSERT INTO messages`).WithArgs(anyArgs...).WillReturnResult(sqlmock.NewErrorResult(sql.ErrConnDone))
 
@@ -624,7 +626,7 @@ func (s *StoreSuite) TestInsertAgentEventChainPositionReadbackError() {
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
-		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 	}
 	s.mock.ExpectExec(`INSERT INTO messages`).WithArgs(anyArgs...).WillReturnResult(sqlmock.NewResult(99, 1))
 	s.mock.ExpectQuery(`SELECT chain_position FROM messages WHERE id = \?`).
@@ -650,7 +652,7 @@ func (s *StoreSuite) TestInsertAgentEventGeneratesSyntheticMsgID() {
 	}
 	s.mock.ExpectExec(`INSERT INTO messages`).
 		WithArgs(int64(0), "ch1", expectedMsgID, "", "agent", "", 1, 1, "", fixedTime,
-			"tool_result", "ch1", "toolu_synth", "", 0, "", "").
+			"tool_result", "ch1", "toolu_synth", "", 0, "", "", "").
 		WillReturnResult(sqlmock.NewResult(55, 1))
 	s.mock.ExpectQuery(`SELECT chain_position FROM messages WHERE id = \?`).
 		WithArgs(int64(55)).

@@ -208,7 +208,6 @@ func (s *OrchestratorSuite) TestMaybeLearnStarts() {
 		return d.Content == trigger.Content
 	}))
 	eb.AssertCalled(s.T(), "BroadcastLearnStarted", "ch1", created.ChannelID)
-	s.store.AssertNotCalled(s.T(), "MarkSessionForkPending", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // TestMaybeLearnQueuesUnrecorded covers a pass that can't be recorded: its
@@ -661,7 +660,6 @@ func (s *OrchestratorSuite) TestLearnTurnStarts() {
 			s.store.AssertExpectations(s.T())
 			eb.AssertCalled(s.T(), "BroadcastLearnPass", row)
 			eb.AssertCalled(s.T(), "BroadcastLearnStarted", "ch1", "learn-1")
-			s.store.AssertNotCalled(s.T(), "MarkSessionForkPending", mock.Anything, mock.Anything, mock.Anything)
 			s.store.AssertNotCalled(s.T(), "UpdateLearnPass", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}

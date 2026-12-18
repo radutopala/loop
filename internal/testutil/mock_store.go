@@ -61,12 +61,6 @@ func (m *MockStore) UpdateSessionID(ctx context.Context, channelID string, sessi
 	return m.Called(ctx, channelID, sessionID).Error(0)
 }
 
-func (m *MockStore) PendingForks(ctx context.Context) ([]db.PendingFork, error) {
-	args := m.Called(ctx)
-	forks, _ := args.Get(0).([]db.PendingFork)
-	return forks, args.Error(1)
-}
-
 func (m *MockStore) SessionInUse(ctx context.Context, sessionID, exceptChannelID string) (bool, error) {
 	args := m.Called(ctx, sessionID, exceptChannelID)
 	return args.Bool(0), args.Error(1)

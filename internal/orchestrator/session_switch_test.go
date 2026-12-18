@@ -230,34 +230,3 @@ func (s *OrchestratorSuite) TestCopySession() {
 		})
 	}
 }
-
-// TestFinishPendingForks copies the sessions an older Loop left waiting to
-// fork: cut where they asked, whole for hidden threads, and dropped when
-// they can't be copied or have no source.
-func (s *OrchestratorSuite) TestFinishPendingForks() {
-	s.store.On("PendingForks", s.ctx).Return([]db.PendingFork{
-		{ChannelID: "t1", DirPath: "/work", From: "sess-1", ResumeAt: "a-2"},
-		{ChannelID: "l1", DirPath: "/work", Kind: db.ChannelKindLearn, From: "sess-1", ResumeAt: "a-2"},
-		{ChannelID: "t2", DirPath: "/work", From: "sess-gone"},
-		{ChannelID: "t3", DirPath: "/work"},
-	}, nil).Once()
-	s.forker.On("Fork", "/work", "sess-1", "/work", "a-2").Return("sess-cut", nil).Once()
-	s.forker.On("Fork", "/work", "sess-1", "/work", "").Return("sess-whole", nil).Once()
-	s.forker.On("Fork", "/work", "sess-gone", "/work", "").Return("", errors.New("no transcript")).Once()
-	s.store.On("UpdateSessionID", s.ctx, "t1", "sess-cut").Return(nil).Once()
-	s.store.On("UpdateSessionID", s.ctx, "l1", "sess-whole").Return(nil).Once()
-	s.store.On("UpdateSessionID", s.ctx, "t2", "").Return(errors.New("db")).Once()
-	s.store.On("UpdateSessionID", s.ctx, "t3", "").Return(nil).Once()
-
-	s.orch.finishPendingForks(s.ctx)
-
-	s.store.AssertExpectations(s.T())
-	s.forker.AssertExpectations(s.T())
-}
-
-// TestFinishPendingForksListError: a failed listing is only logged.
-func (s *OrchestratorSuite) TestFinishPendingForksListError() {
-	s.store.On("PendingForks", s.ctx).Return([]db.PendingFork(nil), errors.New("db")).Once()
-	s.orch.finishPendingForks(s.ctx)
-	s.store.AssertNotCalled(s.T(), "UpdateSessionID", mock.Anything, mock.Anything, mock.Anything)
-}

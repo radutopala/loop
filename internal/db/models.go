@@ -188,6 +188,12 @@ const (
 	// MessageKindRewind marks where the user rewound the conversation; its
 	// Content is the msg_id of the message it was rewound to.
 	MessageKindRewind MessageKind = "rewind"
+	// MessageKindFork marks where a forked thread's own conversation
+	// starts. Its SessionID is the session it was forked from, and its Tags
+	// name the channel or thread it was forked from (origin_channel,
+	// origin_channel_name) and, for a fork at a message, that message
+	// (origin_message).
+	MessageKindFork MessageKind = "fork"
 )
 
 // Message represents either a chat message or an agent event row. Agent event

@@ -54,7 +54,7 @@ describe("objectTip", () => {
         columns: [
           { name: "id", type: "INTEGER", pk: 1, not_null: true },
           { name: "tag", type: "TEXT", pk: 0, not_null: false },
-          { name: "owner", type: "", pk: 0, not_null: false },
+          { name: "owner", pk: 0, not_null: false },
         ],
         foreign_keys: [
           { from: "tag", table: "tags", to: "name" },
