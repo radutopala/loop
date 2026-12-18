@@ -26,6 +26,7 @@ import (
 func (s *ServerSuite) TestCreateThreadSuccess() {
 	s.threads.On("CreateThread", mock.Anything, "ch-1", "my-thread", "", "").
 		Return("thread-1", nil)
+	s.store.On("GetChannel", mock.Anything, "thread-1").Return(nil, nil).Maybe()
 
 	rec := s.testRequest("POST", "/api/threads", `{"channel_id":"ch-1","name":"my-thread"}`)
 
@@ -40,6 +41,7 @@ func (s *ServerSuite) TestCreateThreadSuccess() {
 func (s *ServerSuite) TestCreateThreadSuccessWithAuthorID() {
 	s.threads.On("CreateThread", mock.Anything, "ch-1", "my-thread", "user-42", "").
 		Return("thread-1", nil)
+	s.store.On("GetChannel", mock.Anything, "thread-1").Return(nil, nil).Maybe()
 
 	rec := s.testRequest("POST", "/api/threads", `{"channel_id":"ch-1","name":"my-thread","author_id":"user-42"}`)
 
@@ -54,6 +56,7 @@ func (s *ServerSuite) TestCreateThreadSuccessWithAuthorID() {
 func (s *ServerSuite) TestCreateThreadSuccessWithMessage() {
 	s.threads.On("CreateThread", mock.Anything, "ch-1", "my-thread", "", "Do the task").
 		Return("thread-1", nil)
+	s.store.On("GetChannel", mock.Anything, "thread-1").Return(nil, nil).Maybe()
 
 	rec := s.testRequest("POST", "/api/threads", `{"channel_id":"ch-1","name":"my-thread","message":"Do the task"}`)
 
@@ -69,6 +72,7 @@ func (s *ServerSuite) TestCreateThreadLocalAutoTrigger() {
 	// Message is NOT passed to CreateThread when msgHandler is set — it goes through HandleThreadCreated instead.
 	s.threads.On("CreateThread", mock.Anything, "ch-1", "my-thread", "user-42", "").
 		Return("thread-1", nil)
+	s.store.On("GetChannel", mock.Anything, "thread-1").Return(nil, nil).Maybe()
 
 	handler := new(MockIncomingMessageHandler)
 	s.srv.SetIncomingMessageHandler(handler)
@@ -105,6 +109,7 @@ func (s *ServerSuite) TestCreateThreadLocalAutoTrigger() {
 func (s *ServerSuite) TestCreateThreadLocalAutoTriggerDefaultAuthor() {
 	s.threads.On("CreateThread", mock.Anything, "ch-1", "my-thread", "", "").
 		Return("thread-1", nil)
+	s.store.On("GetChannel", mock.Anything, "thread-1").Return(nil, nil).Maybe()
 
 	handler := new(MockIncomingMessageHandler)
 	s.srv.SetIncomingMessageHandler(handler)
@@ -130,6 +135,7 @@ func (s *ServerSuite) TestCreateThreadLocalAutoTriggerDefaultAuthor() {
 func (s *ServerSuite) TestCreateThreadLocalNoTriggerWithoutMessage() {
 	s.threads.On("CreateThread", mock.Anything, "ch-1", "my-thread", "", "").
 		Return("thread-1", nil)
+	s.store.On("GetChannel", mock.Anything, "thread-1").Return(nil, nil).Maybe()
 
 	handler := new(MockIncomingMessageHandler)
 	s.srv.SetIncomingMessageHandler(handler)
@@ -210,6 +216,7 @@ func (s *ServerSuite) TestCreateThreadWithSessionIDNoStore() {
 func (s *ServerSuite) TestCreateThreadWithEmptySessionID() {
 	s.threads.On("CreateThread", mock.Anything, "ch-1", "my-thread", "", "").
 		Return("thread-1", nil)
+	s.store.On("GetChannel", mock.Anything, "thread-1").Return(nil, nil).Maybe()
 
 	rec := s.testRequest("POST", "/api/threads", `{"channel_id":"ch-1","name":"my-thread","session_id":""}`)
 
@@ -525,4 +532,44 @@ func (s *ServerSuite) TestImportSessionMessagesInsertError() {
 	srv.importSessionMessages(context.Background(), "ch-parent", "thread-1", "sess-fail")
 	// "Second" insert fails — only 2 InsertMessage calls total.
 	store.AssertNumberOfCalls(s.T(), "InsertMessage", 2)
+}
+
+// TestCreateThreadOwnsInheritedSession: a new thread inherits its parent's
+// session id and gets its own copy of it before it runs, so it never writes
+// into the parent's conversation. A failed copy keeps the inherited id for
+// the first run to fork.
+func (s *ServerSuite) TestCreateThreadOwnsInheritedSession() {
+	inherited := &db.Channel{ChannelID: "thread-1", DirPath: "/proj", SessionID: "sess-parent"}
+	tests := []struct {
+		name       string
+		row        *db.Channel
+		rowErr     error
+		forkErr    error
+		updateErr  error
+		want       int
+		wantUpdate bool
+	}{
+		{name: "copied", row: inherited, want: http.StatusCreated, wantUpdate: true},
+		{name: "copy fails keeps the inherited id", row: inherited, forkErr: errors.New("no transcript"), want: http.StatusCreated},
+		{name: "no inherited session", row: &db.Channel{ChannelID: "thread-1"}, want: http.StatusCreated},
+		{name: "row lookup fails", rowErr: errors.New("db down"), want: http.StatusInternalServerError},
+		{name: "recording the copy fails", row: inherited, updateErr: errors.New("db down"), want: http.StatusInternalServerError, wantUpdate: true},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.threads.On("CreateThread", mock.Anything, "ch-1", "t", "", "").Return("thread-1", nil)
+			s.store.On("GetChannel", mock.Anything, "thread-1").Return(tc.row, tc.rowErr)
+			s.forker.On("Fork", "/proj", "sess-parent", "/proj", "").Return("sess-copy", tc.forkErr)
+			s.store.On("UpdateSessionID", mock.Anything, "thread-1", "sess-copy").Return(tc.updateErr)
+
+			rec := s.testRequest("POST", "/api/threads", `{"channel_id":"ch-1","name":"t"}`)
+			require.Equal(s.T(), tc.want, rec.Code, rec.Body.String())
+			if tc.wantUpdate {
+				s.store.AssertCalled(s.T(), "UpdateSessionID", mock.Anything, "thread-1", "sess-copy")
+			} else {
+				s.store.AssertNotCalled(s.T(), "UpdateSessionID", mock.Anything, mock.Anything, mock.Anything)
+			}
+		})
+	}
 }

@@ -88,6 +88,7 @@ const toolResult = (id: number, text: string, toolUseId: string, trigger?: strin
   text,
   trigger_msg_id: trigger,
 });
+const rewind = (id: number): TimelineItem => ({ kind: "rewind", position: id, id, text: "b1" });
 const compacting = (id: number): TimelineItem => ({
   kind: "compacting",
   position: id,
@@ -123,6 +124,7 @@ function chatState(overrides: Partial<ChatState> = {}): ChatState {
     clearGateApproval: vi.fn(),
     processingMsgId: null,
     queuedMessages: [],
+    refetchHead: vi.fn(),
     ...overrides,
   };
 }
@@ -342,6 +344,15 @@ describe("ChatMessages timeline", () => {
       }),
     );
     expectOrder(container, ["loaded", "live thought"]);
+  });
+
+  it("shows a rewind on its own, between the agent events around it", () => {
+    installBrowser();
+    // A reply after them, so a run of agent events would fold up and hide it.
+    const { container } = renderMessages(
+      chatState({ items: [item(msg(1, "u1", { content: "hi" })), thinking(2, "before"), rewind(3), thinking(4, "after"), item(msg(5, "b1", { is_bot: true, content: "reply" }))] }),
+    );
+    expectOrder(container, ["hi", "before", "Rewound to an earlier message", "after", "reply"]);
   });
 
   it("hides the latest compacted marker while compacting is under way", () => {

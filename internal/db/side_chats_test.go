@@ -20,7 +20,7 @@ func (s *IntegrationSuite) TestSideChatLifecycle() {
 	chatID := seedChannel(s.T(), store, "c1")
 	require.NoError(s.T(), store.UpsertChannel(ctx, &Channel{ChannelID: "t1", Name: "t1", ParentID: "c1"}))
 
-	require.NoError(s.T(), store.InsertSideChat(ctx, &Channel{ChannelID: "s1", Name: "c1 (fork)", DirPath: "/tmp/c1", ParentID: "c1", Platform: "local", SessionID: "sess-1", ForkPending: true}))
+	require.NoError(s.T(), store.InsertSideChat(ctx, &Channel{ChannelID: "s1", Name: "c1 (fork)", DirPath: "/tmp/c1", ParentID: "c1", Platform: "local", SessionID: "sess-1"}))
 	require.NoError(s.T(), store.InsertSideChat(ctx, &Channel{ChannelID: "s2", Name: "c1 (fresh)", DirPath: "/tmp/c1", ParentID: "c1", Platform: "local"}))
 	require.NoError(s.T(), store.InsertSideChat(ctx, &Channel{ChannelID: "s3", Name: "t1 (fresh)", ParentID: "t1", Platform: "local"}))
 	require.ErrorIs(s.T(), store.InsertSideChat(ctx, &Channel{ChannelID: "s4", ParentID: "gone"}), ErrParentGone)
@@ -31,10 +31,8 @@ func (s *IntegrationSuite) TestSideChatLifecycle() {
 	require.Equal(s.T(), "s1", sides[0].ChannelID)
 	require.Equal(s.T(), ChannelKindSide, sides[0].Kind)
 	require.Equal(s.T(), "sess-1", sides[0].SessionID)
-	require.True(s.T(), sides[0].ForkPending)
 	require.True(s.T(), sides[0].Active)
 	require.Empty(s.T(), sides[1].SessionID)
-	require.False(s.T(), sides[1].ForkPending)
 
 	require.NoError(s.T(), store.InsertMessage(ctx, &Message{ChatID: chatID, ChannelID: "s1", MsgID: "m1", Content: "side", Kind: MessageKindMessage, CreatedAt: time.Now()}))
 	require.NoError(s.T(), store.InsertMessage(ctx, &Message{ChatID: chatID, ChannelID: "c1", MsgID: "m2", Content: "side in chat", Kind: MessageKindMessage, CreatedAt: time.Now()}))

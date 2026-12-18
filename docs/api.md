@@ -500,7 +500,7 @@ Create a new thread under a parent channel. If the channel ID points to a thread
 
 ### `POST /api/threads/{id}/fork`
 
-Forks a thread: creates a sibling thread that continues the source thread's conversation. The new thread copies the source's Claude session id (marked fork-pending) and imports its history for display; the orchestrator runs the fork's first message with `--fork-session`, so the two threads diverge instead of clobbering each other — the SOURCE thread keeps its session untouched.
+Forks a thread: creates a sibling thread that continues the source thread's conversation. The new thread gets its own copy of the source's session at once: the source's transcript is copied to a new session id, and the source's history is imported from the copy for display. Its first run resumes the copy, so the two threads diverge instead of clobbering each other, and the SOURCE thread keeps its session untouched. A source whose transcript can't be copied (pruned by Claude Code) gives a fork that starts fresh. The fork sits next to its source, under the same parent and in the same dir: a task thread under a worktree thread forks into that worktree, where the source's transcript is, not into the top-level channel.
 
 For **worktree threads**, the fork additionally creates a new git worktree branched from whatever the source worktree has checked out: its current branch, whatever it's named, or its commit when HEAD is detached. It starts from the committed state; uncommitted changes stay behind. The new thread's `base_branch` is set to that branch (or commit) so its diff shows only the fork's own delta. The source's transcript is copied from the source worktree's own Claude project dir (a worktree thread's transcripts live there, not under the parent channel's) into the new worktree's, and its history is imported from there. When the source has no session, or its transcript is gone, the fork starts with no session rather than the parent channel's.
 
@@ -515,9 +515,9 @@ For **worktree threads**, the fork additionally creates a new git worktree branc
 
 ### `POST /api/channels/{id}/messages/{msgId}/fork`
 
-Forks a channel's or thread's conversation at one of its messages: like [`POST /api/threads/{id}/fork`](#post-apithreadsidfork), but the new thread's session is cut at that message. `msgId` is the message's `msg_id`. The fork of a top-level channel is a new thread under it, and the fork of a thread is a sibling thread.
+Forks a channel's or thread's conversation at one of its messages: like [`POST /api/threads/{id}/fork`](#post-apithreadsidfork), but the new thread's session is cut at that message. `msgId` is the message's `msg_id`. The fork of a top-level channel is a new thread under it, and the fork of a thread is a sibling thread, next to it as above.
 
-- **Agent reply:** the reply must record where it sits in its session's transcript; such messages carry `"forkable": true` in the message list, the timeline and `message.created` events. The new thread holds the reply's session with `fork_pending` and the reply's transcript uuid. Its first run resumes with `--fork-session --resume-session-at=<uuid>`, so it keeps the reply and drops everything after it. See [Orchestrator: Fork at a turn](orchestrator.md#fork-at-a-turn).
+- **Agent reply:** the reply must record where it sits in its session's transcript; such messages carry `"forkable": true` in the message list, the timeline and `message.created` events. The new thread gets its own copy of the reply's session, cut after the reply's transcript entry, so it keeps the reply and drops everything after it. See [Orchestrator: Fork at a turn](orchestrator.md#fork-at-a-turn).
 - **User message:** Claude Code doesn't report a prompt's uuid, so Loop finds it when the message's run ends: it walks the transcript back through `parentUuid` from the run's first reply that records a uuid to the prompt, and records the prompt's uuid on the message. The fork cuts at the entry before the prompt. A message from before Loop recorded prompts is located the same way at fork time, from its first reply that records a uuid. When the prompt started its session, the new thread starts with no session. Either way, the response's `prompt` is the message's text, for the composer to offer again.
 
 The history up to the cut is imported into the new thread for display. Worktree threads also get a new worktree, as in the thread fork.
@@ -537,6 +537,28 @@ The history up to the cut is imported into the new thread for display. Worktree 
 
 ---
 
+### `POST /api/channels/{id}/messages/{msgId}/rewind`
+
+Rewinds a channel's or thread's own conversation to one of its messages, instead of forking it into a new thread. The message is located as in [`POST .../messages/{msgId}/fork`](#post-apichannelsidmessagesmsgidfork), and the channel gets a copy of its old session, cut after the cut's transcript entry, under a new session id, which its next run resumes. A rewind to the prompt that started the session clears the channel's session instead, so its next run starts fresh. The old session's transcript isn't changed.
+
+The chat's messages stay. The rewind adds a `rewind` item to the [timeline](#get-apichannelsidtimeline) at its end, whose `text` is the `msg_id` rewound to and `session_id` the session the channel held before. While a chat run is in progress the rewind waits for it to end, like [`PUT /api/channels/{id}/session`](#put-apichannelsidsession), and the response says so. A scheduled task's run isn't waited for. Owner only: agents can't call it.
+
+**Response (200):**
+```json
+{ "deferred": false, "prompt": "the user message, for a rewind to one" }
+```
+
+`prompt` is present only for a rewind to a user message.
+
+**Errors:**
+- `400`: the channel has no project directory.
+- `404`: the channel doesn't exist or is a hidden learn or explain thread, or it has no such message.
+- `409`: the message can't be rewound to, for the same reasons as a fork.
+- `500`: store failures.
+- `501`: not configured.
+
+---
+
 ### `DELETE /api/threads/{id}`
 
 Delete a thread.
@@ -549,7 +571,7 @@ Delete a thread.
 
 **Response:** `204 No Content`
 
-**Behavior notes:** Deletes from the chat platform (if a creator is configured) and removes from the database, then cancels the runs of its hidden learn and explain threads, deletes their forked session files and removes the MCP config files of the thread and those threads, unless `keep_mcp_configs` is set for the parent channel's project. If the thread has an associated git worktree, the worktree and its branch are cleaned up automatically.
+**Behavior notes:** Deletes from the chat platform (if a creator is configured) and removes from the database, then cancels the runs of its hidden learn and explain threads, deletes their forked session files and removes the MCP config files of the thread and those threads, unless `keep_mcp_configs` is set for the parent channel's project. A worktree thread's git worktree and branch stay on disk; remove them with [`DELETE /api/worktrees`](#delete-apiworktrees).
 
 **Errors:** `409` if the thread is locked (toggle via [`PATCH /api/channels/{id}/lock`](#patch-apichannelsidlock)). `501` if thread deletion is not configured.
 
@@ -665,9 +687,9 @@ List Claude Code session JSONL files for a channel's project directory.
 }
 ```
 
-Sessions are sorted by modification time (newest first). `last_message` is extracted from the last assistant or user message in the JSONL file (last 32KB reverse-scanned). `current_session_id` is the session currently associated with the channel. `imported_session_ids` lists the session ids already held by a channel or thread.
+Sessions are sorted by modification time (newest first). `last_message` is extracted from the last assistant or user message in the JSONL file (last 32KB reverse-scanned). `current_session_id` is the session the channel's next run continues: its own, or, while it waits to fork, the session it forks. `imported_session_ids` lists the session ids already held by a channel or thread.
 
-[Learn passes'](chat.md#learn-from-a-run) sessions aren't importable and are left out: every pass forks a new session file into the channel's project dir. A file is taken for one when its id is a learn thread's own session (not the reviewed run's, which a learn thread holds with `fork_pending` until its pass forks it), or when the first prompt it logs (the first `queue-operation` enqueue in its first 64KB, which Claude writes at the top of a `--print` session, before the history a fork copies in) is a learn pass's trigger message. [Explanations'](chat.md#explain-a-turn) sessions are left out the same way.
+[Learn passes'](chat.md#learn-from-a-run) sessions aren't importable and are left out: every pass forks a new session file into the channel's project dir. A file is taken for one when its id is a learn thread's own session, or when the first prompt it logs (the first `queue-operation` enqueue in its first 64KB, which Claude writes at the top of a `--print` session, before the history a fork copies in) is a learn pass's trigger message. [Explanations'](chat.md#explain-a-turn) sessions are left out the same way.
 
 ---
 
@@ -683,7 +705,7 @@ Switch the channel to another of its project's Claude sessions, so its next run 
 
 - The session must be a transcript in the channel's project dir, as listed by [`GET /api/channels/{id}/sessions`](#get-apichannelsidsessions).
 - The chat's messages are left as they are.
-- A session another channel or thread also holds is stored with `fork_pending`, so the next run starts with `--fork-session` instead of writing into the other's conversation.
+- A session another channel or thread also holds isn't shared: the channel gets a copy of the chosen session under a new id, so its runs don't write into the other's conversation.
 - While a chat run is in progress in the channel, the switch is held (in memory) and applied when the run ends, after the run saves its own session id.
 
 **Response:**
@@ -1118,14 +1140,14 @@ Owner only. Create a [side chat](chat.md#side-chats) of the channel or thread: a
 
 | Field  | Type   | Required | Description |
 |--------|--------|----------|-------------|
-| `mode` | string | yes      | `fork`: its first turn forks the channel's current session. `fresh`: it starts a new session in the channel's project |
+| `mode` | string | yes      | `fork`: it gets its own copy of the channel's current session, under a new id. `fresh`: it starts a new session in the channel's project |
 
 **Response (201):**
 ```json
 { "channel_id": "side-1a2b3c4d5e6f" }
 ```
 
-**Errors:** `400` on an invalid body or `mode`. `404` if the channel doesn't exist. `409` if the channel is itself unlisted (a side chat, or a learn or explain thread), or in `fork` mode when it has no session yet. `501` if the store is not configured.
+**Errors:** `400` on an invalid body or `mode`. `404` if the channel doesn't exist. `409` if the channel is itself unlisted (a side chat, or a learn or explain thread), or in `fork` mode when it has no session yet or its transcript can't be copied. `501` if the store is not configured.
 
 ---
 
@@ -1219,11 +1241,12 @@ List the channel's interleaved timeline — chat messages plus persisted agent e
 
 | Field                    | Type     | Description |
 |--------------------------|----------|-------------|
-| `items[].kind`           | string   | One of `"message"`, `"thinking"`, `"tool_use"`, `"tool_result"` |
+| `items[].kind`           | string   | One of `"message"`, `"thinking"`, `"tool_use"`, `"tool_result"`, `"compacting"`, `"rewind"` |
 | `items[].position`       | int64    | Per-channel monotonic chain position. `0` for legacy rows that pre-date the timeline feature. |
 | `items[].id`             | int64    | Row id; used as a stable tiebreaker for cursor pagination |
 | `items[].data`           | object   | Present when `kind == "message"`; same shape as `/messages` rows (`id`, `channel_id`, `msg_id`, `author_id`, `author_name`, `content`, `is_bot`, `is_processed`, `trigger_msg_id`, `created_at`) |
-| `items[].text`           | string   | Present when `kind ∈ {"thinking", "tool_result"}`. Capped at 8 KiB inline; the full content was truncated server-side at the same cap when the run wrote it. |
+| `items[].text`           | string   | Present when `kind ∈ {"thinking", "tool_result"}`. Capped at 8 KiB inline; the full content was truncated server-side at the same cap when the run wrote it. For `"rewind"`, the `msg_id` the conversation was [rewound to](#post-apichannelsidmessagesmsgidrewind). |
+| `items[].session_id`     | string   | Present when `kind == "rewind"` and the channel had a session: the session it held before the rewind. |
 | `items[].truncated`      | bool     | `true` when the row's content was truncated to fit the inline cap |
 | `items[].tool_use_id`    | string   | Pairs `tool_use` rows with their matching `tool_result` row (and matching live `tool.use` / `tool.result` events) |
 | `items[].tool_name`      | string   | Present on `tool_use` rows |
@@ -2875,7 +2898,7 @@ List commit history for a channel's git repository.
 
 ### `POST /api/worktrees`
 
-Create a git worktree as a new thread. The worktree gets its own branch (`worktree/<name>`) based on the selected branch, inherits the parent's session for `--fork-session`, and appears in the sidebar as a thread.
+Create a git worktree as a new thread. The worktree gets its own branch (`worktree/<name>`) based on the selected branch, continues the parent's conversation in its own copy of the parent's session, and appears in the sidebar as a thread.
 
 **Request:**
 ```json
@@ -2903,7 +2926,7 @@ If `message` is provided, the bot posts it as a self-mention into the new thread
 
 **Behavior notes:**
 - Creates `git worktree add -b worktree/<name> <path> <branch>` so any branch can be used as base, including the currently checked out one.
-- Copies the parent's Claude session file to the worktree's project dir (`~/.claude/projects/<encoded-path>/`) so `--resume --fork-session` works on the first message.
+- Copies the parent's Claude session transcript to a new session id in the worktree's project dir (`~/.claude/projects/<encoded-path>/`), and gives the thread that id. A transcript that can't be copied leaves the thread with no session, so it starts fresh.
 - The thread's `DirPath` points to the worktree directory; `Worktree` flag is set to true.
 - Container mounts include the parent project directory so git worktree references resolve correctly.
 
@@ -2930,7 +2953,7 @@ Import an existing git worktree as a thread. Unlike `POST /api/worktrees` which 
 **Behavior notes:**
 - Validates that `worktree_path` is a real git worktree (checked against `git worktree list --porcelain`).
 - Idempotent: if a thread already exists for the worktree path, returns it with `200` instead of creating a duplicate.
-- Copies the parent's Claude session file to the worktree's project dir for `--fork-session` support.
+- Copies the parent's Claude session transcript to a new session id in the worktree's project dir and gives the thread that id, as `POST /api/worktrees` does.
 - Thread name is derived from the worktree directory name and branch: `<dirname> (<branch>)`.
 
 ---

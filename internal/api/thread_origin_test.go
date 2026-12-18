@@ -74,6 +74,7 @@ func (s *ServerSuite) TestCreateThreadOriginTags() {
 				s.store.On("LatestPromptRowID", mock.Anything, "ch-1").Return(int64(42), nil).Once()
 			}
 			s.threads.On("CreateThread", mock.Anything, "ch-1", "t", "", "").Return("thread-1", nil)
+			s.store.On("GetChannel", mock.Anything, "thread-1").Return(nil, nil).Maybe()
 			handler := new(MockIncomingMessageHandler)
 			s.srv.SetIncomingMessageHandler(handler)
 			got := threadStarted(handler, "thread-1", "go")
@@ -94,6 +95,7 @@ func (s *ServerSuite) TestCreateThreadOriginLabelWithoutHandler() {
 	s.store.On("LatestPromptRowID", mock.Anything, "ch-1").Return(int64(0), nil)
 	label := "[from channel_id: ch-1; if it needs an answer, send it with send_message to this channel_id] go"
 	s.threads.On("CreateThread", mock.Anything, "ch-1", "t", "", label).Return("thread-1", nil)
+	s.store.On("GetChannel", mock.Anything, "thread-1").Return(nil, nil).Maybe()
 
 	rec := callAs(s.srv.handleCreateThread, "/api/threads", `{"channel_id":"ch-1","name":"t","message":"go"}`,
 		apiauth.Principal{Kind: apiauth.KindAgent, ChannelID: "ch-1"})
@@ -107,6 +109,7 @@ func (s *ServerSuite) TestCreateThreadNoMessageNoLabel() {
 	s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1"}, nil)
 	s.store.On("LatestPromptRowID", mock.Anything, "ch-1").Return(int64(0), nil)
 	s.threads.On("CreateThread", mock.Anything, "ch-1", "t", "", "").Return("thread-1", nil)
+	s.store.On("GetChannel", mock.Anything, "thread-1").Return(nil, nil).Maybe()
 
 	rec := callAs(s.srv.handleCreateThread, "/api/threads", `{"channel_id":"ch-1","name":"t"}`,
 		apiauth.Principal{Kind: apiauth.KindAgent, ChannelID: "ch-1"})

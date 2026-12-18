@@ -71,6 +71,9 @@ func (s *Server) handleCreateThread(w http.ResponseWriter, r *http.Request) {
 		}
 		// Import conversation history from the session JSONL file.
 		s.importSessionMessages(r.Context(), req.ChannelID, threadID, cleanSessionID)
+	} else if err := s.ownInheritedSession(r.Context(), threadID); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
 	if s.eventsHub != nil {
@@ -80,6 +83,29 @@ func (s *Server) handleCreateThread(w http.ResponseWriter, r *http.Request) {
 	s.startThread(r.Context(), threadID, req.AuthorID, req.Message, tags)
 
 	writeHTTPJSON(w, http.StatusCreated, createThreadResponse{ThreadID: threadID}, s.logger)
+}
+
+// ownInheritedSession gives new thread threadID its own copy of the parent's
+// session it inherited, before its first run, so it never writes into the
+// parent's conversation. A failed copy keeps the inherited id: the thread's
+// first run then forks it instead.
+func (s *Server) ownInheritedSession(ctx context.Context, threadID string) error {
+	if s.store == nil {
+		return nil
+	}
+	ch, err := s.store.GetChannel(ctx, threadID)
+	if err != nil {
+		return err
+	}
+	if ch == nil || ch.SessionID == "" {
+		return nil
+	}
+	sessionID, err := s.forker.Fork(ch.DirPath, ch.SessionID, ch.DirPath, "")
+	if err != nil {
+		s.logger.Warn("copying the parent's session; the first run forks it", "thread_id", threadID, "session_id", ch.SessionID, "error", err)
+		return nil
+	}
+	return s.store.UpdateSessionID(ctx, threadID, sessionID)
 }
 
 // threadOriginTags returns the origin tags for the first message of a thread
@@ -174,13 +200,6 @@ func (s *Server) importSessionMessages(ctx context.Context, parentChannelID, thr
 // projectDir, e.g. a worktree's, whose transcripts live apart from the
 // parent channel's.
 func (s *Server) importSessionMessagesFrom(ctx context.Context, projectDir, threadID, sessionID string) {
-	s.importSessionMessagesUntil(ctx, projectDir, threadID, sessionID, "")
-}
-
-// importSessionMessagesUntil is importSessionMessagesFrom for a fork cut at
-// transcript entry cut: it imports the transcript up to and including that
-// entry. "", or an entry the transcript doesn't have, imports all of it.
-func (s *Server) importSessionMessagesUntil(ctx context.Context, projectDir, threadID, sessionID, cut string) {
 	if _, ok := transcript.CleanSessionID(sessionID); !ok || s.store == nil || s.sys == nil {
 		return
 	}
@@ -195,13 +214,6 @@ func (s *Server) importSessionMessagesUntil(ctx context.Context, projectDir, thr
 	if err != nil {
 		return
 	}
-	for i, e := range entries {
-		if cut != "" && e.UUID == cut {
-			entries = entries[:i+1]
-			break
-		}
-	}
-
 	baseTime := time.Now().Add(-time.Duration(lines) * time.Second) // sequential timestamps
 	for _, entry := range entries {
 		var text string
@@ -302,10 +314,9 @@ type forkPoint struct {
 }
 
 // handleForkThread creates a sibling of the given thread that continues its
-// conversation: the new thread copies the source's Claude session id (history
-// imported for display; the orchestrator forks the session on the first
-// message because the id is now shared) — a "branch this conversation" for
-// threads. For WORKTREE threads it additionally creates a new git worktree
+// conversation: the new thread gets its own copy of the source's Claude
+// session under a new id (history imported for display) — a "branch this
+// conversation" for threads. For WORKTREE threads it additionally creates a new git worktree
 // branched from the source worktree's branch, so the fork continues from the
 // source's committed code state; base_branch is set to the source's branch so
 // the fork's diff shows its own delta.
@@ -330,27 +341,99 @@ func (s *Server) handleForkThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	at := forkPoint{SessionID: src.SessionID}
 	if src.Worktree {
-		s.forkWorktreeThread(w, r, src, forkPoint{SessionID: src.SessionID})
+		s.forkWorktreeThread(w, r, src, at)
 		return
 	}
 
+	parent, err := s.store.GetChannel(r.Context(), src.ParentID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if parent == nil {
+		http.Error(w, "parent channel not found", http.StatusInternalServerError)
+		return
+	}
 	newID, err := s.threads.CreateThread(r.Context(), src.ParentID, src.Name+" (fork)", "", "")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if src.SessionID != "" {
-		if _, err := s.store.MarkSessionForkPending(r.Context(), newID, src.SessionID); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		s.importSessionMessages(r.Context(), src.ParentID, newID, src.SessionID)
+	if err := s.placeFork(r.Context(), newID, parent); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := s.giveForkSession(r.Context(), newID, at, parent.DirPath, parent.DirPath); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 	if s.eventsHub != nil {
 		s.eventsHub.BroadcastChannelCreated(src.ParentID, newID)
 	}
 	writeHTTPJSON(w, http.StatusCreated, forkThreadResponse{ThreadID: newID}, s.logger)
+}
+
+// giveForkSession gives fork threadID its own copy of session at (see
+// copyThreadSession), with its history imported for display.
+func (s *Server) giveForkSession(ctx context.Context, threadID string, at forkPoint, srcDir, dstDir string) error {
+	sessionID := s.copyThreadSession(threadID, at, srcDir, dstDir)
+	if err := s.store.UpdateSessionID(ctx, threadID, sessionID); err != nil {
+		return err
+	}
+	s.importSessionMessagesFrom(ctx, dstDir, threadID, sessionID)
+	return nil
+}
+
+// giveParentSession gives new thread ch in dstDir, a worktree, its own
+// copy of parent's session (see copyThreadSession) in place of the id it
+// inherited, so it continues the parent's conversation without writing into
+// it.
+func (s *Server) giveParentSession(ctx context.Context, ch *db.Channel, parent *db.Channel, dstDir string) error {
+	sessionID := s.copyThreadSession(ch.ChannelID, forkPoint{SessionID: parent.SessionID}, parent.DirPath, dstDir)
+	if sessionID == ch.SessionID {
+		return nil
+	}
+	return s.store.UpdateSessionID(ctx, ch.ChannelID, sessionID)
+}
+
+// copyThreadSession copies session at from srcDir's project to dstDir's
+// under a new id, cut where at says, and returns the new id for new thread
+// threadID. It replaces the session the thread inherited from its parent,
+// whose transcript may not be in dstDir's project: no session, or one that
+// can't be copied, returns "" so the thread starts fresh.
+func (s *Server) copyThreadSession(threadID string, at forkPoint, srcDir, dstDir string) string {
+	if at.SessionID == "" {
+		return ""
+	}
+	sessionID, err := s.forker.Fork(srcDir, at.SessionID, dstDir, at.ResumeAt)
+	if err != nil {
+		s.logger.Warn("session transcript unavailable; starting thread fresh",
+			"thread_id", threadID, "session_id", at.SessionID, "error", err)
+		return ""
+	}
+	return sessionID
+}
+
+// placeFork keeps the fork threadID next to its source, under parent.
+// CreateThread files a thread whose parent is itself a thread (a task
+// under a worktree thread) under the top-level channel instead, with that
+// channel's dir and session: the fork would then run where the source's
+// transcript isn't, and start fresh.
+func (s *Server) placeFork(ctx context.Context, threadID string, parent *db.Channel) error {
+	ch, err := s.store.GetChannel(ctx, threadID)
+	if err != nil {
+		return err
+	}
+	if ch == nil {
+		return errors.New("failed to get created thread")
+	}
+	if ch.ParentID == parent.ChannelID {
+		return nil
+	}
+	ch.ParentID, ch.DirPath, ch.SessionID = parent.ChannelID, parent.DirPath, parent.SessionID
+	return s.store.UpsertChannel(ctx, ch)
 }
 
 // forkWorktreeThread is the worktree-thread arm of handleForkThread and
@@ -394,6 +477,8 @@ func (s *Server) forkWorktreeThread(w http.ResponseWriter, r *http.Request, src 
 		http.Error(w, "failed to get created thread", http.StatusInternalServerError)
 		return
 	}
+	// Next to its source, see placeFork.
+	ch.ParentID = parent.ChannelID
 	ch.DirPath = result.WorktreePath
 	ch.Worktree = true
 	ch.BaseBranch = srcBranch
@@ -401,31 +486,9 @@ func (s *Server) forkWorktreeThread(w http.ResponseWriter, r *http.Request, src 
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	staged := false
-	if at.SessionID != "" {
-		if err := s.copySessionFile(src.DirPath, result.WorktreePath, at.SessionID); err != nil {
-			s.logger.Warn("fork session transcript unavailable; starting thread fresh",
-				"thread_id", newID, "session_id", at.SessionID, "error", err)
-		} else {
-			staged = true
-		}
-	}
-	if staged {
-		if _, err := s.store.MarkSessionForkPendingAt(r.Context(), newID, at.SessionID, at.ResumeAt); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		s.importSessionMessagesUntil(r.Context(), src.DirPath, newID, at.SessionID, at.ResumeAt)
-	} else {
-		// The new thread inherited the parent channel's session, which isn't
-		// this conversation and whose transcript isn't in the new worktree's
-		// project dir. Clear it so the fork starts clean rather than
-		// resuming it. UpsertChannel keeps a stored id over an empty one,
-		// so this takes an explicit update.
-		if err := s.store.UpdateSessionID(r.Context(), newID, ""); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+	if err := s.giveForkSession(r.Context(), newID, at, src.DirPath, result.WorktreePath); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 	if s.eventsHub != nil {
 		s.eventsHub.BroadcastChannelCreated(src.ParentID, newID)

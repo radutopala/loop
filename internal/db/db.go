@@ -22,9 +22,7 @@ type Store interface {
 	GetWorktreeChannelsByDirPath(ctx context.Context, dirPath string) ([]*Channel, error)
 	IsChannelActive(ctx context.Context, channelID string) (bool, error)
 	UpdateSessionID(ctx context.Context, channelID string, sessionID string) error
-	MarkSessionForkPending(ctx context.Context, channelID string, sessionID string) (bool, error)
-	MarkSessionForkPendingAt(ctx context.Context, channelID, sessionID, resumeAt string) (bool, error)
-	ForkResumeAt(ctx context.Context, channelID string) (string, error)
+	PendingForks(ctx context.Context) ([]PendingFork, error)
 	SessionInUse(ctx context.Context, sessionID, exceptChannelID string) (bool, error)
 	UpdateChannelAgentOverrides(ctx context.Context, channelID, model, effort string) error
 	UpdateChannelPermissions(ctx context.Context, channelID string, perms types.Permissions) error
@@ -350,6 +348,7 @@ type rowScanner interface {
 
 func scanChannelFrom(scanner rowScanner) (*Channel, error) {
 	ch := &Channel{}
+	// fork_pending is left to PendingForks.
 	var active, worktree, locked, forkPending int
 	var permJSON, tagsJSON string
 	if err := scanner.Scan(&ch.ID, &ch.ChannelID, &ch.GuildID, &ch.Name, &ch.DirPath,
@@ -359,7 +358,6 @@ func scanChannelFrom(scanner rowScanner) (*Channel, error) {
 	ch.Active = active == 1
 	ch.Worktree = worktree == 1
 	ch.Locked = locked == 1
-	ch.ForkPending = forkPending == 1
 	if permJSON != "" {
 		_ = json.Unmarshal([]byte(permJSON), &ch.Permissions)
 	}

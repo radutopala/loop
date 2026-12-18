@@ -527,11 +527,11 @@ func (s *Server) handleCreateWorktree(w http.ResponseWriter, r *http.Request) {
 	threadBranch := req.Branch
 	if req.PR > 0 {
 		parentDirPath := s.workspace.resolveParentDirPath(r.Context(), parent.ChannelID)
-		result, err = s.worktreeCreator.CreateWith(r.Context(), dirPath, name, parent.SessionID, func(ctx context.Context, worktreePath string) error {
+		result, err = s.worktreeCreator.CreateWith(r.Context(), dirPath, name, "", func(ctx context.Context, worktreePath string) error {
 			return s.checkoutPR(ctx, dirPath, parentDirPath, worktreePath, req.PR)
 		})
 	} else {
-		result, err = s.worktreeCreator.Create(r.Context(), dirPath, branch, name, parent.SessionID)
+		result, err = s.worktreeCreator.Create(r.Context(), dirPath, branch, name, "")
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -564,16 +564,11 @@ func (s *Server) handleCreateWorktree(w http.ResponseWriter, r *http.Request) {
 	ch.DirPath = worktreePath
 	ch.Worktree = true
 	ch.BaseBranch = req.Branch
-	// CreateThread inherits the parent's session id. Keep it only if the
-	// transcript actually made it into the worktree's project dir —
-	// otherwise the thread would resume a conversation that no longer
-	// exists on disk and fail on every turn.
-	if parent.SessionID != "" && !result.SessionStaged {
-		s.logger.Warn("worktree session transcript unavailable; starting thread fresh",
-			"thread_id", threadID, "session_id", parent.SessionID)
-		ch.SessionID = ""
-	}
 	if err := s.store.UpsertChannel(r.Context(), ch); err != nil {
+		http.Error(w, fmt.Sprintf("updating thread: %s", err), http.StatusInternalServerError)
+		return
+	}
+	if err := s.giveParentSession(r.Context(), ch, parent, worktreePath); err != nil {
 		http.Error(w, fmt.Sprintf("updating thread: %s", err), http.StatusInternalServerError)
 		return
 	}
@@ -707,11 +702,9 @@ func (s *Server) handleImportWorktree(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Copy session file so --resume --fork-session works in the worktree dir.
-	if parent.SessionID != "" {
-		if err := s.copySessionFile(parent.DirPath, req.WorktreePath, parent.SessionID); err != nil {
-			s.logger.Warn("copying session file for imported worktree", "error", err)
-		}
+	if err := s.giveParentSession(r.Context(), ch, parent, req.WorktreePath); err != nil {
+		http.Error(w, fmt.Sprintf("updating thread: %s", err), http.StatusInternalServerError)
+		return
 	}
 
 	if s.eventsHub != nil {

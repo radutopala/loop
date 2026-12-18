@@ -94,6 +94,16 @@ func (s *IntegrationSuite) TestIndexesAreUsed() {
 			args:      []any{"ch1", "u1"},
 			wantIndex: "idx_messages_trigger_msg_id",
 		},
+		{
+			name:      "ResetStaleRunningMessages select",
+			query:     `SELECT channel_id, msg_id FROM messages WHERE is_running = 1`,
+			wantIndex: "idx_messages_running",
+		},
+		{
+			name:      "ResetStaleRunningMessages update",
+			query:     `UPDATE messages SET is_running = 0, is_processed = 1 WHERE is_running = 1`,
+			wantIndex: "idx_messages_running",
+		},
 	}
 
 	for _, tc := range cases {

@@ -563,10 +563,11 @@ func (s *StoreSuite) TestInsertAgentEvent() {
 		TriggerMsgID:  "trig-1",
 		CreatedAt:     now,
 		ContainerID:   "ctr-1",
+		SessionID:     "sess-1",
 	}
 	s.mock.ExpectExec(`INSERT INTO messages`).
 		WithArgs(int64(1), "ch1", "uuid-tu", "", "agent", "", 1, 1, "trig-1", now,
-			"tool_use", "ch1", "toolu_42", "", 0, "ctr-1").
+			"tool_use", "ch1", "toolu_42", "", 0, "ctr-1", "sess-1").
 		WillReturnResult(sqlmock.NewResult(123, 1))
 	s.mock.ExpectQuery(`SELECT chain_position FROM messages WHERE id = \?`).
 		WithArgs(int64(123)).
@@ -589,7 +590,7 @@ func (s *StoreSuite) TestInsertAgentEventExecError() {
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
-		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 	}
 	s.mock.ExpectExec(`INSERT INTO messages`).WithArgs(anyArgs...).WillReturnError(sql.ErrConnDone)
 
@@ -606,7 +607,7 @@ func (s *StoreSuite) TestInsertAgentEventLastInsertIDError() {
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
-		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 	}
 	s.mock.ExpectExec(`INSERT INTO messages`).WithArgs(anyArgs...).WillReturnResult(sqlmock.NewErrorResult(sql.ErrConnDone))
 
@@ -623,7 +624,7 @@ func (s *StoreSuite) TestInsertAgentEventChainPositionReadbackError() {
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
 		sqlmock.AnyArg(),
-		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+		sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 	}
 	s.mock.ExpectExec(`INSERT INTO messages`).WithArgs(anyArgs...).WillReturnResult(sqlmock.NewResult(99, 1))
 	s.mock.ExpectQuery(`SELECT chain_position FROM messages WHERE id = \?`).
@@ -649,7 +650,7 @@ func (s *StoreSuite) TestInsertAgentEventGeneratesSyntheticMsgID() {
 	}
 	s.mock.ExpectExec(`INSERT INTO messages`).
 		WithArgs(int64(0), "ch1", expectedMsgID, "", "agent", "", 1, 1, "", fixedTime,
-			"tool_result", "ch1", "toolu_synth", "", 0, "").
+			"tool_result", "ch1", "toolu_synth", "", 0, "", "").
 		WillReturnResult(sqlmock.NewResult(55, 1))
 	s.mock.ExpectQuery(`SELECT chain_position FROM messages WHERE id = \?`).
 		WithArgs(int64(55)).

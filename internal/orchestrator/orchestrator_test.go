@@ -331,6 +331,7 @@ type OrchestratorSuite struct {
 	bot       *MockBot
 	runner    *MockRunner
 	scheduler *testutil.MockScheduler
+	forker    *testutil.MockSessionForker
 	orch      *Orchestrator
 	ctx       context.Context
 
@@ -406,6 +407,8 @@ func (s *OrchestratorSuite) SetupTest() {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	s.orch = New(s.store, s.bot, s.runner, s.scheduler, logger, config.Config{}, nil)
+	s.forker = new(testutil.MockSessionForker)
+	s.orch.forker = s.forker
 
 	// Run drains inline so mock expectations from the drain path
 	// (runner.Run, MarkMessagesProcessed, …) are observed before the test
@@ -449,6 +452,7 @@ func (s *OrchestratorSuite) TestStart() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			s.SetupTest()
+			s.store.On("PendingForks", s.ctx).Return([]db.PendingFork(nil), nil).Once()
 			s.bot.On("OnMessage", mock.Anything).Return()
 			s.bot.On("OnInteraction", mock.Anything).Return()
 			s.bot.On("OnChannelDelete", mock.Anything).Return()

@@ -2,16 +2,16 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
-// TestForkAtMessage covers what a fork at a message reads and writes: which
-// rows can be forked at, the first such reply to a prompt, and the resume
-// point a fork-pending thread keeps until its first run stores a session.
+// TestForkAtMessage covers what a fork at a message reads: which rows can be
+// forked at and the first such reply to a prompt.
 func (s *IntegrationSuite) TestForkAtMessage() {
 	store, err := NewSQLiteStore(filepath.Join(s.T().TempDir(), "loop.db"))
 	require.NoError(s.T(), err)
@@ -53,37 +53,59 @@ func (s *IntegrationSuite) TestForkAtMessage() {
 	require.NoError(s.T(), err)
 	require.Nil(s.T(), none)
 
-	ok, err := store.MarkSessionForkPendingAt(ctx, "c1", "sess-1", "uuid-1")
-	require.NoError(s.T(), err)
-	require.True(s.T(), ok)
-	at, err := store.ForkResumeAt(ctx, "c1")
-	require.NoError(s.T(), err)
-	require.Equal(s.T(), "uuid-1", at)
-
-	// Forking a whole session, or the first run storing its own, clears it.
-	_, err = store.MarkSessionForkPending(ctx, "c1", "sess-1")
-	require.NoError(s.T(), err)
-	at, err = store.ForkResumeAt(ctx, "c1")
-	require.NoError(s.T(), err)
-	require.Empty(s.T(), at)
-	_, err = store.MarkSessionForkPendingAt(ctx, "c1", "sess-1", "uuid-2")
-	require.NoError(s.T(), err)
-	require.NoError(s.T(), store.UpdateSessionID(ctx, "c1", "sess-2"))
-	ch, err := store.GetChannel(ctx, "c1")
-	require.NoError(s.T(), err)
-	require.False(s.T(), ch.ForkPending)
-	at, err = store.ForkResumeAt(ctx, "c1")
-	require.NoError(s.T(), err)
-	require.Empty(s.T(), at)
-
-	gone, err := store.ForkResumeAt(ctx, "nope")
-	require.NoError(s.T(), err)
-	require.Empty(s.T(), gone)
 }
 
-func (s *StoreSuite) TestForkResumeAtError() {
-	s.mock.ExpectQuery(`SELECT fork_resume_at FROM channels`).WithArgs("c1").WillReturnError(sql.ErrConnDone)
-	_, err := s.store.ForkResumeAt(context.Background(), "c1")
-	require.ErrorIs(s.T(), err, sql.ErrConnDone)
-	require.NoError(s.T(), s.mock.ExpectationsWereMet())
+// TestForkFromSessionMigration covers a channel left waiting to fork by a
+// daemon from before forks copied transcripts: the migration moves the
+// session it borrowed to fork_from_session for PendingForks, and storing a
+// session of its own ends the wait.
+func (s *IntegrationSuite) TestForkFromSessionMigration() {
+	store, err := NewSQLiteStore(filepath.Join(s.T().TempDir(), "loop.db"))
+	require.NoError(s.T(), err)
+	defer store.Close()
+	ctx := context.Background()
+	for _, ch := range []*Channel{
+		{ChannelID: "pending", Name: "pending", DirPath: "/p", SessionID: "src-1"},
+		{ChannelID: "pending-empty", Name: "pending-empty"},
+		{ChannelID: "plain", Name: "plain", SessionID: "own-1"},
+	} {
+		require.NoError(s.T(), store.UpsertChannel(ctx, ch))
+	}
+
+	first := slices.IndexFunc(migrations, func(m migration) bool {
+		return strings.Contains(m.sql, "ADD COLUMN fork_from_session")
+	})
+	require.Positive(s.T(), first)
+	for _, stmt := range []string{
+		`ALTER TABLE channels DROP COLUMN fork_from_session`,
+		`UPDATE channels SET fork_pending = 1, fork_resume_at = 'uuid-1' WHERE channel_id = 'pending'`,
+		`UPDATE channels SET fork_pending = 1 WHERE channel_id = 'pending-empty'`,
+	} {
+		_, err = store.db.ExecContext(ctx, stmt)
+		require.NoError(s.T(), err)
+	}
+	_, err = store.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version >= ?`, first)
+	require.NoError(s.T(), err)
+	require.NoError(s.T(), RunMigrations(ctx, store.writer))
+
+	forks, err := store.PendingForks(ctx)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), []PendingFork{
+		{ChannelID: "pending", DirPath: "/p", From: "src-1", ResumeAt: "uuid-1"},
+		{ChannelID: "pending-empty"},
+	}, forks)
+	for id, want := range map[string]string{"pending": "", "pending-empty": "", "plain": "own-1"} {
+		ch, err := store.GetChannel(ctx, id)
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), want, ch.SessionID, id)
+	}
+
+	require.NoError(s.T(), store.UpdateSessionID(ctx, "pending", "fork-1"))
+	require.NoError(s.T(), store.UpdateSessionID(ctx, "pending-empty", ""))
+	forks, err = store.PendingForks(ctx)
+	require.NoError(s.T(), err)
+	require.Empty(s.T(), forks)
+	inUse, err := store.SessionInUse(ctx, "fork-1", "other")
+	require.NoError(s.T(), err)
+	require.True(s.T(), inUse)
 }

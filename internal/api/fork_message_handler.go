@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/radutopala/loop/internal/db"
 	"github.com/radutopala/loop/internal/transcript"
@@ -98,15 +99,11 @@ func (s *Server) handleForkAtMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if at.SessionID != "" {
-		if _, err := s.store.MarkSessionForkPendingAt(ctx, newID, at.SessionID, at.ResumeAt); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		s.importSessionMessagesUntil(ctx, parent.DirPath, newID, at.SessionID, at.ResumeAt)
-	} else if err := s.store.UpdateSessionID(ctx, newID, ""); err != nil {
-		// A fork before a session's first prompt starts fresh, not on the
-		// parent's session the new thread inherited.
+	if err := s.placeFork(ctx, newID, parent); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := s.giveForkSession(ctx, newID, at, parent.DirPath, parent.DirPath); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -167,4 +164,79 @@ func (s *Server) forkPointAt(ctx context.Context, projectDir string, msg *db.Mes
 		at.SessionID = from.SessionID
 	}
 	return at, nil
+}
+
+type rewindResponse struct {
+	// Deferred reports that a run is in progress and the rewind waits for
+	// its end.
+	Deferred bool `json:"deferred"`
+	// Prompt is a rewound-to user message's text, for the composer to offer
+	// again.
+	Prompt string `json:"prompt,omitempty"`
+}
+
+// handleRewindAtMessage rewinds a channel's or thread's conversation to one
+// of its messages, in place: its next run resumes the session as it was at
+// that point, cut as handleForkAtMessage cuts a fork, so the agent no longer
+// remembers what came after. The session is forked rather than cut in place,
+// so its transcript keeps everything and stays resumable from the Sessions
+// panel. The chat keeps its messages; a rewind row marks where it happened.
+// Rewinding to a user message starts just before it and returns its text,
+// as a fork does.
+func (s *Server) handleRewindAtMessage(w http.ResponseWriter, r *http.Request) {
+	if s.sessionSwitcher == nil {
+		http.Error(w, "session switching not configured", http.StatusNotImplemented)
+		return
+	}
+	if !requireConfigured(w, s.store, "channel listing not configured") {
+		return
+	}
+	ctx := r.Context()
+	channelID, msgID := r.PathValue("id"), r.PathValue("msgId")
+
+	ch, err := s.store.GetChannel(ctx, channelID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if ch == nil || db.IsHiddenKind(ch.Kind) {
+		http.Error(w, "channel not found", http.StatusNotFound)
+		return
+	}
+	if ch.DirPath == "" {
+		http.Error(w, "channel has no project directory", http.StatusBadRequest)
+		return
+	}
+	msg, err := s.store.GetChatMessage(ctx, channelID, msgID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if msg == nil {
+		http.Error(w, "message not found", http.StatusNotFound)
+		return
+	}
+	at, err := s.forkPointAt(ctx, ch.DirPath, msg)
+	if writeForkPointError(w, err) {
+		return
+	}
+	deferred, err := s.sessionSwitcher.RewindSession(ctx, channelID, at.SessionID, at.ResumeAt)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	// The marker is only for the chat to show; the rewind stands without it.
+	if err := s.store.InsertAgentEvent(ctx, &db.Message{
+		ChatID:    msg.ChatID,
+		ChannelID: channelID,
+		Kind:      db.MessageKindRewind,
+		Content:   msg.MsgID,
+		// The session the channel held before, to find the conversation as
+		// it was. A run in progress may still move it on before it ends.
+		SessionID: ch.SessionID,
+		CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		s.logger.Warn("recording the rewind in the chat", "error", err, "channel_id", channelID)
+	}
+	writeHTTPJSON(w, http.StatusOK, rewindResponse{Deferred: deferred, Prompt: at.Prompt}, s.logger)
 }

@@ -4,6 +4,7 @@ import type { ColorPalette } from "../../theme";
 import { writeClipboard } from "../../utils/copyToClipboard";
 import { formatBytes } from "../../utils/formatBytes";
 import { logErr } from "../../utils/log";
+import { useConfirm } from "./ConfirmDialog";
 
 // How often the bar re-reads the status while a backup is being written.
 const POLL_MS = 2000;
@@ -67,8 +68,17 @@ export function BackupBar({ colors, refreshKey, dirty, onKeyCreated }: { colors:
       .catch((e: Error) => setStartError(e.message));
   };
 
-  const handleCreateKey = () => {
-    if (status?.recipient && !window.confirm("Create a new key? Backups written so far stay encrypted to the current key; keep its private key to restore them.")) return;
+  const [confirm, confirmDialog] = useConfirm();
+  const handleCreateKey = async () => {
+    if (
+      status?.recipient &&
+      !(await confirm({
+        title: "Create a new key?",
+        message: "Backups written so far stay encrypted to the current key; keep its private key to restore them.",
+        confirmLabel: "Create key",
+      }))
+    )
+      return;
     setStartError(null);
     createBackupKey()
       .then((key) => {
@@ -115,6 +125,7 @@ export function BackupBar({ colors, refreshKey, dirty, onKeyCreated }: { colors:
         borderRadius: 6,
       }}
     >
+      {confirmDialog}
       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
         <button data-testid="backup-now" onClick={handleStart} disabled={running || !status.dir} style={buttonStyle(running || !status.dir)}>
           {running ? "Backing up…" : "Back up now"}

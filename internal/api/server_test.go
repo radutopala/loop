@@ -206,6 +206,7 @@ type ServerSuite struct {
 	store     *MockChannelLister
 	messages  *MockMessageSender
 	sys       *testutil.MockSystem
+	forker    *testutil.MockSessionForker
 	srv       *Server
 	mux       *http.ServeMux
 	migrated  *db.SQLiteStore // copied by sqliteStore
@@ -260,6 +261,8 @@ func (s *ServerSuite) SetupTest() {
 	s.sys.On("MkdirAll", mock.Anything, mock.Anything).Return(nil)
 	s.sys.On("UserHomeDir").Return("/home/testuser", nil)
 	s.srv.worktreeCreator.Sys = s.sys
+	s.forker = new(testutil.MockSessionForker)
+	s.srv.forker = s.forker
 
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("GET /api/channels", s.srv.handleSearchChannels)
@@ -272,6 +275,7 @@ func (s *ServerSuite) SetupTest() {
 	s.mux.HandleFunc("POST /api/threads", s.srv.handleCreateThread)
 	s.mux.HandleFunc("POST /api/threads/{id}/fork", s.srv.handleForkThread)
 	s.mux.HandleFunc("POST /api/channels/{id}/messages/{msgId}/fork", s.srv.handleForkAtMessage)
+	s.mux.HandleFunc("POST /api/channels/{id}/messages/{msgId}/rewind", s.srv.handleRewindAtMessage)
 	s.mux.HandleFunc("DELETE /api/threads/{id}", s.srv.handleDeleteThread)
 	s.mux.HandleFunc("DELETE /api/channels/{id}", s.srv.handleDeleteChannel)
 	s.mux.HandleFunc("PATCH /api/channels/{id}/lock", s.srv.handleSetChannelLocked)

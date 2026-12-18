@@ -139,6 +139,7 @@ func (s *IntegrationSuite) TestPREventOverridesMigration() {
 		`ALTER TABLE pr_state DROP COLUMN updated_from_sha`,
 		`DROP TRIGGER channels_position_last`,
 		`ALTER TABLE channels DROP COLUMN position`,
+		`ALTER TABLE channels DROP COLUMN fork_from_session`,
 		`ALTER TABLE pr_state ADD COLUMN auto_fix_override BOOLEAN`,
 		`UPDATE pr_state SET auto_fix_override = 1 WHERE channel_id = 'on'`,
 		`UPDATE pr_state SET auto_fix_override = 0 WHERE channel_id = 'off'`,

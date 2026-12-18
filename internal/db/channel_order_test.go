@@ -72,6 +72,7 @@ func (s *IntegrationSuite) TestChannelPositions() {
 	for _, stmt := range []string{
 		`DROP TRIGGER channels_position_last`,
 		`ALTER TABLE channels DROP COLUMN position`,
+		`ALTER TABLE channels DROP COLUMN fork_from_session`,
 	} {
 		_, err = store.db.ExecContext(ctx, stmt)
 		require.NoError(s.T(), err)

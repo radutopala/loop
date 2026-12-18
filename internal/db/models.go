@@ -30,10 +30,6 @@ type Channel struct {
 	// chat UI per channel/thread/worktree; empty means inherit from config.
 	ModelOverride  string `json:"model_override"`
 	EffortOverride string `json:"effort_override"`
-	// ForkPending marks a fork-created thread whose session id is borrowed
-	// from its source thread; the first message must --fork-session. Cleared
-	// on the next session id update.
-	ForkPending bool `json:"fork_pending"`
 	// TaskID is the scheduled task whose thread this is; 0 for any other
 	// channel or thread. Set when a task creates its thread and kept when the
 	// thread is renamed or the task deleted.
@@ -189,6 +185,9 @@ const (
 	MessageKindToolUse    MessageKind = "tool_use"
 	MessageKindToolResult MessageKind = "tool_result"
 	MessageKindCompacting MessageKind = "compacting"
+	// MessageKindRewind marks where the user rewound the conversation; its
+	// Content is the msg_id of the message it was rewound to.
+	MessageKindRewind MessageKind = "rewind"
 )
 
 // Message represents either a chat message or an agent event row. Agent event

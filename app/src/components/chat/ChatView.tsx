@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { forkAtMessage } from "../../api/channels";
+import { forkAtMessage, rewindAtMessage } from "../../api/channels";
 import type { RootEntry } from "../../api/files";
 import type { ChatState } from "../../hooks/useChatState";
 import type { ChatEventListener } from "../../hooks/useChatStateStore";
@@ -9,6 +9,7 @@ import type { ColorPalette } from "../../theme";
 import { fonts } from "../../theme";
 import type { Message } from "../../types";
 import { LoopInfinityIcon } from "../LoopInfinityIcon";
+import { useConfirm } from "../shared/ConfirmDialog";
 import { LoopLogo } from "../shared/LoopLogo";
 import { BackgroundTasksBar } from "./BackgroundTasksBar";
 import { ChatFindBar } from "./ChatFindBar";
@@ -187,6 +188,30 @@ export function ChatView({
     [channelId, onSelectThread],
   );
 
+  // ↺ rewind on a bubble: after a confirm, the channel's next run goes on
+  // from the message, and for a user message the composer gets its text to
+  // edit and send. The chat keeps its messages; the marker the rewind adds
+  // comes in with the timeline's head.
+  const [prefill, setPrefill] = useState<{ text: string } | null>(null);
+  const { refetchHead } = chatState;
+  const [confirm, confirmDialog] = useConfirm();
+  const rewindAt = useCallback(
+    // Only handed to the messages with a channel open.
+    async (msg: Message) => {
+      const target = msg.is_bot ? "this reply" : "just before this message";
+      const ok = await confirm({
+        title: `Rewind the conversation to ${target}?`,
+        message: "The agent forgets everything after it. The chat, files and commits stay as they are, and the old session stays in Sessions.",
+        confirmLabel: "Rewind",
+      });
+      if (!ok) return;
+      const res = await rewindAtMessage(channelId!, msg.msg_id);
+      if (res.prompt) setPrefill({ text: res.prompt });
+      refetchHead();
+    },
+    [channelId, refetchHead, confirm],
+  );
+
   const scrollToBottom = useCallback(() => {
     messagesRef.current?.scrollToBottom();
   }, []);
@@ -261,6 +286,7 @@ export function ChatView({
   // the old one had not cleared yet — leaving the sent text in the box.
   return (
     <div style={{ ...styles.container, zoom: fontSizes.chat / 13 }} onKeyDown={isEmpty ? undefined : handleKeyDown}>
+      {confirmDialog}
       {isEmpty ? (
         <div style={styles.welcome}>
           <WelcomeScreen />
@@ -280,6 +306,7 @@ export function ChatView({
               onEditQueued={queuedEdit.start}
               editingMsgId={queuedEdit.editing?.msg_id ?? null}
               onFork={onSelectThread ? forkAt : undefined}
+              onRewind={onSelectThread ? rewindAt : undefined}
               aboveQueue={liveBar}
               deckTop={deckTop}
               holdingTask={holdingTask}
@@ -351,6 +378,7 @@ export function ChatView({
               trustPending={trustPending}
               onReviewTrust={onReviewTrust}
               suggestion={suggestion}
+              prefill={prefill}
             />
           </div>
         </div>

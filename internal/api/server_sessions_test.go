@@ -129,8 +129,8 @@ func (s *ServerSuite) TestSessionListSuccess() {
 		{ChannelID: "thread-1", ParentID: "ch-1", SessionID: "session-bbb"},
 		{ChannelID: "learn-1", ParentID: "ch-1", SessionID: "session-learn-now", Kind: db.ChannelKindLearn},
 		{ChannelID: "explain-1", ParentID: "ch-1", SessionID: "session-explain-now", Kind: db.ChannelKindExplain},
-		// A pass about to fork session-aaa borrows its id meanwhile.
-		{ChannelID: "learn-2", ParentID: "thread-1", SessionID: "session-aaa", Kind: db.ChannelKindLearn, ForkPending: true},
+		// A pass forks session-aaa into its own id.
+		{ChannelID: "learn-2", ParentID: "thread-1", SessionID: "session-learn-next", Kind: db.ChannelKindLearn},
 	}, nil).Maybe()
 
 	req := httptest.NewRequest("GET", "/api/channels/ch-1/sessions", nil)
@@ -155,7 +155,7 @@ func (s *ServerSuite) TestSessionListSuccess() {
 	require.Empty(s.T(), resp.Sessions[0].LastMessage)                       // session-ccc (empty)
 
 	// Verify imported_session_ids — session-bbb is already a thread.
-	require.Equal(s.T(), []string{"session-bbb", "session-learn-now", "session-explain-now", "session-aaa"}, resp.ImportedSessionIDs)
+	require.Equal(s.T(), []string{"session-bbb", "session-learn-now", "session-explain-now", "session-learn-next"}, resp.ImportedSessionIDs)
 }
 
 func (s *ServerSuite) TestFindLastMessage() {
@@ -480,6 +480,11 @@ type MockSessionSwitcher struct{ mock.Mock }
 
 func (m *MockSessionSwitcher) SwitchSession(ctx context.Context, channelID, sessionID string) (bool, error) {
 	args := m.Called(ctx, channelID, sessionID)
+	return args.Bool(0), args.Error(1)
+}
+
+func (m *MockSessionSwitcher) RewindSession(ctx context.Context, channelID, sessionID, resumeAt string) (bool, error) {
+	args := m.Called(ctx, channelID, sessionID, resumeAt)
 	return args.Bool(0), args.Error(1)
 }
 

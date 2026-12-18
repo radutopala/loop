@@ -393,33 +393,28 @@ func (s *StoreSuite) TestSessionInUse() {
 	require.NoError(s.T(), s.mock.ExpectationsWereMet())
 }
 
-func (s *StoreSuite) TestMarkSessionForkPending() {
-	s.mock.ExpectExec(`UPDATE channels SET session_id = \?, fork_pending = 1, fork_resume_at = \?`).
-		WithArgs("sess-1", "", sqlmock.AnyArg(), "t2").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	ok, err := s.store.MarkSessionForkPending(context.Background(), "t2", "sess-1")
+func (s *StoreSuite) TestPendingForks() {
+	const q = `SELECT channel_id, dir_path, kind, fork_from_session, fork_resume_at FROM channels WHERE fork_pending = 1`
+	cols := []string{"channel_id", "dir_path", "kind", "fork_from_session", "fork_resume_at"}
+
+	s.mock.ExpectQuery(q).WillReturnRows(sqlmock.NewRows(cols).
+		AddRow("t1", "/p", "", "sess-1", "uuid-1").
+		AddRow("l1", "/p", ChannelKindLearn, "sess-2", ""))
+	forks, err := s.store.PendingForks(context.Background())
 	require.NoError(s.T(), err)
-	require.True(s.T(), ok)
+	require.Equal(s.T(), []PendingFork{
+		{ChannelID: "t1", DirPath: "/p", From: "sess-1", ResumeAt: "uuid-1"},
+		{ChannelID: "l1", DirPath: "/p", Kind: ChannelKindLearn, From: "sess-2"},
+	}, forks)
 
-	// A thread deleted meanwhile updates nothing.
-	s.mock.ExpectExec(`UPDATE channels SET session_id = \?, fork_pending = 1, fork_resume_at = \?`).
-		WithArgs("sess-1", "", sqlmock.AnyArg(), "t2").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-	ok, err = s.store.MarkSessionForkPending(context.Background(), "t2", "sess-1")
-	require.NoError(s.T(), err)
-	require.False(s.T(), ok)
+	s.mock.ExpectQuery(q).WillReturnError(sql.ErrConnDone)
+	_, err = s.store.PendingForks(context.Background())
+	require.ErrorIs(s.T(), err, sql.ErrConnDone)
 
-	s.mock.ExpectExec(`UPDATE channels SET session_id = \?, fork_pending = 1, fork_resume_at = \?`).
-		WithArgs("sess-1", "", sqlmock.AnyArg(), "t2").
-		WillReturnError(sql.ErrConnDone)
-	_, err = s.store.MarkSessionForkPending(context.Background(), "t2", "sess-1")
+	s.mock.ExpectQuery(q).WillReturnRows(sqlmock.NewRows([]string{"channel_id"}).AddRow("t1"))
+	_, err = s.store.PendingForks(context.Background())
 	require.Error(s.T(), err)
-
-	s.mock.ExpectExec(`UPDATE channels SET session_id = \?, fork_pending = 1, fork_resume_at = \?`).
-		WithArgs("sess-1", "", sqlmock.AnyArg(), "t2").
-		WillReturnResult(sqlmock.NewErrorResult(sql.ErrConnDone))
-	_, err = s.store.MarkSessionForkPending(context.Background(), "t2", "sess-1")
-	require.Error(s.T(), err)
+	require.NoError(s.T(), s.mock.ExpectationsWereMet())
 }
 
 func (s *StoreSuite) TestUpdateChannelAgentOverrides() {

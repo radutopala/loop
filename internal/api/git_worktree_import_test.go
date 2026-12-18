@@ -21,6 +21,8 @@ import (
 // ── Import Worktree ──
 
 func (s *ServerSuite) TestImportWorktree_Success() {
+	s.forker.On("Fork", mock.Anything, mock.Anything, mock.Anything, "").Return("sess-wt", nil)
+	s.store.On("UpdateSessionID", mock.Anything, mock.Anything, "sess-wt").Return(nil).Maybe()
 	dir := initGitRepo(s.T())
 	cmd := exec.Command("git", "branch", "feature/import-test")
 	cmd.Dir = dir
@@ -51,7 +53,7 @@ func (s *ServerSuite) TestImportWorktree_Success() {
 	require.Contains(s.T(), rec.Body.String(), `"worktree_path"`)
 
 	// Verify UpsertChannel was called with worktree=true.
-	upsertCall := s.store.Calls[len(s.store.Calls)-1]
+	upsertCall := s.store.Calls[len(s.store.Calls)-2]
 	require.Equal(s.T(), "UpsertChannel", upsertCall.Method)
 	ch := upsertCall.Arguments[1].(*db.Channel)
 	require.True(s.T(), ch.Worktree)
@@ -262,14 +264,10 @@ func (s *ServerSuite) TestImportWorktree_SessionCopyError() {
 	cmd.Dir = dir
 	require.NoError(s.T(), cmd.Run())
 
-	// Override sys so ReadFile fails (session copy error path).
-	s.sys = new(testutil.MockSystem)
-	s.sys.On("UserHomeDir").Return("/home/testuser", nil)
-	s.sys.On("ReadFile", mock.Anything).Return(nil, errors.New("session read error"))
-	s.sys.On("MkdirAll", mock.Anything, mock.Anything).Return(nil)
-	s.sys.On("Stat", mock.Anything).Return(nil, os.ErrNotExist)
-	s.sys.On("WriteFile", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	s.srv.sys = s.sys
+	// The channel's transcript is gone, so the copy fails.
+	s.forker.On("Fork", dir, "sess-fail", wtPath, "").Return("", os.ErrNotExist)
+	s.store.On("UpdateSessionID", mock.Anything, "imp-sess-err", "").Return(errors.New("db down")).Once()
+	s.store.On("UpdateSessionID", mock.Anything, "imp-sess-err", "").Return(nil)
 
 	s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{
 		ChannelID: "ch1", DirPath: dir, SessionID: "sess-fail",
@@ -277,13 +275,18 @@ func (s *ServerSuite) TestImportWorktree_SessionCopyError() {
 	s.store.On("ListChannels", mock.Anything).Return(([]*db.Channel)(nil), nil)
 	s.threads.On("CreateThread", mock.Anything, "ch1", mock.Anything, "", "").Return("imp-sess-err", nil)
 	s.store.On("GetChannel", mock.Anything, "imp-sess-err").Return(&db.Channel{
-		ChannelID: "imp-sess-err", DirPath: dir, ParentID: "ch1", Active: true,
+		ChannelID: "imp-sess-err", DirPath: dir, ParentID: "ch1", Active: true, SessionID: "sess-fail",
 	}, nil)
 	s.store.On("UpsertChannel", mock.Anything, mock.Anything).Return(nil)
 
 	body := `{"channel_id":"ch1","worktree_path":"` + wtPath + `"}`
+	// Failing to record the fresh start fails the request.
 	rec := s.testRequest("POST", "/api/worktrees/import", body)
-	// Session copy error is logged but doesn't fail the request.
+	require.Equal(s.T(), http.StatusInternalServerError, rec.Code)
+
+	// A copy that fails starts the thread fresh rather than pinning the
+	// channel's id, which isn't in the worktree's project.
+	rec = s.testRequest("POST", "/api/worktrees/import", body)
 	require.Equal(s.T(), http.StatusCreated, rec.Code)
 	require.Contains(s.T(), rec.Body.String(), `"thread_id":"imp-sess-err"`)
 }

@@ -20,24 +20,34 @@ func (s *OrchestratorSuite) TestSwitchSession() {
 		running      bool
 		inUse        bool
 		inUseErr     error
+		gone         bool
+		chErr        error
+		forkErr      error
 		saveErr      error
 		wantDeferred bool
 		wantErr      string
-		wantSave     string // "update", "fork" or "" for neither
+		wantSaved    string // the session id saved, "" for none
 	}{
-		{name: "idle switches now", wantSave: "update"},
-		{name: "shared session forks", inUse: true, wantSave: "fork"},
+		{name: "idle switches now", wantSaved: "sess-2"},
+		{name: "shared session is copied", inUse: true, wantSaved: "sess-copy"},
 		{name: "in-use check fails", inUseErr: errors.New("db"), wantErr: "db"},
-		{name: "update fails", saveErr: errors.New("db"), wantErr: "db", wantSave: "update"},
-		{name: "fork mark fails", inUse: true, saveErr: errors.New("db"), wantErr: "db", wantSave: "fork"},
+		{name: "update fails", saveErr: errors.New("db"), wantErr: "db", wantSaved: "sess-2"},
+		{name: "channel unreadable", inUse: true, chErr: errors.New("db"), wantErr: "db"},
+		{name: "channel gone", inUse: true, gone: true, wantErr: "channel ch1 not found"},
+		{name: "copy fails", inUse: true, forkErr: errors.New("no transcript"), wantErr: "no transcript"},
 		{name: "running defers", running: true, wantDeferred: true},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			s.SetupTest()
+			ch := &db.Channel{ChannelID: "ch1", DirPath: "/work"}
+			if tc.gone {
+				ch = nil
+			}
 			s.store.On("SessionInUse", s.ctx, "sess-2", "ch1").Return(tc.inUse, tc.inUseErr).Maybe()
-			s.store.On("UpdateSessionID", s.ctx, "ch1", "sess-2").Return(tc.saveErr).Maybe()
-			s.store.On("MarkSessionForkPending", s.ctx, "ch1", "sess-2").Return(true, tc.saveErr).Maybe()
+			s.store.On("GetChannel", s.ctx, "ch1").Return(ch, tc.chErr).Maybe()
+			s.forker.On("Fork", "/work", "sess-2", "/work", "").Return("sess-copy", tc.forkErr).Maybe()
+			s.store.On("UpdateSessionID", s.ctx, "ch1", mock.Anything).Return(tc.saveErr).Maybe()
 			if tc.running {
 				s.orch.sessionRunStarted("ch1")
 			}
@@ -50,19 +60,81 @@ func (s *OrchestratorSuite) TestSwitchSession() {
 			} else {
 				require.NoError(s.T(), err)
 			}
-			switch tc.wantSave {
-			case "update":
-				s.store.AssertCalled(s.T(), "UpdateSessionID", s.ctx, "ch1", "sess-2")
-				s.store.AssertNotCalled(s.T(), "MarkSessionForkPending", mock.Anything, mock.Anything, mock.Anything)
-			case "fork":
-				s.store.AssertCalled(s.T(), "MarkSessionForkPending", s.ctx, "ch1", "sess-2")
+			if tc.wantSaved != "" {
+				s.store.AssertCalled(s.T(), "UpdateSessionID", s.ctx, "ch1", tc.wantSaved)
+			} else {
 				s.store.AssertNotCalled(s.T(), "UpdateSessionID", mock.Anything, mock.Anything, mock.Anything)
-			default:
-				s.store.AssertNotCalled(s.T(), "UpdateSessionID", mock.Anything, mock.Anything, mock.Anything)
-				s.store.AssertNotCalled(s.T(), "MarkSessionForkPending", mock.Anything, mock.Anything, mock.Anything)
 			}
 		})
 	}
+}
+
+func (s *OrchestratorSuite) TestRewindSession() {
+	tests := []struct {
+		name         string
+		sessionID    string
+		running      bool
+		forkErr      error
+		saveErr      error
+		wantDeferred bool
+		wantErr      string
+		wantSaved    *string // the session id saved, nil for none
+	}{
+		{name: "cut copies the session there", sessionID: "sess-1", wantSaved: new("sess-cut")},
+		{name: "copying the cut fails", sessionID: "sess-1", forkErr: errors.New("no transcript"), wantErr: "no transcript"},
+		{name: "saving the cut fails", sessionID: "sess-1", saveErr: errors.New("db"), wantErr: "db", wantSaved: new("sess-cut")},
+		{name: "before the first prompt starts fresh", wantSaved: new("")},
+		{name: "clearing the session fails", saveErr: errors.New("db"), wantErr: "db", wantSaved: new("")},
+		{name: "running defers", sessionID: "sess-1", running: true, wantDeferred: true},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			resumeAt := ""
+			if tc.sessionID != "" {
+				resumeAt = "a-2"
+			}
+			s.store.On("GetChannel", s.ctx, "ch1").Return(&db.Channel{ChannelID: "ch1", DirPath: "/work"}, nil).Maybe()
+			s.forker.On("Fork", "/work", "sess-1", "/work", "a-2").Return("sess-cut", tc.forkErr).Maybe()
+			s.store.On("UpdateSessionID", s.ctx, "ch1", mock.Anything).Return(tc.saveErr).Maybe()
+			if tc.running {
+				s.orch.sessionRunStarted("ch1")
+			}
+
+			deferred, err := s.orch.RewindSession(s.ctx, "ch1", tc.sessionID, resumeAt)
+
+			require.Equal(s.T(), tc.wantDeferred, deferred)
+			if tc.wantErr != "" {
+				require.ErrorContains(s.T(), err, tc.wantErr)
+			} else {
+				require.NoError(s.T(), err)
+			}
+			// A cut never asks whether the session is shared: it always forks.
+			s.store.AssertNotCalled(s.T(), "SessionInUse", mock.Anything, mock.Anything, mock.Anything)
+			if tc.wantSaved != nil {
+				s.store.AssertCalled(s.T(), "UpdateSessionID", s.ctx, "ch1", *tc.wantSaved)
+			} else {
+				s.store.AssertNotCalled(s.T(), "UpdateSessionID", mock.Anything, mock.Anything, mock.Anything)
+			}
+		})
+	}
+}
+
+// TestRewindSessionDeferred: a rewind asked for mid-run lands once the run
+// ends, cut where it was asked.
+func (s *OrchestratorSuite) TestRewindSessionDeferred() {
+	s.store.On("GetChannel", s.ctx, "ch1").Return(&db.Channel{ChannelID: "ch1", DirPath: "/work"}, nil).Once()
+	s.forker.On("Fork", "/work", "sess-1", "/work", "a-2").Return("sess-cut", nil).Once()
+	s.store.On("UpdateSessionID", s.ctx, "ch1", "sess-cut").Return(nil).Once()
+	s.orch.sessionRunStarted("ch1")
+	deferred, err := s.orch.RewindSession(s.ctx, "ch1", "sess-1", "a-2")
+	require.NoError(s.T(), err)
+	require.True(s.T(), deferred)
+	s.forker.AssertNotCalled(s.T(), "Fork", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+
+	s.orch.sessionRunDone(s.ctx, "ch1")
+	s.store.AssertExpectations(s.T())
+	s.forker.AssertExpectations(s.T())
 }
 
 // TestSessionRunDone covers a switch deferred during a run: applied once the
@@ -135,4 +207,57 @@ func (s *OrchestratorSuite) TestSwitchSessionDuringRun() {
 
 	require.True(s.T(), deferred)
 	require.Equal(s.T(), []string{"s1", "sess-picked"}, saved)
+}
+
+// TestCopySession: a new thread gets its own copy of its parent's session;
+// a failed copy keeps the parent's id, and no session stays none.
+func (s *OrchestratorSuite) TestCopySession() {
+	tests := []struct {
+		name      string
+		sessionID string
+		forkErr   error
+		want      string
+	}{
+		{name: "copied", sessionID: "sess-p", want: "sess-copy"},
+		{name: "copy fails keeps the parent's", sessionID: "sess-p", forkErr: errors.New("no transcript"), want: "sess-p"},
+		{name: "no session", want: ""},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.forker.On("Fork", "/work", "sess-p", "/work", "").Return("sess-copy", tc.forkErr).Maybe()
+			require.Equal(s.T(), tc.want, s.orch.copySession("/work", tc.sessionID))
+		})
+	}
+}
+
+// TestFinishPendingForks copies the sessions an older Loop left waiting to
+// fork: cut where they asked, whole for hidden threads, and dropped when
+// they can't be copied or have no source.
+func (s *OrchestratorSuite) TestFinishPendingForks() {
+	s.store.On("PendingForks", s.ctx).Return([]db.PendingFork{
+		{ChannelID: "t1", DirPath: "/work", From: "sess-1", ResumeAt: "a-2"},
+		{ChannelID: "l1", DirPath: "/work", Kind: db.ChannelKindLearn, From: "sess-1", ResumeAt: "a-2"},
+		{ChannelID: "t2", DirPath: "/work", From: "sess-gone"},
+		{ChannelID: "t3", DirPath: "/work"},
+	}, nil).Once()
+	s.forker.On("Fork", "/work", "sess-1", "/work", "a-2").Return("sess-cut", nil).Once()
+	s.forker.On("Fork", "/work", "sess-1", "/work", "").Return("sess-whole", nil).Once()
+	s.forker.On("Fork", "/work", "sess-gone", "/work", "").Return("", errors.New("no transcript")).Once()
+	s.store.On("UpdateSessionID", s.ctx, "t1", "sess-cut").Return(nil).Once()
+	s.store.On("UpdateSessionID", s.ctx, "l1", "sess-whole").Return(nil).Once()
+	s.store.On("UpdateSessionID", s.ctx, "t2", "").Return(errors.New("db")).Once()
+	s.store.On("UpdateSessionID", s.ctx, "t3", "").Return(nil).Once()
+
+	s.orch.finishPendingForks(s.ctx)
+
+	s.store.AssertExpectations(s.T())
+	s.forker.AssertExpectations(s.T())
+}
+
+// TestFinishPendingForksListError: a failed listing is only logged.
+func (s *OrchestratorSuite) TestFinishPendingForksListError() {
+	s.store.On("PendingForks", s.ctx).Return([]db.PendingFork(nil), errors.New("db")).Once()
+	s.orch.finishPendingForks(s.ctx)
+	s.store.AssertNotCalled(s.T(), "UpdateSessionID", mock.Anything, mock.Anything, mock.Anything)
 }

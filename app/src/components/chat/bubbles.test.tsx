@@ -244,6 +244,18 @@ describe("renderTimelineItem", () => {
     expect(screen.getByText("(truncated)")).toBeTruthy();
   });
 
+  it("renders a rewind marker with the session it left", () => {
+    renderItem({ kind: "rewind", position: 1, id: 1, text: "b1", session_id: "sess-old" });
+    expect(screen.getByTestId("rewind-marker").textContent).toContain("Rewound to an earlier message");
+    expect(screen.getByTestId("rewind-old-session").textContent).toBe("sess-old");
+  });
+
+  it("renders a rewind marker from no session without one", () => {
+    renderItem({ kind: "rewind", position: 1, id: 1, text: "b1" });
+    expect(screen.getByTestId("rewind-marker")).toBeTruthy();
+    expect(screen.queryByTestId("rewind-old-session")).toBeNull();
+  });
+
   it("renders a compacting marker", () => {
     renderItem({ kind: "compacting", position: 1, id: 1 });
     expect(screen.getByText("Compacted context")).toBeTruthy();
@@ -351,9 +363,26 @@ describe("MessageBubble", () => {
     expect(onFork).toHaveBeenCalledWith(message);
   });
 
-  it("hides +fork on a queued user message", () => {
-    render(<MessageBubble message={msg()} onFork={vi.fn()} showQueued />);
+  it("hides +fork and rewind on a queued user message", () => {
+    render(<MessageBubble message={msg()} onFork={vi.fn()} onRewind={vi.fn()} showQueued />);
     expect(screen.queryByTestId("fork-message-btn")).toBeNull();
+    expect(screen.queryByTestId("rewind-message-btn")).toBeNull();
+  });
+
+  it.each([
+    ["a user message", {}, "0px"],
+    ["a forkable bot reply", { is_bot: true, forkable: true }, "6px"],
+  ])("offers rewind on %s and rewinds to it", async (_name, extra, marginTop) => {
+    const user = userEvent.setup();
+    const onRewind = vi.fn().mockResolvedValue(undefined);
+    const message = msg(extra);
+    render(<MessageBubble message={message} onRewind={onRewind} />);
+    const btn = screen.getByTestId("rewind-message-btn");
+    expect(btn.style.marginTop).toBe(marginTop);
+    // Only the actions it's given.
+    expect(screen.queryByTestId("fork-message-btn")).toBeNull();
+    await user.click(btn);
+    expect(onRewind).toHaveBeenCalledWith(message);
   });
 
   it("offers +fork on a forkable bot reply", () => {

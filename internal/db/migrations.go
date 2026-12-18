@@ -797,6 +797,15 @@ var migrations = []migration{
 	sqlMigration(`CREATE TRIGGER IF NOT EXISTS channels_position_last AFTER INSERT ON channels
 		BEGIN UPDATE channels SET position = (SELECT COALESCE(MAX(position), -1) + 1 FROM channels
 			WHERE parent_id = NEW.parent_id AND id != NEW.id) WHERE id = NEW.id; END`),
+	// The startup reset of rows a stopped daemon left running looks them up
+	// by is_running. Without an index it scanned the whole table while
+	// holding the writer, which blocked every write behind it.
+	sqlMigration(`CREATE INDEX IF NOT EXISTS idx_messages_running ON messages(is_running) WHERE is_running = 1`),
+	// fork_from_session is the session a fork_pending channel was to fork,
+	// kept apart from session_id for PendingForks, which makes the fork
+	// when Loop starts: forks now copy the transcript when they're made.
+	sqlMigration(`ALTER TABLE channels ADD COLUMN fork_from_session TEXT NOT NULL DEFAULT ''`),
+	sqlMigration(`UPDATE channels SET fork_from_session = session_id, session_id = '' WHERE fork_pending = 1 AND session_id != ''`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

@@ -443,7 +443,7 @@ func (s *OrchestratorSuite) TestPrepareAgentRequestLearnThread() {
 			s.store.On("GetRecentMessages", s.ctx, "learn-1", recentMessageLimit).Return([]*db.Message{}, nil)
 			s.store.On("GetChannel", s.ctx, "learn-1").Return(&db.Channel{
 				ChannelID: "learn-1", ParentID: "ch1", DirPath: "/project", Kind: db.ChannelKindLearn,
-				SessionID: "sess-parent", ForkPending: true,
+				SessionID: "sess-parent",
 			}, nil)
 			s.store.On("GetChannel", s.ctx, "ch1").Return(parent, nil)
 			var tasks []*db.ScheduledTask

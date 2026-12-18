@@ -89,14 +89,10 @@ func (f sessionFiles) remove(workDir, sessionID string) error {
 // dropFork deletes forked session sessionID of hidden thread h, once no run
 // in h can still use it: callers hold h's drain lock with no run in flight.
 // It keeps a session that isn't h's own fork: any session of a channel that
-// isn't hidden, one another channel points to, and the parent session a
-// thread still waiting to fork (ForkPending) holds. A failure is only
-// logged; the files are just left behind.
+// isn't hidden, and one another channel points to or waits to fork. A
+// failure is only logged; the files are just left behind.
 func (o *Orchestrator) dropFork(ctx context.Context, h *db.Channel, sessionID string) {
 	if sessionID == "" || h.DirPath == "" || !db.IsHiddenKind(h.Kind) {
-		return
-	}
-	if h.ForkPending && sessionID == h.SessionID {
 		return
 	}
 	inUse, err := o.store.SessionInUse(ctx, sessionID, h.ChannelID)

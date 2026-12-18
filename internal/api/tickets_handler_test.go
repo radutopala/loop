@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -632,6 +633,8 @@ func initGitRepoWithTickets(t *testing.T) string {
 }
 
 func (s *ServerSuite) TestAssignTicket_Success() {
+	s.forker.On("Fork", mock.Anything, mock.Anything, mock.Anything, "").Return("sess-wt", nil)
+	s.store.On("UpdateSessionID", mock.Anything, mock.Anything, "sess-wt").Return(nil).Maybe()
 	dir := initGitRepoWithTickets(s.T())
 	writeTestTicket(s.T(), dir, "tic-asgn", "Assign me", tk.StatusOpen)
 
@@ -842,6 +845,8 @@ func (s *ServerSuite) TestAssignTicket_MissingDir() {
 }
 
 func (s *ServerSuite) TestAssignTicket_ResolvesThreadToGrandparent() {
+	s.forker.On("Fork", mock.Anything, mock.Anything, mock.Anything, "").Return("sess-wt", nil)
+	s.store.On("UpdateSessionID", mock.Anything, mock.Anything, "sess-wt").Return(nil).Maybe()
 	// Mirror of TestCreateWorktree_ResolvesThreadToGrandparent: when channel_id
 	// is a thread, the worktree should be created from the grandparent's
 	// DirPath/SessionID — matching where the new thread row will be parented.
@@ -910,14 +915,15 @@ func (s *ServerSuite) TestAssignTicket_AutoStartAgent() {
 	msgHandler.AssertCalled(s.T(), "HandleThreadCreated", mock.Anything, "ag-thread", "", "Do the work")
 }
 
-// TestAssignTicket_SessionNotStaged mirrors TestForkThread_WorktreeSessionNotStaged:
+// TestAssignTicket_SessionNotCopied mirrors TestForkThread_WorktreeSessionNotCopied:
 // a pruned transcript must not be pinned on the assignee thread.
-func (s *ServerSuite) TestAssignTicket_SessionNotStaged() {
+func (s *ServerSuite) TestAssignTicket_SessionNotCopied() {
 	dir := initGitRepoWithTickets(s.T())
 	writeTestTicket(s.T(), dir, "tic-stale", "Assign me", tk.StatusOpen)
 
-	s.srv.sys = s.sys
-	s.sys.Override("ReadFile", mock.Anything).Return(nil, os.ErrNotExist)
+	s.forker.On("Fork", dir, "sess-pruned", mock.Anything, "").Return("", os.ErrNotExist)
+	s.store.On("UpdateSessionID", mock.Anything, "asgn-thread", "").Return(errors.New("db down")).Once()
+	s.store.On("UpdateSessionID", mock.Anything, "asgn-thread", "").Return(nil)
 	s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{
 		ChannelID: "ch1", DirPath: dir, SessionID: "sess-pruned",
 	}, nil)
@@ -925,20 +931,17 @@ func (s *ServerSuite) TestAssignTicket_SessionNotStaged() {
 	s.store.On("GetChannel", mock.Anything, "asgn-thread").Return(&db.Channel{
 		ChannelID: "asgn-thread", DirPath: dir, ParentID: "ch1", Active: true, SessionID: "sess-pruned",
 	}, nil)
-	upserted := make(chan *db.Channel, 1)
-	s.store.On("UpsertChannel", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-		select {
-		case upserted <- args.Get(1).(*db.Channel):
-		default:
-		}
-	}).Return(nil)
+	s.store.On("UpsertChannel", mock.Anything, mock.Anything).Return(nil)
 
+	// Failing to record the fresh start fails the assignment.
 	body := fmt.Sprintf(`{"dir": %q, "channel_id": "ch1"}`, dir)
 	rec := s.testRequest("POST", "/api/tickets/tic-stale/assign", body)
-	require.Equal(s.T(), http.StatusCreated, rec.Code, rec.Body.String())
+	require.Equal(s.T(), http.StatusInternalServerError, rec.Code, rec.Body.String())
 
-	ch := <-upserted
-	require.Empty(s.T(), ch.SessionID)
+	writeTestTicket(s.T(), dir, "tic-stale2", "Assign me too", tk.StatusOpen)
+	rec = s.testRequest("POST", "/api/tickets/tic-stale2/assign", body)
+	require.Equal(s.T(), http.StatusCreated, rec.Code, rec.Body.String())
+	s.store.AssertCalled(s.T(), "UpdateSessionID", mock.Anything, "asgn-thread", "")
 }
 
 // ── Worktree assignment ──

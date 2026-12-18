@@ -104,41 +104,35 @@ func (s *SQLiteStore) IsChannelActive(ctx context.Context, channelID string) (bo
 	return count > 0, nil
 }
 
-// MarkSessionForkPending sets a fork-created thread's session id together
-// with the fork_pending flag: the id is borrowed from the SOURCE thread, so
-// the first message must run with --fork-session or it would write into the
-// source's conversation. The flag clears on the next UpdateSessionID (every
-// run updates the session id, and by then the fork has happened). It
-// reports whether the thread still exists.
-func (s *SQLiteStore) MarkSessionForkPending(ctx context.Context, channelID string, sessionID string) (bool, error) {
-	return s.MarkSessionForkPendingAt(ctx, channelID, sessionID, "")
+// PendingFork is a channel left waiting to fork a session on its next run,
+// as Loop forked before it copied transcripts at fork time.
+type PendingFork struct {
+	ChannelID string
+	DirPath   string
+	Kind      string
+	// From is the session the channel was to fork, and ResumeAt the
+	// transcript entry it was to cut that fork at ("" for all of it).
+	From     string
+	ResumeAt string
 }
 
-// MarkSessionForkPendingAt is MarkSessionForkPending for a fork cut at
-// transcript entry resumeAt: the first run keeps the session up to and
-// including that entry and drops the rest. "" forks the whole session.
-func (s *SQLiteStore) MarkSessionForkPendingAt(ctx context.Context, channelID, sessionID, resumeAt string) (bool, error) {
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE channels SET session_id = ?, fork_pending = 1, fork_resume_at = ?, updated_at = ? WHERE channel_id = ?`,
-		sessionID, resumeAt, s.nowFunc(), channelID,
-	)
+// PendingForks returns the channels left waiting to fork a session.
+func (s *SQLiteStore) PendingForks(ctx context.Context) ([]PendingFork, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT channel_id, dir_path, kind, fork_from_session, fork_resume_at FROM channels WHERE fork_pending = 1 ORDER BY id`)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	n, err := res.RowsAffected()
-	return n > 0, err
-}
-
-// ForkResumeAt returns the transcript uuid a fork_pending thread's first run
-// cuts its fork at, "" when it forks the whole session or the channel is
-// gone.
-func (s *SQLiteStore) ForkResumeAt(ctx context.Context, channelID string) (string, error) {
-	var uuid string
-	err := s.db.QueryRowContext(ctx, `SELECT fork_resume_at FROM channels WHERE channel_id = ?`, channelID).Scan(&uuid)
-	if err == sql.ErrNoRows {
-		return "", nil
+	defer func() { _ = rows.Close() }()
+	var forks []PendingFork
+	for rows.Next() {
+		var f PendingFork
+		if err := rows.Scan(&f.ChannelID, &f.DirPath, &f.Kind, &f.From, &f.ResumeAt); err != nil {
+			return nil, err
+		}
+		forks = append(forks, f)
 	}
-	return uuid, err
+	return forks, rows.Err()
 }
 
 // SessionInUse reports whether a channel other than exceptChannelID has
@@ -152,9 +146,11 @@ func (s *SQLiteStore) SessionInUse(ctx context.Context, sessionID, exceptChannel
 	return n > 0, err
 }
 
+// UpdateSessionID sets the channel's session; a channel waiting to fork
+// one (see PendingForks) no longer is.
 func (s *SQLiteStore) UpdateSessionID(ctx context.Context, channelID string, sessionID string) error {
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE channels SET session_id = ?, fork_pending = 0, fork_resume_at = '', updated_at = ? WHERE channel_id = ?`,
+		`UPDATE channels SET session_id = ?, fork_pending = 0, fork_from_session = '', fork_resume_at = '', updated_at = ? WHERE channel_id = ?`,
 		sessionID, s.nowFunc(), channelID,
 	)
 	return err

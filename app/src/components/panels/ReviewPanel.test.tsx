@@ -414,31 +414,31 @@ describe("ReviewPanel", () => {
   describe("deleting a comment", () => {
     it.each([
       ["c1", "Discard this comment?"],
-      ["c2", "Delete this comment from GitHub? This cannot be undone."],
+      ["c2", "Delete this comment from GitHub?This cannot be undone."],
     ])("deletes %s after confirming %j", async (id, question) => {
-      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
       reviewApi.deleteComment.mockResolvedValue();
       const { user } = await renderWithSession();
       await user.click(screen.getByRole("button", { name: `Delete ${id}` }));
-      expect(confirm).toHaveBeenCalledWith(question);
+      expect(screen.getByRole("alertdialog").textContent).toContain(question);
+      await user.click(screen.getByTestId("confirm-dialog-ok"));
       expect(reviewApi.deleteComment).toHaveBeenCalledWith(CH, id);
       await waitFor(() => expect(screen.queryByTestId(`comment-${id}`)).toBeNull());
       expect(screen.getAllByRole("listitem")).toHaveLength(1);
     });
 
     it("does nothing when the user cancels the confirm", async () => {
-      vi.spyOn(window, "confirm").mockReturnValue(false);
       const { user } = await renderWithSession();
       await user.click(screen.getByRole("button", { name: "Delete c2" }));
+      await user.click(screen.getByTestId("confirm-dialog-cancel"));
       expect(reviewApi.deleteComment).not.toHaveBeenCalled();
       expect(screen.getByTestId("comment-c2")).toBeTruthy();
     });
 
     it("keeps the comment and shows the error when the delete fails", async () => {
-      vi.spyOn(window, "confirm").mockReturnValue(true);
       reviewApi.deleteComment.mockRejectedValue(new Error("403 forbidden"));
       const { user } = await renderWithSession();
       await user.click(screen.getByRole("button", { name: "Delete c2" }));
+      await user.click(screen.getByTestId("confirm-dialog-ok"));
       expect((await screen.findByTestId("review-error")).textContent).toBe("403 forbidden");
       expect(screen.getByTestId("comment-c2")).toBeTruthy();
     });
@@ -1453,12 +1453,12 @@ describe("ReviewPanel", () => {
     });
 
     it("keeps no session when a delete lands after the review closed", async () => {
-      vi.spyOn(window, "confirm").mockReturnValue(true);
       const del = deferred<void>();
       reviewApi.deleteComment.mockReturnValue(del.promise);
       reviewApi.deleteSession.mockResolvedValue();
       const { user } = await renderWithSession();
       await user.click(screen.getByRole("button", { name: "Delete c1" }));
+      await user.click(screen.getByTestId("confirm-dialog-ok"));
       await user.click(within(await openMore(user)).getByRole("menuitem", { name: "Close review" }));
       await screen.findByTestId("review-pr-list");
       await act(async () => del.resolve());
@@ -1470,10 +1470,11 @@ describe("ReviewPanel", () => {
       ["delete", "Delete c1", () => reviewApi.deleteComment.mockRejectedValue("push gone")],
       ["send", "Address c1", () => sendMock.mockRejectedValue("push gone")],
     ])("shows a non-Error %s failure as text", async (_name, button, arrange) => {
-      vi.spyOn(window, "confirm").mockReturnValue(true);
       arrange();
       const { user } = await renderWithSession();
       await user.click(screen.getByRole("button", { name: button }));
+      // Only a delete asks first.
+      if (screen.queryByRole("alertdialog")) await user.click(screen.getByTestId("confirm-dialog-ok"));
       expect(await screen.findByTestId("review-error")).toHaveProperty("textContent", "push gone");
     });
 
