@@ -12,6 +12,7 @@ import { uploadPastedImage } from "../../utils/clipboardImage";
 import { ApprovalCard } from "../chat/ApprovalCard";
 import { PaneHeaderStatus } from "./PaneHeaderStatus";
 import { PaneRootSelect } from "./PaneRootSelect";
+import { loadPaneRoot, savePaneRoot } from "./paneRoot";
 import { cdCommand, registerShell, takePendingShellDir } from "./shellDir";
 import { TerminalShortcuts } from "./TerminalShortcuts";
 import { TerminalToolbar } from "./TerminalToolbar";
@@ -89,10 +90,21 @@ export function Terminal({
   // its agent works.
   const isShell = target === "host" || (target === "agent" && !!cmd && cmd.length > 0);
   const [roots, setRoots] = useState<RootEntry[]>([]);
-  const [rootIndex, setRootIndex] = useState(0);
+  // The selected root is kept per pane, so a reattached shell shows the root
+  // it was opened in after a channel or view switch remounts the pane.
+  const rootPaneId = isShell ? instanceId : undefined;
+  const [rootIndex, setRootIndexState] = useState(() => loadPaneRoot(channelId, rootPaneId));
+  const setRootIndex = useCallback(
+    (index: number) => {
+      setRootIndexState(index);
+      savePaneRoot(channelId, rootPaneId, index);
+    },
+    [channelId, rootPaneId],
+  );
+  const prevRootIndexRef = useRef(rootIndex);
 
   useEffect(() => {
-    setRootIndex(0);
+    setRootIndexState(loadPaneRoot(channelId, rootPaneId));
     if (!channelId || !isShell) {
       setRoots([]);
       return;
@@ -100,7 +112,14 @@ export function Terminal({
     let cancelled = false;
     fetchRoots(channelId)
       .then((r) => {
-        if (!cancelled) setRoots(r);
+        if (cancelled) return;
+        setRoots(r);
+        // A root that's gone from the channel: the backend already opened the
+        // shell in the primary dir, so show that without re-creating it.
+        if (loadPaneRoot(channelId, rootPaneId) >= r.length) {
+          prevRootIndexRef.current = 0;
+          setRootIndex(0);
+        }
       })
       .catch(() => {
         if (!cancelled) setRoots([]);
@@ -108,7 +127,7 @@ export function Terminal({
     return () => {
       cancelled = true;
     };
-  }, [channelId, isShell]);
+  }, [channelId, isShell, rootPaneId, setRootIndex]);
 
   const getStartTimeRef = useRef<(() => number | undefined) | null>(null);
 
@@ -295,7 +314,6 @@ export function Terminal({
   // instead of being appended to the previous session's dangling prompt line.
   const sendCreateRef = useRef(sendCreate);
   sendCreateRef.current = sendCreate;
-  const prevRootIndexRef = useRef(rootIndex);
   useEffect(() => {
     if (prevRootIndexRef.current === rootIndex) return;
     prevRootIndexRef.current = rootIndex;

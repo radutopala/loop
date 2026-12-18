@@ -76,4 +76,4 @@ count depend on which gaps happen to be open.
 
 ## Multi-root repositories
 
-For multi-root workspaces, a root selector lets you scope the diff to a specific directory; the diff endpoint accepts a `root` index so each root's changes are viewed independently.
+For multi-root workspaces, a root selector lets you scope the diff to a specific directory; the diff endpoint accepts a `root` index so each root's changes are viewed independently. Each Git panel keeps its selected root, so it's still selected after you switch channels or views.
