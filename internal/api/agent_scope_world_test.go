@@ -138,6 +138,11 @@ func (m worldMessages) SwitchSession(_ context.Context, channelID, sessionID str
 	return false, nil
 }
 
+func (m worldMessages) RewindSession(_ context.Context, channelID, sessionID, resumeAt string) (bool, error) {
+	m.w.add("rewind session", channelID, sessionID, resumeAt)
+	return false, nil
+}
+
 // worldThreads creates and deletes threads in the world's store.
 type worldThreads struct {
 	w     *worldWrites

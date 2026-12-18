@@ -31,6 +31,7 @@ export interface ChatMessagesProps {
   editingMsgId?: string | null;
   // Forks the conversation at a message into a new thread; unset hides +fork.
   onFork?: (msg: Message) => Promise<void>;
+  onRewind?: (msg: Message) => Promise<void>;
   // Shown under the transcript, above the deck: the cards that run into the
   // composer and must stay last.
   aboveQueue?: ReactNode;
@@ -113,7 +114,7 @@ function revealMessage(container: HTMLElement, el: Element, term: string | undef
 }
 
 export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(function ChatMessages(
-  { channelId, chatState, scrollToMessageId, findTerm, onScrollComplete, onQuote, onEditQueued, editingMsgId, onFork, aboveQueue, deckTop, holdingTask, userNavSlot },
+  { channelId, chatState, scrollToMessageId, findTerm, onScrollComplete, onQuote, onEditQueued, editingMsgId, onFork, onRewind, aboveQueue, deckTop, holdingTask, userNavSlot },
   ref,
 ) {
   const { colors } = useTheme();
@@ -639,6 +640,7 @@ export const ChatMessages = forwardRef<ChatMessagesHandle, ChatMessagesProps>(fu
                   onQuote={onQuote}
                   turnEnd={turnEnds.has(msg.msg_id)}
                   onFork={onFork}
+                  onRewind={onRewind}
                 />
               );
             }
@@ -866,6 +868,11 @@ function groupTimelineItems(items: TimelineItem[], queuedMsgIdSet: Set<string>):
       flushBucket();
       out.push({ kind: "message", data: it });
       if (!it.data.is_bot) emitTriggered(it.data.msg_id);
+    } else if (it.kind === "rewind" || it.kind === "fork") {
+      // A rewind or a fork divides the conversation: it stands alone, never
+      // folded into a run of agent events.
+      flushBucket();
+      out.push({ kind: "agent", items: [it] });
     } else {
       bucket.push(it);
     }

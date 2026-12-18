@@ -81,4 +81,12 @@ describe("useElapsedTimer", () => {
     act(() => vi.advanceTimersByTime(2000));
     expect(result.current.elapsed).toBe(2);
   });
+
+  it("stops ticking when it unmounts while running", () => {
+    const { result, unmount } = renderHook(() => useElapsedTimer());
+    act(() => result.current.start());
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

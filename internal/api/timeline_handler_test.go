@@ -244,6 +244,27 @@ func (s *ServerSuite) TestHandleTimelineCompactingKind() {
 	require.Empty(s.T(), resp.Items[0].Text)
 }
 
+func (s *ServerSuite) TestBuildTimelineItemRewindKind() {
+	m := &db.Message{ID: 3, ChannelID: "ch-1", Kind: db.MessageKindRewind, Content: "b2", SessionID: "sess-old", ChainPosition: 9}
+	item := buildTimelineItem(m)
+	require.Equal(s.T(), "rewind", item.Kind)
+	require.Equal(s.T(), "b2", item.Text)
+	require.Equal(s.T(), "sess-old", item.SessionID)
+	require.Equal(s.T(), int64(9), item.Position)
+	require.Nil(s.T(), item.Data)
+}
+
+func (s *ServerSuite) TestBuildTimelineItemForkKind() {
+	tags := map[string]string{"origin_channel": "t1", "origin_channel_name": "research", "origin_message": "42"}
+	m := &db.Message{ID: 3, ChannelID: "t2", Kind: db.MessageKindFork, SessionID: "sess-src", Tags: tags, ChainPosition: 9}
+	item := buildTimelineItem(m)
+	require.Equal(s.T(), "fork", item.Kind)
+	require.Equal(s.T(), "sess-src", item.SessionID)
+	require.Equal(s.T(), tags, item.Tags)
+	require.Equal(s.T(), int64(9), item.Position)
+	require.Nil(s.T(), item.Data)
+}
+
 func (s *ServerSuite) TestBuildTimelineItemUnknownKind() {
 	m := &db.Message{ID: 1, ChannelID: "ch-1", Kind: db.MessageKind("future_unknown_kind"), ChainPosition: 7}
 	item := buildTimelineItem(m)

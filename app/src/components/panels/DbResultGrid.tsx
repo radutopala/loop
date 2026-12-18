@@ -17,7 +17,7 @@ export interface DbGridSort {
 }
 
 interface DbResultGridProps {
-  columns: { name: string; type: string }[];
+  columns: { name: string; type?: string }[];
   rows: DbValue[][];
   /** The first row's number, less one: the page's offset. */
   rowOffset?: number;

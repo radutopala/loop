@@ -62,7 +62,7 @@ func (s *StoreSuite) TestUpsertChannel() {
 func (s *StoreSuite) TestGetChannelWithParentID() {
 	now := time.Now().UTC()
 	rows := newMockChannelRows().
-		AddRow(1, "thread1", "g1", "", "/project", "ch1", "", 1, "", "", 0, "", 0, "", "", 0, 0, "", "", "", "", "", now, now, "[]", int64(0))
+		AddRow(1, "thread1", "g1", "", "/project", "ch1", "", 1, "", "", 0, "", 0, "", "", 0, "", "", "", "", "", now, now, "[]", int64(0))
 	s.mock.ExpectQuery(`SELECT .+ FROM channels WHERE channel_id`).
 		WithArgs("thread1").
 		WillReturnRows(rows)
@@ -189,7 +189,7 @@ func (s *StoreSuite) TestGetChannel() {
 	now := time.Now().UTC()
 	permJSON := `{"owners":{"users":["U1"],"roles":["admin"]},"members":{"users":[],"roles":[]}}`
 	rows := newMockChannelRows().
-		AddRow(1, "ch1", "g1", "test", "/home/user/project", "", "discord", 1, "sess-123", permJSON, 0, "", 0, "", "", 0, 0, "reviews PRs", "https://example.atlassian.net/browse/PROJ-1", "", "", "", now, now, `["web","api"]`, int64(0))
+		AddRow(1, "ch1", "g1", "test", "/home/user/project", "", "discord", 1, "sess-123", permJSON, 0, "", 0, "", "", 0, "reviews PRs", "https://example.atlassian.net/browse/PROJ-1", "", "", "", now, now, `["web","api"]`, int64(0))
 	s.mock.ExpectQuery(`SELECT .+ FROM channels WHERE channel_id`).
 		WithArgs("ch1").
 		WillReturnRows(rows)
@@ -227,7 +227,7 @@ func (s *StoreSuite) TestGetChannelByDirPath() {
 	now := time.Now().UTC()
 	permJSON := `{"owners":{"users":["U1"],"roles":[]},"members":{"users":["U2"],"roles":[]}}`
 	rows := newMockChannelRows().
-		AddRow(1, "ch1", "g1", "loop", "/home/user/dev/loop", "", "discord", 1, "", permJSON, 0, "", 0, "", "", 0, 0, "", "", "", "", "", now, now, "[]", int64(0))
+		AddRow(1, "ch1", "g1", "loop", "/home/user/dev/loop", "", "discord", 1, "", permJSON, 0, "", 0, "", "", 0, "", "", "", "", "", now, now, "[]", int64(0))
 	s.mock.ExpectQuery(`SELECT .+ FROM channels WHERE dir_path`).
 		WithArgs("/home/user/dev/loop", types.PlatformDiscord).
 		WillReturnRows(rows)
@@ -257,8 +257,8 @@ func (s *StoreSuite) TestGetChannelByDirPathNotFoundAndError() {
 func (s *StoreSuite) TestGetChannelsByDirPath() {
 	now := time.Now().UTC()
 	rows := newMockChannelRows().
-		AddRow(1, "ch1", "", "loop-local", "/home/user/dev/loop", "", "local", 1, "", "", 0, "", 0, "", "", 0, 0, "", "", "", "", "", now, now, "[]", int64(0)).
-		AddRow(2, "ch2", "g1", "loop-discord", "/home/user/dev/loop", "", "discord", 1, "", "", 0, "", 0, "", "", 0, 0, "", "", "", "", "", now, now, "[]", int64(0))
+		AddRow(1, "ch1", "", "loop-local", "/home/user/dev/loop", "", "local", 1, "", "", 0, "", 0, "", "", 0, "", "", "", "", "", now, now, "[]", int64(0)).
+		AddRow(2, "ch2", "g1", "loop-discord", "/home/user/dev/loop", "", "discord", 1, "", "", 0, "", 0, "", "", 0, "", "", "", "", "", now, now, "[]", int64(0))
 	s.mock.ExpectQuery(`SELECT .+ FROM channels WHERE dir_path`).
 		WithArgs("/home/user/dev/loop").
 		WillReturnRows(rows)
@@ -305,7 +305,7 @@ func (s *StoreSuite) TestGetWorktreeChannelsByDirPath() {
 			name: "worktree channels",
 			expect: func(q *sqlmock.ExpectedQuery) {
 				q.WillReturnRows(newMockChannelRows().
-					AddRow(1, "wt", "", "wt", "/repo/.worktrees/wt", "root", "local", 1, "", "", 0, "", 1, "", "", 0, 0, "", "", "", "", "", now, now, "[]", int64(0)))
+					AddRow(1, "wt", "", "wt", "/repo/.worktrees/wt", "root", "local", 1, "", "", 0, "", 1, "", "", 0, "", "", "", "", "", now, now, "[]", int64(0)))
 			},
 			want: []string{"wt"},
 		},
@@ -391,35 +391,6 @@ func (s *StoreSuite) TestSessionInUse() {
 		})
 	}
 	require.NoError(s.T(), s.mock.ExpectationsWereMet())
-}
-
-func (s *StoreSuite) TestMarkSessionForkPending() {
-	s.mock.ExpectExec(`UPDATE channels SET session_id = \?, fork_pending = 1, fork_resume_at = \?`).
-		WithArgs("sess-1", "", sqlmock.AnyArg(), "t2").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	ok, err := s.store.MarkSessionForkPending(context.Background(), "t2", "sess-1")
-	require.NoError(s.T(), err)
-	require.True(s.T(), ok)
-
-	// A thread deleted meanwhile updates nothing.
-	s.mock.ExpectExec(`UPDATE channels SET session_id = \?, fork_pending = 1, fork_resume_at = \?`).
-		WithArgs("sess-1", "", sqlmock.AnyArg(), "t2").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-	ok, err = s.store.MarkSessionForkPending(context.Background(), "t2", "sess-1")
-	require.NoError(s.T(), err)
-	require.False(s.T(), ok)
-
-	s.mock.ExpectExec(`UPDATE channels SET session_id = \?, fork_pending = 1, fork_resume_at = \?`).
-		WithArgs("sess-1", "", sqlmock.AnyArg(), "t2").
-		WillReturnError(sql.ErrConnDone)
-	_, err = s.store.MarkSessionForkPending(context.Background(), "t2", "sess-1")
-	require.Error(s.T(), err)
-
-	s.mock.ExpectExec(`UPDATE channels SET session_id = \?, fork_pending = 1, fork_resume_at = \?`).
-		WithArgs("sess-1", "", sqlmock.AnyArg(), "t2").
-		WillReturnResult(sqlmock.NewErrorResult(sql.ErrConnDone))
-	_, err = s.store.MarkSessionForkPending(context.Background(), "t2", "sess-1")
-	require.Error(s.T(), err)
 }
 
 func (s *StoreSuite) TestUpdateChannelAgentOverrides() {
@@ -589,8 +560,8 @@ func (s *StoreSuite) TestListChannels() {
 	now := time.Now().UTC()
 	permJSON := `{"owners":{"users":["U1"],"roles":[]},"members":{"users":[],"roles":[]}}`
 	rows := newMockChannelRows().
-		AddRow(1, "ch1", "g1", "alpha", "/home/user/alpha", "", "discord", 1, "sess-1", permJSON, 0, "", 0, "", "", 0, 0, "", "", "", "", "", now, now, "[]", int64(0)).
-		AddRow(2, "ch2", "g1", "beta", "/home/user/beta", "ch1", "discord", 0, "sess-2", "", 0, "", 1, "", "", 0, 0, "", "", "", "", "", now, now, "[]", int64(0))
+		AddRow(1, "ch1", "g1", "alpha", "/home/user/alpha", "", "discord", 1, "sess-1", permJSON, 0, "", 0, "", "", 0, "", "", "", "", "", now, now, "[]", int64(0)).
+		AddRow(2, "ch2", "g1", "beta", "/home/user/beta", "ch1", "discord", 0, "sess-2", "", 0, "", 1, "", "", 0, "", "", "", "", "", now, now, "[]", int64(0))
 	s.mock.ExpectQuery(`SELECT .+ FROM channels ORDER BY name ASC`).
 		WillReturnRows(rows)
 
@@ -667,7 +638,7 @@ func (s *StoreSuite) TestListChannelsErrors() {
 	require.Nil(s.T(), channels)
 
 	s.mock.ExpectQuery(`SELECT .+ FROM channels ORDER BY name ASC`).WillReturnRows(
-		newMockChannelRows().AddRow("not-an-int", "ch1", "g1", "test", "/home/user/project", "", "", 1, "sess-1", "", 0, "", 0, "", "", 0, 0, "", "", "", "", "", time.Now().UTC(), time.Now().UTC(), "[]", int64(0)))
+		newMockChannelRows().AddRow("not-an-int", "ch1", "g1", "test", "/home/user/project", "", "", 1, "sess-1", "", 0, "", 0, "", "", 0, "", "", "", "", "", time.Now().UTC(), time.Now().UTC(), "[]", int64(0)))
 	channels, err = s.store.ListChannels(context.Background())
 	require.Error(s.T(), err)
 	require.Nil(s.T(), channels)

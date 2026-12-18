@@ -12,7 +12,8 @@ export interface DbTarget {
 
 export interface DbColumn {
   name: string;
-  type: string;
+  /** Its declared type; absent for a column declared without one. */
+  type?: string;
   not_null?: boolean;
   default?: string | null;
   /** Its place in the primary key, from 1; 0 or absent if it isn't in it. */
@@ -61,7 +62,7 @@ export interface DbLongText {
 export type DbValue = null | number | string | DbBlob | DbLongText;
 
 export interface DbResult {
-  columns: { name: string; type: string }[];
+  columns: { name: string; type?: string }[];
   rows: DbValue[][];
   /** Another row follows the last one sent. */
   more: boolean;

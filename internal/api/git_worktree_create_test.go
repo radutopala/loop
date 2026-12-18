@@ -19,6 +19,8 @@ import (
 )
 
 func (s *ServerSuite) TestCreateWorktree_Success() {
+	s.forker.On("Fork", mock.Anything, mock.Anything, mock.Anything, "").Return("sess-wt", nil)
+	s.store.On("UpdateSessionID", mock.Anything, mock.Anything, "sess-wt").Return(nil).Maybe()
 	dir := initGitRepo(s.T())
 	// Create a branch to use for the worktree (main is already checked out).
 	cmd := exec.Command("git", "branch", "feature/wt-test")
@@ -49,7 +51,7 @@ func (s *ServerSuite) TestCreateWorktree_Success() {
 	require.DirExists(s.T(), wtPath)
 
 	// Verify the UpsertChannel was called with worktree=true and correct DirPath.
-	upsertCall := s.store.Calls[len(s.store.Calls)-1]
+	upsertCall := s.store.Calls[len(s.store.Calls)-2]
 	require.Equal(s.T(), "UpsertChannel", upsertCall.Method)
 	ch := upsertCall.Arguments[1].(*db.Channel)
 	require.True(s.T(), ch.Worktree)
@@ -59,43 +61,37 @@ func (s *ServerSuite) TestCreateWorktree_Success() {
 	s.sys.AssertCalled(s.T(), "MkdirAll", filepath.Join(wtPath, ".loop"), os.FileMode(0755))
 	s.sys.AssertCalled(s.T(), "WriteFile", filepath.Join(wtPath, ".loop", "config.json"), mock.Anything, os.FileMode(0644))
 
-	// Verify session file copy was attempted.
-	s.sys.AssertCalled(s.T(), "ReadFile", mock.Anything)
+	// The thread gets its own copy of the channel's session.
+	s.forker.AssertCalled(s.T(), "Fork", dir, "sess-parent", wtPath, "")
+	s.store.AssertCalled(s.T(), "UpdateSessionID", mock.Anything, "wt-thread-1", "sess-wt")
 }
 
+// TestCreateWorktree_SessionCopy: the new worktree thread continues the
+// channel's conversation in a copy of its session, made in the worktree's
+// own project dir, under an id of its own.
 func (s *ServerSuite) TestCreateWorktree_SessionCopy() {
 	dir := initGitRepo(s.T())
 	cmd := exec.Command("git", "branch", "feature/sess-test")
 	cmd.Dir = dir
 	require.NoError(s.T(), cmd.Run())
 
-	// Override sys so ReadFile returns session data for any path.
-	s.sys = new(testutil.MockSystem)
-	s.srv.sys = s.sys
-	s.srv.worktreeCreator.Sys = s.sys
-	s.sys.On("UserHomeDir").Return("/home/testuser", nil)
-	s.sys.On("ReadFile", mock.Anything).Return([]byte(`{"session":"data"}`), nil)
-	s.sys.On("MkdirAll", mock.Anything, mock.Anything).Return(nil)
-	s.sys.On("WriteFile", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	s.sys.On("ReadDir", mock.Anything).Return(nil, nil)
-	s.sys.On("Stat", mock.Anything).Return(nil, os.ErrNotExist)
-	s.sys.On("Remove", mock.Anything).Return(nil)
-
 	s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{
 		ChannelID: "ch1", DirPath: dir, SessionID: "sess-123",
 	}, nil)
 	s.threads.On("CreateThread", mock.Anything, "ch1", mock.Anything, "", "").Return("sess-thread", nil)
 	s.store.On("GetChannel", mock.Anything, "sess-thread").Return(&db.Channel{
-		ChannelID: "sess-thread", DirPath: dir, ParentID: "ch1", Active: true,
+		ChannelID: "sess-thread", DirPath: dir, ParentID: "ch1", Active: true, SessionID: "sess-123",
 	}, nil)
 	s.store.On("UpsertChannel", mock.Anything, mock.Anything).Return(nil)
+	s.forker.On("Fork", dir, "sess-123", mock.Anything, "").Return("sess-wt", nil)
+	s.store.On("UpdateSessionID", mock.Anything, "sess-thread", "sess-wt").Return(nil)
 
 	rec := s.testRequest("POST", "/api/worktrees", `{"channel_id":"ch1","branch":"feature/sess-test","name":"sess-wt"}`)
 	require.Equal(s.T(), http.StatusCreated, rec.Code)
-
-	// Verify session copy: MkdirAll + WriteFile were called (session was copied).
-	s.sys.AssertCalled(s.T(), "MkdirAll", mock.Anything, os.FileMode(0o755))
-	s.sys.AssertCalled(s.T(), "WriteFile", mock.Anything, []byte(`{"session":"data"}`), os.FileMode(0o644))
+	var resp createWorktreeResponse
+	require.NoError(s.T(), json.NewDecoder(rec.Body).Decode(&resp))
+	s.forker.AssertCalled(s.T(), "Fork", dir, "sess-123", resp.WorktreePath, "")
+	s.store.AssertCalled(s.T(), "UpdateSessionID", mock.Anything, "sess-thread", "sess-wt")
 }
 
 func (s *ServerSuite) TestCopySessionFile_Errors() {
@@ -203,6 +199,8 @@ func (s *ServerSuite) TestCreateWorktree_AutoTriggerWithMessage() {
 }
 
 func (s *ServerSuite) TestCreateWorktree_ResolvesThreadToGrandparent() {
+	s.forker.On("Fork", mock.Anything, mock.Anything, mock.Anything, "").Return("sess-wt", nil)
+	s.store.On("UpdateSessionID", mock.Anything, mock.Anything, "sess-wt").Return(nil).Maybe()
 	// When channel_id refers to a thread, the worktree should be based on the
 	// grandparent project channel's DirPath/SessionID — matching what
 	// thread_service.CreateThread does when storing the new thread row.
@@ -245,13 +243,9 @@ func (s *ServerSuite) TestCreateWorktree_ResolvesThreadToGrandparent() {
 	rec := s.testRequest("POST", "/api/worktrees", `{"channel_id":"thread-ch","branch":"feature/gp-resolve","name":"gp-wt"}`)
 	require.Equal(s.T(), http.StatusCreated, rec.Code)
 
-	// Verify the session copy used the GRANDPARENT's session ID, not the thread's.
-	sys.AssertCalled(s.T(), "ReadFile", mock.MatchedBy(func(p string) bool {
-		return strings.HasSuffix(p, "grandparent-sess.jsonl")
-	}))
-	sys.AssertNotCalled(s.T(), "ReadFile", mock.MatchedBy(func(p string) bool {
-		return strings.HasSuffix(p, "thread-sess.jsonl")
-	}))
+	// The session copied is the GRANDPARENT's, not the thread's.
+	s.forker.AssertCalled(s.T(), "Fork", dir, "grandparent-sess", mock.Anything, "")
+	s.forker.AssertNotCalled(s.T(), "Fork", mock.Anything, "thread-sess", mock.Anything, mock.Anything)
 }
 
 func (s *ServerSuite) TestCreateWorktree_GrandparentLookupError() {
@@ -267,6 +261,8 @@ func (s *ServerSuite) TestCreateWorktree_GrandparentLookupError() {
 }
 
 func (s *ServerSuite) TestCreateWorktree_GrandparentMissingFallsBackToThread() {
+	s.forker.On("Fork", mock.Anything, mock.Anything, mock.Anything, "").Return("sess-wt", nil)
+	s.store.On("UpdateSessionID", mock.Anything, mock.Anything, "sess-wt").Return(nil).Maybe()
 	// If grandparent lookup returns nil, keep using the immediate channel
 	// (defensive — shouldn't happen, but the fallback covers the branch).
 	dir := initGitRepo(s.T())
@@ -319,36 +315,47 @@ func (s *ServerSuite) TestCreateWorktree_GetChannelError() {
 	require.Equal(s.T(), http.StatusInternalServerError, rec.Code)
 }
 
+// TestCreateWorktree_SessionCopyFailsGracefully: a session that can't be
+// copied (its transcript pruned) starts the thread fresh rather than pinning
+// the channel's id it inherited; failing to record that fails the request.
 func (s *ServerSuite) TestCreateWorktree_SessionCopyFailsGracefully() {
-	dir := initGitRepo(s.T())
-	cmd := exec.Command("git", "branch", "feature/sc-fail")
-	cmd.Dir = dir
-	require.NoError(s.T(), cmd.Run())
+	tests := []struct {
+		name      string
+		updateErr error
+		want      int
+	}{
+		{name: "starts fresh", want: http.StatusCreated},
+		{name: "recording it fails", updateErr: errors.New("db down"), want: http.StatusInternalServerError},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			dir := initGitRepo(s.T())
+			cmd := exec.Command("git", "branch", "feature/sc-fail")
+			cmd.Dir = dir
+			require.NoError(s.T(), cmd.Run())
 
-	// Set sys that will fail on UserHomeDir (causing session copy to fail).
-	// MkdirAll/WriteFile succeed so worktree config seeding works, but session copy fails.
-	sysFail := new(testutil.MockSystem)
-	sysFail.On("MkdirAll", mock.Anything, mock.Anything).Return(nil)
-	sysFail.On("WriteFile", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	sysFail.On("UserHomeDir").Return("", errors.New("no home"))
-	s.srv.sys = sysFail
-	s.srv.worktreeCreator.Sys = sysFail
+			s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{
+				ChannelID: "ch1", DirPath: dir, SessionID: "sess-will-fail",
+			}, nil)
+			s.threads.On("CreateThread", mock.Anything, "ch1", mock.Anything, "", "").Return("sc-thread", nil)
+			s.store.On("GetChannel", mock.Anything, "sc-thread").Return(&db.Channel{
+				ChannelID: "sc-thread", DirPath: dir, ParentID: "ch1", Active: true, SessionID: "sess-will-fail",
+			}, nil)
+			s.store.On("UpsertChannel", mock.Anything, mock.Anything).Return(nil)
+			s.forker.On("Fork", dir, "sess-will-fail", mock.Anything, "").Return("", os.ErrNotExist)
+			s.store.On("UpdateSessionID", mock.Anything, "sc-thread", "").Return(tc.updateErr)
 
-	s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{
-		ChannelID: "ch1", DirPath: dir, SessionID: "sess-will-fail",
-	}, nil)
-	s.threads.On("CreateThread", mock.Anything, "ch1", mock.Anything, "", "").Return("sc-thread", nil)
-	s.store.On("GetChannel", mock.Anything, "sc-thread").Return(&db.Channel{
-		ChannelID: "sc-thread", DirPath: dir, ParentID: "ch1", Active: true,
-	}, nil)
-	s.store.On("UpsertChannel", mock.Anything, mock.Anything).Return(nil)
-
-	// Session copy fails but handler should still succeed (non-fatal).
-	rec := s.testRequest("POST", "/api/worktrees", `{"channel_id":"ch1","branch":"feature/sc-fail","name":"sc-fail-wt"}`)
-	require.Equal(s.T(), http.StatusCreated, rec.Code)
+			rec := s.testRequest("POST", "/api/worktrees", `{"channel_id":"ch1","branch":"feature/sc-fail","name":"sc-fail-wt"}`)
+			require.Equal(s.T(), tc.want, rec.Code)
+			s.store.AssertCalled(s.T(), "UpdateSessionID", mock.Anything, "sc-thread", "")
+		})
+	}
 }
 
 func (s *ServerSuite) TestCreateWorktree_ConfigMkdirFails() {
+	s.forker.On("Fork", mock.Anything, mock.Anything, mock.Anything, "").Return("sess-wt", nil)
+	s.store.On("UpdateSessionID", mock.Anything, mock.Anything, "sess-wt").Return(nil).Maybe()
 	dir := initGitRepo(s.T())
 	cmd := exec.Command("git", "branch", "feature/mkdir-fail")
 	cmd.Dir = dir
@@ -375,6 +382,8 @@ func (s *ServerSuite) TestCreateWorktree_ConfigMkdirFails() {
 }
 
 func (s *ServerSuite) TestCreateWorktree_ConfigWriteFails() {
+	s.forker.On("Fork", mock.Anything, mock.Anything, mock.Anything, "").Return("sess-wt", nil)
+	s.store.On("UpdateSessionID", mock.Anything, mock.Anything, "sess-wt").Return(nil).Maybe()
 	dir := initGitRepo(s.T())
 	cmd := exec.Command("git", "branch", "feature/write-fail")
 	cmd.Dir = dir

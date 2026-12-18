@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"github.com/radutopala/loop/internal/db"
 	"github.com/radutopala/loop/internal/osutil"
 	"github.com/radutopala/loop/internal/testutil"
+	"github.com/radutopala/loop/internal/transcript"
 )
 
 // forkTranscript is a session with two turns: a prompt answered by two
@@ -31,7 +33,8 @@ var forkTranscript = []string{
 }
 
 // useForkTranscript points the server's home at a temp dir holding
-// forkTranscript as session sess-1 of project dir.
+// forkTranscript as session sess-1 of project dir. Forks copy it for real,
+// to session sess-fork.
 func (s *ServerSuite) useForkTranscript(dir string) {
 	home := s.T().TempDir()
 	project := filepath.Join(home, ".claude", "projects", osutil.EncodeClaudeProjectPath(dir))
@@ -40,6 +43,11 @@ func (s *ServerSuite) useForkTranscript(dir string) {
 	sys := new(testutil.MockSystem)
 	sys.On("UserHomeDir").Return(home, nil)
 	s.srv.sys = &realOpenSys{sys}
+	s.srv.forker = &transcript.Forker{
+		Home:  func() (string, error) { return home, nil },
+		NewID: func() string { return "sess-fork" },
+		Clone: func(string, string) error { return errors.New("no clone") },
+	}
 }
 
 // importedContents returns the contents of the messages imported into
@@ -81,6 +89,8 @@ func (s *ServerSuite) TestForkAtMessage() {
 		wantParent string
 		wantAt     forkPoint
 		wantImport []string
+		// wantFrom is the fork marker's tags: where the fork came from.
+		wantFrom map[string]string
 	}{
 		{
 			name:       "at a reply in a side chat of a thread",
@@ -90,14 +100,17 @@ func (s *ServerSuite) TestForkAtMessage() {
 			wantParent: "ch1",
 			wantAt:     forkPoint{SessionID: "sess-1", ResumeAt: "a-2"},
 			wantImport: []string{"first prompt", "looking", "done"},
+			// The side chat has no place to link to, so only its base.
+			wantFrom: map[string]string{"origin_channel": "t1", "origin_channel_name": "research"},
 		},
 		{
 			name:       "at a reply in a thread",
 			src:        &db.Channel{ChannelID: "t1", ParentID: "ch1", Name: "research"},
-			msg:        &db.Message{ChannelID: "t1", MsgID: "b2", IsBot: true, SessionID: "sess-1", TranscriptUUID: "a-2", Forkable: true},
+			msg:        &db.Message{ID: 42, ChannelID: "t1", MsgID: "b2", IsBot: true, SessionID: "sess-1", TranscriptUUID: "a-2", Forkable: true},
 			wantParent: "ch1",
 			wantAt:     forkPoint{SessionID: "sess-1", ResumeAt: "a-2"},
 			wantImport: []string{"first prompt", "looking", "done"},
+			wantFrom:   map[string]string{"origin_channel": "t1", "origin_channel_name": "research", "origin_message": "42"},
 		},
 		{
 			name:       "before a later prompt in a channel",
@@ -107,14 +120,16 @@ func (s *ServerSuite) TestForkAtMessage() {
 			wantParent: "ch1",
 			wantAt:     forkPoint{SessionID: "sess-1", ResumeAt: "a-2", Prompt: "second prompt"},
 			wantImport: []string{"first prompt", "looking", "done"},
+			wantFrom:   map[string]string{"origin_channel": "ch1", "origin_channel_name": "research"},
 		},
 		{
 			name:       "before a recorded prompt",
 			src:        &db.Channel{ChannelID: "ch1", Name: "research", DirPath: "/proj"},
-			msg:        &db.Message{ChannelID: "ch1", MsgID: "m2", Content: "second prompt", IsProcessed: true, SessionID: "sess-1", TranscriptUUID: "u-2", Forkable: true},
+			msg:        &db.Message{ID: 7, ChannelID: "ch1", MsgID: "m2", Content: "second prompt", IsProcessed: true, SessionID: "sess-1", TranscriptUUID: "u-2", Forkable: true},
 			wantParent: "ch1",
 			wantAt:     forkPoint{SessionID: "sess-1", ResumeAt: "a-2", Prompt: "second prompt"},
 			wantImport: []string{"first prompt", "looking", "done"},
+			wantFrom:   map[string]string{"origin_channel": "ch1", "origin_channel_name": "research", "origin_message": "7"},
 		},
 		{
 			name:       "before the first prompt starts fresh",
@@ -123,6 +138,7 @@ func (s *ServerSuite) TestForkAtMessage() {
 			reply:      &db.Message{ChannelID: "t1", MsgID: "b1", IsBot: true, SessionID: "sess-1", TranscriptUUID: "a-1", Forkable: true},
 			wantParent: "ch1",
 			wantAt:     forkPoint{Prompt: "first prompt"},
+			wantFrom:   map[string]string{"origin_channel": "t1", "origin_channel_name": "research"},
 		},
 	}
 	for _, tc := range tests {
@@ -141,9 +157,9 @@ func (s *ServerSuite) TestForkAtMessage() {
 				s.store.On("FirstForkableReply", mock.Anything, tc.src.ChannelID, tc.msg.MsgID).Return(tc.reply, nil)
 			}
 			s.threads.On("CreateThread", mock.Anything, tc.wantParent, "research (fork)", "", "").Return("t2", nil)
-			s.store.On("MarkSessionForkPendingAt", mock.Anything, "t2", tc.wantAt.SessionID, tc.wantAt.ResumeAt).Return(true, nil)
-			s.store.On("UpdateSessionID", mock.Anything, "t2", "").Return(nil)
+			s.store.On("UpdateSessionID", mock.Anything, "t2", mock.Anything).Return(nil)
 			s.store.On("InsertMessage", mock.Anything, mock.Anything).Return(nil)
+			s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(nil)
 
 			rec := s.testRequest("POST", "/api/channels/"+tc.src.ChannelID+"/messages/"+tc.msg.MsgID+"/fork", "")
 			require.Equal(s.T(), http.StatusCreated, rec.Code, rec.Body.String())
@@ -152,17 +168,20 @@ func (s *ServerSuite) TestForkAtMessage() {
 			require.Equal(s.T(), forkThreadResponse{ThreadID: "t2", Prompt: tc.wantAt.Prompt}, resp)
 			require.Equal(s.T(), tc.wantImport, s.importedContents("t2"))
 			if tc.wantImport != nil {
-				// Imported messages keep their place in the session, to fork at.
-				require.Equal(s.T(), []string{"sess-1 u-1", "sess-1 a-1", "sess-1 a-2"}, s.importedRefs("t2"))
+				// The fork's history is imported from its own copy, cut at the
+				// message, keeping each entry's place in it to fork at.
+				require.Equal(s.T(), []string{"sess-fork u-1", "sess-fork a-1", "sess-fork a-2"}, s.importedRefs("t2"))
 			}
-			if tc.wantAt.SessionID == "" {
-				// A fresh fork drops the session the thread inherited.
-				s.store.AssertCalled(s.T(), "UpdateSessionID", mock.Anything, "t2", "")
-				s.store.AssertNotCalled(s.T(), "MarkSessionForkPendingAt", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			} else {
-				s.store.AssertCalled(s.T(), "MarkSessionForkPendingAt", mock.Anything, "t2", tc.wantAt.SessionID, tc.wantAt.ResumeAt)
-				s.store.AssertNotCalled(s.T(), "UpdateSessionID", mock.Anything, mock.Anything, mock.Anything)
+			wantSession := ""
+			if tc.wantAt.SessionID != "" {
+				wantSession = "sess-fork"
 			}
+			s.store.AssertCalled(s.T(), "UpdateSessionID", mock.Anything, "t2", wantSession)
+			// After the imported history, a marker names where it came from.
+			s.store.AssertCalled(s.T(), "InsertAgentEvent", mock.Anything, mock.MatchedBy(func(m *db.Message) bool {
+				return m.ChatID == 9 && m.ChannelID == "t2" && m.Kind == db.MessageKindFork &&
+					m.SessionID == tc.wantAt.SessionID && maps.Equal(m.Tags, tc.wantFrom)
+			}))
 		})
 	}
 }
@@ -184,7 +203,7 @@ func (s *ServerSuite) TestForkAtMessageErrors() {
 		parErr   error
 		noFile   bool
 		create   error
-		mark     error
+		placeErr error
 		clear    error
 		want     int
 	}{
@@ -202,7 +221,8 @@ func (s *ServerSuite) TestForkAtMessageErrors() {
 		{name: "transcript gone", src: thread, msg: userMsg, reply: &db.Message{SessionID: "sess-1", TranscriptUUID: "a-3"}, noFile: true, want: http.StatusConflict},
 		{name: "reply not in the transcript", src: thread, msg: userMsg, reply: &db.Message{SessionID: "sess-1", TranscriptUUID: "a-9"}, want: http.StatusConflict},
 		{name: "thread creation fails", src: thread, msg: botMsg, create: errors.New("nope"), want: http.StatusInternalServerError},
-		{name: "marking the fork fails", src: thread, msg: botMsg, mark: errors.New("db down"), want: http.StatusInternalServerError},
+		{name: "placing the fork fails", src: thread, msg: botMsg, placeErr: errors.New("db down"), want: http.StatusInternalServerError},
+		{name: "recording the session fails", src: thread, msg: botMsg, clear: errors.New("db down"), want: http.StatusInternalServerError},
 		{name: "clearing the session fails", src: thread, msg: userMsg, reply: &db.Message{SessionID: "sess-1", TranscriptUUID: "a-1"}, clear: errors.New("db down"), want: http.StatusInternalServerError},
 	}
 	for _, tc := range tests {
@@ -218,12 +238,11 @@ func (s *ServerSuite) TestForkAtMessageErrors() {
 			}
 			s.store.On("GetChannel", mock.Anything, "t1").Return(tc.src, tc.srcErr)
 			s.store.On("GetChannel", mock.Anything, "ch1").Return(parent, tc.parErr)
-			s.store.On("GetChannel", mock.Anything, "t2").Return(&db.Channel{ID: 9, ChannelID: "t2"}, nil)
+			s.store.On("GetChannel", mock.Anything, "t2").Return(&db.Channel{ID: 9, ChannelID: "t2", ParentID: "ch1"}, tc.placeErr)
 			s.store.On("GetChatMessage", mock.Anything, "t1", "m1").Return(tc.msg, tc.msgErr)
 			s.store.On("FirstForkableReply", mock.Anything, "t1", mock.Anything).Return(tc.reply, tc.replyErr)
 			s.threads.On("CreateThread", mock.Anything, "ch1", mock.Anything, "", "").Return("t2", tc.create)
-			s.store.On("MarkSessionForkPendingAt", mock.Anything, "t2", mock.Anything, mock.Anything).Return(false, tc.mark)
-			s.store.On("UpdateSessionID", mock.Anything, "t2", "").Return(tc.clear)
+			s.store.On("UpdateSessionID", mock.Anything, "t2", mock.Anything).Return(tc.clear)
 			s.store.On("InsertMessage", mock.Anything, mock.Anything).Return(nil)
 
 			rec := s.testRequest("POST", "/api/channels/t1/messages/m1/fork", "")
@@ -285,12 +304,14 @@ func (s *ServerSuite) TestForkAtMessageWorktree() {
 	s.store.On("GetChannel", mock.Anything, "ch1").Return(&db.Channel{ChannelID: "ch1", DirPath: dir}, nil)
 	s.store.On("GetChatMessage", mock.Anything, "wt1", "b0").Return(&db.Message{ChannelID: "wt1", MsgID: "b0", IsBot: true}, nil)
 	s.store.On("GetChatMessage", mock.Anything, "wt1", "b2").Return(&db.Message{
-		ChannelID: "wt1", MsgID: "b2", IsBot: true, SessionID: "sess-1", TranscriptUUID: "a-2", Forkable: true,
+		ID: 5, ChannelID: "wt1", MsgID: "b2", IsBot: true, SessionID: "sess-1", TranscriptUUID: "a-2", Forkable: true,
 	}, nil)
 	s.threads.On("CreateThread", mock.Anything, "ch1", mock.Anything, "", "").Return("wt2", nil)
 	s.store.On("GetChannel", mock.Anything, "wt2").Return(&db.Channel{ChannelID: "wt2", ParentID: "ch1"}, nil)
 	s.store.On("UpsertChannel", mock.Anything, mock.Anything).Return(nil)
-	s.store.On("MarkSessionForkPendingAt", mock.Anything, "wt2", "sess-1", "a-2").Return(true, nil)
+	s.forker.On("Fork", src, "sess-1", mock.Anything, "a-2").Return("sess-wt", nil)
+	s.store.On("UpdateSessionID", mock.Anything, "wt2", "sess-wt").Return(nil)
+	s.store.On("InsertAgentEvent", mock.Anything, mock.Anything).Return(nil)
 
 	rec := s.testRequest("POST", "/api/channels/wt1/messages/b0/fork", "")
 	require.Equal(s.T(), http.StatusConflict, rec.Code)
@@ -302,9 +323,14 @@ func (s *ServerSuite) TestForkAtMessageWorktree() {
 	require.NoError(s.T(), json.NewDecoder(rec.Body).Decode(&resp))
 	require.Equal(s.T(), "wt2", resp.ThreadID)
 	require.Contains(s.T(), resp.WorktreePath, ".worktrees/")
-	// The message's session is staged, not the thread's current one.
-	s.store.AssertCalled(s.T(), "MarkSessionForkPendingAt", mock.Anything, "wt2", "sess-1", "a-2")
-	s.sys.AssertCalled(s.T(), "ReadFile", filepath.Join("/home/testuser", ".claude", "projects", osutil.EncodeClaudeProjectPath(src), "sess-1.jsonl"))
+	// The fork gets its own copy of the message's session, not of the
+	// thread's current one, cut at the message.
+	s.forker.AssertCalled(s.T(), "Fork", src, "sess-1", resp.WorktreePath, "a-2")
+	s.store.AssertCalled(s.T(), "UpdateSessionID", mock.Anything, "wt2", "sess-wt")
+	s.store.AssertCalled(s.T(), "InsertAgentEvent", mock.Anything, mock.MatchedBy(func(m *db.Message) bool {
+		return m.Kind == db.MessageKindFork && m.SessionID == "sess-1" &&
+			maps.Equal(m.Tags, map[string]string{"origin_channel": "wt1", "origin_channel_name": "src", "origin_message": "5"})
+	}))
 }
 
 func (s *ServerSuite) TestReadTranscriptInvalidSessionID() {

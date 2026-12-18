@@ -178,8 +178,14 @@ func (s *Server) handleCreateSideChat(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the channel has no session to fork yet", http.StatusConflict)
 			return
 		}
-		side.SessionID = parent.SessionID
-		side.ForkPending = true
+		// The side chat continues its own copy of the parent's session,
+		// so it never writes into the parent's conversation.
+		sessionID, err := s.forker.Fork(parent.DirPath, parent.SessionID, parent.DirPath, "")
+		if err != nil {
+			http.Error(w, "copying the channel's session: "+err.Error(), http.StatusConflict)
+			return
+		}
+		side.SessionID = sessionID
 	}
 	switch err := s.store.InsertSideChat(r.Context(), side); {
 	case errors.Is(err, db.ErrParentGone):

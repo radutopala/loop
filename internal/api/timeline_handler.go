@@ -31,6 +31,11 @@ type timelineItem struct {
 	TriggerMsgID string           `json:"trigger_msg_id,omitempty"`
 	// ContainerID is the container the run that wrote the row ran in.
 	ContainerID string `json:"container_id,omitempty"`
+	// SessionID is, for a rewind, the session the channel held before it;
+	// for a fork, the session it was forked from.
+	SessionID string `json:"session_id,omitempty"`
+	// Tags are, for a fork, the channel or thread it was forked from.
+	Tags map[string]string `json:"tags,omitempty"`
 }
 
 type timelineCursor struct {
@@ -117,6 +122,16 @@ func buildTimelineItem(m *db.Message) timelineItem {
 		return base
 	case db.MessageKindCompacting:
 		base.Kind = "compacting"
+		return base
+	case db.MessageKindRewind:
+		base.Kind = "rewind"
+		base.Text = m.Content
+		base.SessionID = m.SessionID
+		return base
+	case db.MessageKindFork:
+		base.Kind = "fork"
+		base.SessionID = m.SessionID
+		base.Tags = m.Tags
 		return base
 	default:
 		base.Kind = string(m.Kind)

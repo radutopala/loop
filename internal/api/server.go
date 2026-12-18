@@ -24,6 +24,7 @@ import (
 	"github.com/radutopala/loop/internal/filewatch"
 	"github.com/radutopala/loop/internal/osutil"
 	"github.com/radutopala/loop/internal/scheduler"
+	"github.com/radutopala/loop/internal/transcript"
 	"github.com/radutopala/loop/internal/uibridge"
 	"github.com/radutopala/loop/internal/worktree"
 )
@@ -66,10 +67,19 @@ type RunCanceller interface {
 	StopHiddenThread(h *db.Channel)
 }
 
-// SessionSwitcher switches a channel's Claude session, deferring the switch
-// to the end of a run in progress; deferred reports whether it did.
+// SessionSwitcher switches a channel's Claude session, or rewinds it to a
+// transcript entry, deferring the change to the end of a run in progress;
+// deferred reports whether it did.
 type SessionSwitcher interface {
 	SwitchSession(ctx context.Context, channelID, sessionID string) (deferred bool, err error)
+	RewindSession(ctx context.Context, channelID, sessionID, resumeAt string) (deferred bool, err error)
+}
+
+// SessionForker copies session sessionID's transcript from srcDir's project
+// to dstDir's under a new id, cut after transcript entry cut when that's set,
+// and returns the new id (see transcript.Forker).
+type SessionForker interface {
+	Fork(srcDir, sessionID, dstDir, cut string) (string, error)
 }
 
 // PlanResolver clears and resumes a channel parked on an ExitPlanMode card.
@@ -204,6 +214,7 @@ type Server struct {
 	learnTurner             LearnTurner
 	planResolver            PlanResolver
 	sessionSwitcher         SessionSwitcher
+	forker                  SessionForker // copies a session to a new id for forks, side chats and new threads
 	queueResumer            QueueResumer
 	askResolver             AskResolver
 	containerStats          ContainerStatsFetcher
@@ -438,6 +449,7 @@ func NewServer(sched scheduler.Scheduler, channels ChannelEnsurer, threads Threa
 		removeMCPConfig:   bot.RemoveMCPConfig,
 		newFileWatcher:    filewatch.New,
 		databases:         dbview.NewFiles(),
+		forker:            transcript.NewForker(),
 		fileWatchDebounce: filewatch.DefaultDebounce,
 		newBackupKey:      age.GenerateHybridIdentity,
 		deliverAsync:      func(f func()) { go f() },
@@ -493,6 +505,7 @@ func (s *Server) registerChannelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/threads", s.handleCreateThread)
 	mux.HandleFunc("POST /api/threads/{id}/fork", s.handleForkThread)
 	mux.HandleFunc("POST /api/channels/{id}/messages/{msgId}/fork", s.handleForkAtMessage)
+	mux.HandleFunc("POST /api/channels/{id}/messages/{msgId}/rewind", s.handleRewindAtMessage)
 	mux.HandleFunc("DELETE /api/threads/{id}", s.handleDeleteThread)
 	mux.HandleFunc("DELETE /api/channels/{id}", s.handleDeleteChannel)
 	mux.HandleFunc("PATCH /api/channels/{id}/lock", s.handleSetChannelLocked)

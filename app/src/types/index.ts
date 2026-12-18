@@ -125,12 +125,19 @@ export interface Message {
 // compacting) are interleaved by chain_position so reload renders the same
 // canonical order the user saw live. The `compacting` kind is a marker
 // (no payload fields) emitted whenever the runner reports a /compact pass.
+// The `rewind` kind marks where the conversation was rewound; its text is the
+// msg_id of the message it was rewound to, and session_id the session the
+// channel held before. The `fork` kind opens a forked thread's own
+// conversation; its session_id is the session it was forked from, and its
+// tags name the channel or thread (and message) it was forked from.
 export type TimelineItem =
   | { kind: "message"; position: number; id: number; data: Message; trigger_msg_id?: string; container_id?: string }
   | { kind: "thinking"; position: number; id: number; text: string; truncated?: boolean; trigger_msg_id?: string; container_id?: string }
   | { kind: "tool_use"; position: number; id: number; tool_use_id: string; tool_name: string; tool_input: string; truncated?: boolean; trigger_msg_id?: string; container_id?: string }
   | { kind: "tool_result"; position: number; id: number; tool_use_id: string; text: string; is_error?: boolean; truncated?: boolean; trigger_msg_id?: string; container_id?: string }
-  | { kind: "compacting"; position: number; id: number; trigger_msg_id?: string; container_id?: string };
+  | { kind: "compacting"; position: number; id: number; trigger_msg_id?: string; container_id?: string }
+  | { kind: "rewind"; position: number; id: number; text: string; session_id?: string; trigger_msg_id?: string; container_id?: string }
+  | { kind: "fork"; position: number; id: number; session_id?: string; tags?: Record<string, string>; trigger_msg_id?: string; container_id?: string };
 
 export interface TimelineCursor {
   position: number;

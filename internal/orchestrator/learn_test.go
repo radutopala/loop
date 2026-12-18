@@ -208,7 +208,6 @@ func (s *OrchestratorSuite) TestMaybeLearnStarts() {
 		return d.Content == trigger.Content
 	}))
 	eb.AssertCalled(s.T(), "BroadcastLearnStarted", "ch1", created.ChannelID)
-	s.store.AssertNotCalled(s.T(), "MarkSessionForkPending", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // TestMaybeLearnQueuesUnrecorded covers a pass that can't be recorded: its
@@ -443,7 +442,7 @@ func (s *OrchestratorSuite) TestPrepareAgentRequestLearnThread() {
 			s.store.On("GetRecentMessages", s.ctx, "learn-1", recentMessageLimit).Return([]*db.Message{}, nil)
 			s.store.On("GetChannel", s.ctx, "learn-1").Return(&db.Channel{
 				ChannelID: "learn-1", ParentID: "ch1", DirPath: "/project", Kind: db.ChannelKindLearn,
-				SessionID: "sess-parent", ForkPending: true,
+				SessionID: "sess-parent",
 			}, nil)
 			s.store.On("GetChannel", s.ctx, "ch1").Return(parent, nil)
 			var tasks []*db.ScheduledTask
@@ -661,7 +660,6 @@ func (s *OrchestratorSuite) TestLearnTurnStarts() {
 			s.store.AssertExpectations(s.T())
 			eb.AssertCalled(s.T(), "BroadcastLearnPass", row)
 			eb.AssertCalled(s.T(), "BroadcastLearnStarted", "ch1", "learn-1")
-			s.store.AssertNotCalled(s.T(), "MarkSessionForkPending", mock.Anything, mock.Anything, mock.Anything)
 			s.store.AssertNotCalled(s.T(), "UpdateLearnPass", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}

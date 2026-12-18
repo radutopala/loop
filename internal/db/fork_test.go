@@ -2,16 +2,16 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
-// TestForkAtMessage covers what a fork at a message reads and writes: which
-// rows can be forked at, the first such reply to a prompt, and the resume
-// point a fork-pending thread keeps until its first run stores a session.
+// TestForkAtMessage covers what a fork at a message reads: which rows can be
+// forked at and the first such reply to a prompt.
 func (s *IntegrationSuite) TestForkAtMessage() {
 	store, err := NewSQLiteStore(filepath.Join(s.T().TempDir(), "loop.db"))
 	require.NoError(s.T(), err)
@@ -53,37 +53,47 @@ func (s *IntegrationSuite) TestForkAtMessage() {
 	require.NoError(s.T(), err)
 	require.Nil(s.T(), none)
 
-	ok, err := store.MarkSessionForkPendingAt(ctx, "c1", "sess-1", "uuid-1")
-	require.NoError(s.T(), err)
-	require.True(s.T(), ok)
-	at, err := store.ForkResumeAt(ctx, "c1")
-	require.NoError(s.T(), err)
-	require.Equal(s.T(), "uuid-1", at)
-
-	// Forking a whole session, or the first run storing its own, clears it.
-	_, err = store.MarkSessionForkPending(ctx, "c1", "sess-1")
-	require.NoError(s.T(), err)
-	at, err = store.ForkResumeAt(ctx, "c1")
-	require.NoError(s.T(), err)
-	require.Empty(s.T(), at)
-	_, err = store.MarkSessionForkPendingAt(ctx, "c1", "sess-1", "uuid-2")
-	require.NoError(s.T(), err)
-	require.NoError(s.T(), store.UpdateSessionID(ctx, "c1", "sess-2"))
-	ch, err := store.GetChannel(ctx, "c1")
-	require.NoError(s.T(), err)
-	require.False(s.T(), ch.ForkPending)
-	at, err = store.ForkResumeAt(ctx, "c1")
-	require.NoError(s.T(), err)
-	require.Empty(s.T(), at)
-
-	gone, err := store.ForkResumeAt(ctx, "nope")
-	require.NoError(s.T(), err)
-	require.Empty(s.T(), gone)
 }
 
-func (s *StoreSuite) TestForkResumeAtError() {
-	s.mock.ExpectQuery(`SELECT fork_resume_at FROM channels`).WithArgs("c1").WillReturnError(sql.ErrConnDone)
-	_, err := s.store.ForkResumeAt(context.Background(), "c1")
-	require.ErrorIs(s.T(), err, sql.ErrConnDone)
-	require.NoError(s.T(), s.mock.ExpectationsWereMet())
+// TestDropForkPendingMigration covers a channel an older Loop left waiting
+// to fork on its next run: the migration clears the session it borrowed,
+// so it starts fresh instead of writing into its source's, and drops the
+// columns that tracked the wait.
+func (s *IntegrationSuite) TestDropForkPendingMigration() {
+	store, err := NewSQLiteStore(filepath.Join(s.T().TempDir(), "loop.db"))
+	require.NoError(s.T(), err)
+	defer store.Close()
+	ctx := context.Background()
+	for _, ch := range []*Channel{
+		{ChannelID: "pending", Name: "pending", SessionID: "src-1"},
+		{ChannelID: "plain", Name: "plain", SessionID: "own-1"},
+	} {
+		require.NoError(s.T(), store.UpsertChannel(ctx, ch))
+	}
+
+	first := slices.IndexFunc(migrations, func(m migration) bool {
+		return strings.Contains(m.sql, "WHERE fork_pending = 1")
+	})
+	require.Positive(s.T(), first)
+	for _, stmt := range []string{
+		`ALTER TABLE channels ADD COLUMN fork_pending INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE channels ADD COLUMN fork_resume_at TEXT NOT NULL DEFAULT ''`,
+		`UPDATE channels SET fork_pending = 1, fork_resume_at = 'uuid-1' WHERE channel_id = 'pending'`,
+	} {
+		_, err = store.db.ExecContext(ctx, stmt)
+		require.NoError(s.T(), err)
+	}
+	_, err = store.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version >= ?`, first)
+	require.NoError(s.T(), err)
+	require.NoError(s.T(), RunMigrations(ctx, store.writer))
+
+	for id, want := range map[string]string{"pending": "", "plain": "own-1"} {
+		ch, err := store.GetChannel(ctx, id)
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), want, ch.SessionID, id)
+	}
+	var n int
+	require.NoError(s.T(), store.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('channels') WHERE name IN ('fork_pending', 'fork_resume_at')`).Scan(&n))
+	require.Zero(s.T(), n)
 }

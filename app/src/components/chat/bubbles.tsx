@@ -24,6 +24,62 @@ import { agentIdOf, SubagentPeekButton } from "./SubagentPeek";
 import { formatMessageTimestamp } from "./timestamps";
 import { useCurrentDay } from "./useCurrentDay";
 
+/**
+ * Where the conversation was rewound: the agent's next run went on from an
+ * earlier message, without what came after it. With the session the channel
+ * held before, so that conversation can still be found and resumed.
+ */
+export function RewindMarker({ sessionId }: { sessionId?: string }) {
+  const { colors } = useTheme();
+  return (
+    <div data-testid="rewind-marker" style={{ ...buildActivityStyle(colors), flexWrap: "wrap" }}>
+      <span style={{ opacity: 0.5 }}>↺</span>
+      <span style={{ color: colors.textMuted }}>Rewound to an earlier message: the agent doesn't remember what came after it</span>
+      {sessionId && (
+        <span style={{ color: colors.textMuted }}>
+          · old session{" "}
+          <code data-testid="rewind-old-session" style={{ fontFamily: fonts.mono, userSelect: "text" }}>
+            {sessionId}
+          </code>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Where a forked thread's own conversation starts: what came before it was
+ * copied from the channel or thread it was forked from, linked here, and
+ * from the session named here, which the fork no longer writes to.
+ */
+export function ForkMarker({ sessionId, tags }: { sessionId?: string; tags?: Record<string, string> }) {
+  const { colors } = useTheme();
+  const origin = messageOrigin(tags);
+  return (
+    <div data-testid="fork-marker" style={{ ...buildActivityStyle(colors), flexWrap: "wrap" }}>
+      <span style={{ opacity: 0.5 }}>⑂</span>
+      <span style={{ color: colors.textMuted }}>
+        Forked from{" "}
+        {origin ? (
+          <a data-testid="fork-origin" href={origin.href} style={{ color: colors.active, textDecoration: "none" }}>
+            #{origin.name}
+          </a>
+        ) : (
+          "another conversation"
+        )}
+      </span>
+      {sessionId && (
+        <span style={{ color: colors.textMuted }}>
+          · origin session{" "}
+          <code data-testid="fork-origin-session" style={{ fontFamily: fonts.mono, userSelect: "text" }}>
+            {sessionId}
+          </code>
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function CompactingMarker() {
   const { colors } = useTheme();
   const activityStyle = buildActivityStyle(colors);
@@ -143,6 +199,7 @@ export const MessageBubble = memo(function MessageBubble({
   onQuote,
   turnEnd,
   onFork,
+  onRewind,
 }: {
   message: Message;
   showProcessing?: boolean;
@@ -157,6 +214,9 @@ export const MessageBubble = memo(function MessageBubble({
   /** Forks the conversation at the message into a new thread; unset where
    * the chat offers no forking (the hidden Learn view's thread). */
   onFork?: (msg: Message) => Promise<void>;
+  /** Rewinds this conversation to the message; unset where the chat offers
+   * no forking. */
+  onRewind?: (msg: Message) => Promise<void>;
 }) {
   const { colors } = useTheme();
   const styles = buildMessageStyles(colors);
@@ -167,9 +227,14 @@ export const MessageBubble = memo(function MessageBubble({
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [hovered, setHovered] = useState(false);
   const channelId = useContext(ChannelContext);
+  const canFork = canForkMessage(message, { queued: showQueued, processing: showProcessing });
+  const actionStyle = isUser ? { marginTop: 0 } : undefined;
   const forkButton =
-    onFork && canForkMessage(message, { queued: showQueued, processing: showProcessing }) ? (
-      <ForkMessageButton onFork={() => onFork(message)} visible={hovered} style={isUser ? { marginTop: 0 } : undefined} />
+    canFork && (onFork || onRewind) ? (
+      <>
+        {onRewind && <ForkMessageButton action="rewind" onRun={() => onRewind(message)} visible={hovered} style={actionStyle} />}
+        {onFork && <ForkMessageButton onRun={() => onFork(message)} visible={hovered} style={actionStyle} />}
+      </>
     ) : null;
 
   const handleContextMenu = useCallback(
@@ -1221,6 +1286,12 @@ function renderTimelineEvent(it: TimelineItem, resultsByToolUseID: Map<string, {
   }
   if (it.kind === "compacting") {
     return <CompactingMarker key={`c-${it.id}`} />;
+  }
+  if (it.kind === "rewind") {
+    return <RewindMarker key={`rw-${it.id}`} sessionId={it.session_id} />;
+  }
+  if (it.kind === "fork") {
+    return <ForkMarker key={`fk-${it.id}`} sessionId={it.session_id} tags={it.tags} />;
   }
   return null;
 }

@@ -654,3 +654,23 @@ export async function forkAtMessage(channelId: string, msgId: string): Promise<F
   if (!res.ok) throw new Error((await res.text()) || res.statusText);
   return res.json();
 }
+
+/** Whether a rewind waits for the run in progress, and for a user message the prompt to prefill the composer with. */
+export interface RewindAtMessageResult {
+  deferred: boolean;
+  prompt?: string;
+}
+
+/**
+ * Rewinds the channel's conversation to a message: its next run forks the
+ * session there, so the agent no longer remembers what came after. At a bot
+ * reply the conversation ends with it; at a user message it ends just before
+ * it, and the message's text comes back as `prompt`. The chat keeps its
+ * messages and gains a marker; `deferred` means a run was in progress and the
+ * rewind lands when it ends. msgId is the message's msg_id.
+ */
+export async function rewindAtMessage(channelId: string, msgId: string): Promise<RewindAtMessageResult> {
+  const res = await apiFetch(`${getApiUrl()}/api/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(msgId)}/rewind`, { method: "POST" });
+  if (!res.ok) throw new Error((await res.text()) || res.statusText);
+  return res.json();
+}

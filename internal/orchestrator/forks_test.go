@@ -88,7 +88,6 @@ func (s *OrchestratorSuite) TestDropFork() {
 		{name: "no session", h: learnThread},
 		{name: "no dir", h: &db.Channel{ChannelID: "learn-1", Kind: db.ChannelKindLearn}, sessionID: "fork-1"},
 		{name: "not hidden", h: &db.Channel{ChannelID: "t1", DirPath: "/project"}, sessionID: "fork-1"},
-		{name: "parent's session a thread waits to fork", h: &db.Channel{ChannelID: "learn-1", Kind: db.ChannelKindLearn, DirPath: "/project", SessionID: "fork-1", ForkPending: true}, sessionID: "fork-1"},
 		{name: "in use elsewhere", h: learnThread, sessionID: "fork-1", check: true, inUse: true},
 		{name: "in-use check fails", h: learnThread, sessionID: "fork-1", check: true, inUseErr: errors.New("db down")},
 	}

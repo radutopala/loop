@@ -85,7 +85,22 @@ Hovering a message shows **+fork**, which forks the conversation at that message
 - **At a user message:** the fork stops just before that message, and the message's text is put in the new thread's composer, so you can edit it and send it again. A message that started its session forks into a thread with no session.
 - **Worktree threads:** the fork also gets its own worktree, as with [forking a thread](api.md#post-apithreadsidfork). It starts from the source's current commit, not from the commit at the time of the message.
 
+The new thread gets its own session: a copy of the source's, cut at the message, so the fork and the source never write to the same session file. Its chat opens with the messages up to that point and a **⑂ Forked from** divider that links to the channel or thread it came from (and, for a fork at a message, to that message) and shows the session it was copied from, if there was one. Forking a whole thread from the sidebar adds the same divider.
+
 Only replies that recorded their place in the session can be forked: replies streamed from a run, not a subagent's, and not replies stored before Loop recorded this. A user message can be forked once one of its replies has been recorded; messages a fork or resume imports into a thread keep their place too. If the message can't be forked, the button turns red and says `Fork failed`, with the reason in its tooltip. The fork button is in the chat view, not the Learn view.
+
+### Rewind to a Message
+
+Next to **+fork**, hovering a message shows **↺ rewind**. It rewinds this channel or thread's conversation to that message instead of opening a new thread. After you confirm, the agent's next run goes on from the message and doesn't remember anything after it.
+
+- **At an agent reply:** the conversation keeps everything up to and including that reply.
+- **At a user message:** the conversation stops just before that message, and its text is put in the composer, so you can edit it and send it again. Rewinding to the message that started the session makes the next run start a new session.
+- **The chat keeps its messages.** A `↺ Rewound to an earlier message` divider marks where the rewind happened, with the old session's id. Messages above it that came after the rewind point stay visible, but the agent doesn't know about them.
+- **Only the conversation is rewound.** Files, commits, branches and anything else the agent changed stay as they are.
+- **Nothing is lost.** The rewind copies the session, cut at the message, to a new session id, so the old session stays intact and can be resumed again from the [Sessions panel](sessions.md).
+- **During a run:** the rewind waits for the chat run to end and applies then. A scheduled task's run in the same thread saves its own session when it ends, which replaces the rewind, so rewind once it's done.
+
+The same messages can be rewound to as forked at, and a rewind that can't be done turns the button red, saying `Rewind failed`, with the reason on hover.
 
 ### Find in Chat
 

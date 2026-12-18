@@ -69,6 +69,8 @@ export interface ChatState {
    * processed — render code uses [[processingMsgId]] to distinguish it.
    */
   queuedMessages: Message[];
+  /** Refetches the newest page of the timeline, such as after a rewind adds its marker. */
+  refetchHead: () => void;
 }
 
 interface UseChatStateOptions {
@@ -573,5 +575,6 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
     }, []),
     processingMsgId,
     queuedMessages,
+    refetchHead,
   };
 }

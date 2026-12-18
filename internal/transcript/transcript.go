@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/radutopala/loop/internal/osutil"
@@ -45,10 +46,14 @@ func CleanSessionID(id string) (string, bool) {
 	return id, id != "." && id != ".." && id != ""
 }
 
+// sessionIDPattern is what a session id may hold: letters, digits, dots,
+// dashes and underscores, starting with a letter or digit.
+var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
 // Path is the transcript of session sessionID run in projectDir, under home.
 func Path(home, projectDir, sessionID string) (string, error) {
 	sessionID, ok := CleanSessionID(sessionID)
-	if !ok {
+	if !ok || !sessionIDPattern.MatchString(sessionID) {
 		return "", errors.New("invalid session id")
 	}
 	return filepath.Join(home, ".claude", "projects", osutil.EncodeClaudeProjectPath(projectDir), sessionID+".jsonl"), nil

@@ -61,28 +61,30 @@ func (s *OrchestratorSuite) TestHandleMessageThreadResolved() {
 	s.store.On("GetChannel", s.ctx, "ch1").Return(&db.Channel{
 		ID: 1, ChannelID: "ch1", GuildID: "g1", DirPath: "/project", Platform: types.PlatformDiscord, SessionID: "sess-parent", Permissions: parentPerms, Active: true,
 	}, nil)
-	// Upsert thread channel with dir_path, platform, session_id, and permissions inherited from parent
+	// The thread gets its own copy of the parent's session.
+	s.forker.On("Fork", "/project", "sess-parent", "/project", "").Return("sess-copy", nil).Once()
+	// Upsert thread channel with dir_path, platform, the session copy, and permissions inherited from parent
 	s.store.On("UpsertChannel", s.ctx, mock.MatchedBy(func(ch *db.Channel) bool {
 		return ch.ChannelID == "thread1" && ch.ParentID == "ch1" && ch.GuildID == "g1" &&
-			ch.DirPath == "/project" && ch.Platform == "discord" && ch.SessionID == "sess-parent" &&
+			ch.DirPath == "/project" && ch.Platform == "discord" && ch.SessionID == "sess-copy" &&
 			len(ch.Permissions.Owners.Users) == 1 && ch.Permissions.Owners.Users[0] == "user1" &&
 			len(ch.Permissions.Members.Users) == 1 && ch.Permissions.Members.Users[0] == "member1" &&
 			ch.Active
 	})).Return(nil)
 	// Now the thread is a channel — normal flow continues
 	s.store.On("GetChannel", s.ctx, "thread1").Return(&db.Channel{
-		ID: 2, ChannelID: "thread1", GuildID: "g1", DirPath: "/project", ParentID: "ch1", SessionID: "sess-parent", Permissions: parentPerms, Active: true,
+		ID: 2, ChannelID: "thread1", GuildID: "g1", DirPath: "/project", ParentID: "ch1", SessionID: "sess-copy", Permissions: parentPerms, Active: true,
 	}, nil)
 	s.store.On("InsertMessage", s.ctx, mock.Anything).Return(nil)
 	s.bot.On("SendTyping", mock.Anything, "thread1").Return(nil).Maybe()
 	s.store.On("GetRecentMessages", s.ctx, "thread1", 50).Return([]*db.Message{}, nil)
 	s.runner.On("Run", mock.Anything, mock.MatchedBy(func(req *agent.AgentRequest) bool {
-		return req.ForkSession && req.SessionID == "sess-parent"
+		return !req.ForkSession && req.SessionID == "sess-copy"
 	})).Return(&agent.AgentResponse{
 		Response:  "Hi from thread!",
-		SessionID: "sess-forked",
+		SessionID: "sess-copy",
 	}, nil)
-	s.store.On("UpdateSessionID", s.ctx, "thread1", "sess-forked").Return(nil)
+	s.store.On("UpdateSessionID", s.ctx, "thread1", "sess-copy").Return(nil)
 	s.bot.On("SendMessage", s.ctx, mock.MatchedBy(func(out *bot.OutgoingMessage) bool {
 		return out.ChannelID == "thread1" && out.Content == "Hi from thread!"
 	})).Return(nil)
@@ -1394,57 +1396,8 @@ func (s *OrchestratorSuite) TestHandleMessageUserTriggerLeavesTriggerEmpty() {
 	eb.AssertExpectations(s.T())
 }
 
-// TestHandleMessageForkedThreadSharedSession covers threads created by the
-// fork endpoints: their session id comes from ANOTHER thread (not the
-// parent), so the parent-equality check misses them. Any session held by
-// more than one row must fork on the first message, or the fork would write
-// into the source thread's conversation. A fork at a message also cuts the
-// session at its stored resume point; failing to read it forks it whole.
-func (s *OrchestratorSuite) TestHandleMessageForkedThreadSharedSession() {
-	tests := []struct {
-		name       string
-		resumeAt   string
-		resumeErr  error
-		wantResume string
-	}{
-		{name: "whole session"},
-		{name: "cut at a message", resumeAt: "uuid-7", wantResume: "uuid-7"},
-		{name: "resume point unreadable", resumeErr: errors.New("db down")},
-	}
-	for _, tc := range tests {
-		s.Run(tc.name, func() {
-			s.SetupTest()
-			s.store.On("IsChannelActive", s.ctx, "t-fork").Return(true, nil)
-			s.store.On("GetChannel", s.ctx, "t-fork").Return(&db.Channel{
-				ID: 7, ChannelID: "t-fork", GuildID: "g1", ParentID: "ch1",
-				SessionID: "sess-src", ForkPending: true, Active: true,
-			}, nil)
-			s.store.On("ForkResumeAt", s.ctx, "t-fork").Return(tc.resumeAt, tc.resumeErr)
-			s.store.On("InsertMessage", s.ctx, mock.Anything).Return(nil)
-			s.bot.On("SendTyping", mock.Anything, "t-fork").Return(nil).Maybe()
-			s.store.On("GetRecentMessages", s.ctx, "t-fork", 50).Return([]*db.Message{}, nil)
-			s.store.On("GetChannel", s.ctx, "ch1").Return(&db.Channel{
-				ID: 1, ChannelID: "ch1", SessionID: "sess-parent",
-			}, nil)
-
-			s.runner.On("Run", mock.Anything, mock.MatchedBy(func(req *agent.AgentRequest) bool {
-				return req.SessionID == "sess-src" && req.ForkSession && req.ResumeAt == tc.wantResume
-			})).Return(&agent.AgentResponse{Response: "forked", SessionID: "sess-new"}, nil)
-			s.store.On("UpdateSessionID", s.ctx, "t-fork", "sess-new").Return(nil)
-			s.bot.On("SendMessage", s.ctx, mock.Anything).Return(nil)
-			s.store.On("MarkMessagesProcessed", s.ctx, []int64{}).Return(nil)
-
-			s.orch.HandleMessage(s.ctx, &bot.IncomingMessage{
-				ChannelID: "t-fork", GuildID: "g1", AuthorName: "user",
-				Content: "continue here", IsBotMention: true,
-			})
-			s.runner.AssertExpectations(s.T())
-		})
-	}
-}
-
 // TestHandleMessageOwnSessionResumesInPlace: a thread with its own session
-// (no ForkPending, differs from the parent's) resumes without forking — in
+// (differs from the parent's) resumes without forking — in
 // particular the SOURCE of a fork keeps its session id.
 func (s *OrchestratorSuite) TestHandleMessageOwnSessionResumesInPlace() {
 	s.store.On("IsChannelActive", s.ctx, "t-fork").Return(true, nil)

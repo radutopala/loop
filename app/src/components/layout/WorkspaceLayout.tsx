@@ -63,7 +63,7 @@ import { useTheme } from "../../ThemeContext";
 import type { ColorPalette } from "../../theme";
 import { fonts } from "../../theme";
 import type { Channel, SessionStatus } from "../../types";
-import { type AgentOpenMode, type LeafNode, type PanelType, type PaneMeta, type PaneNode, takesOpenMode } from "../../types/panels";
+import { type AgentOpenMode, type LeafNode, PANEL_LABELS, type PanelType, type PaneMeta, type PaneNode, takesOpenMode } from "../../types/panels";
 import { replaceLeaf } from "../../uiBridge/paneOps";
 import { getChatInput, getTerminalInput, notifyUiChanged, registerSideReader, registerWorkspace } from "../../uiBridge/registry";
 import { editsText, explainText, learnText, SIDE_PANE } from "../../uiBridge/sideText";
@@ -101,6 +101,7 @@ import { WorkflowsLayoutPanel } from "../panels/WorkflowsLayoutPanel";
 import { ConfirmPopover } from "../shared/ConfirmPopover";
 import { ErrorBar } from "../shared/ErrorBar";
 import type { OpenPRHandler } from "../shared/OpenPRs";
+import { PanelErrorBoundary } from "../shared/PanelErrorBoundary";
 import { ChannelHeaderInfo } from "./ChannelHeaderInfo";
 import { ChatShellPane } from "./ChatShellPane";
 import { ChatSlot, createChatHost } from "./ChatSlot";
@@ -1420,7 +1421,7 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
     ],
   );
 
-  const renderLeaf = useCallback(
+  const renderLeafContent = useCallback(
     (leaf: LeafNode): React.ReactNode => {
       switch (leaf.panel) {
         case "chat":
@@ -1664,6 +1665,16 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
       sideChatSplit.mounted,
       sideChatDocked,
     ],
+  );
+
+  // A pane that throws shows the error in itself instead of blanking the window.
+  const renderLeaf = useCallback(
+    (leaf: LeafNode): React.ReactNode => (
+      <PanelErrorBoundary label={PANEL_LABELS[leaf.panel]} resetKey={channelId}>
+        {renderLeafContent(leaf)}
+      </PanelErrorBoundary>
+    ),
+    [renderLeafContent, channelId],
   );
 
   const learnPane =

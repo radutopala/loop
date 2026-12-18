@@ -22,9 +22,6 @@ type Store interface {
 	GetWorktreeChannelsByDirPath(ctx context.Context, dirPath string) ([]*Channel, error)
 	IsChannelActive(ctx context.Context, channelID string) (bool, error)
 	UpdateSessionID(ctx context.Context, channelID string, sessionID string) error
-	MarkSessionForkPending(ctx context.Context, channelID string, sessionID string) (bool, error)
-	MarkSessionForkPendingAt(ctx context.Context, channelID, sessionID, resumeAt string) (bool, error)
-	ForkResumeAt(ctx context.Context, channelID string) (string, error)
 	SessionInUse(ctx context.Context, sessionID, exceptChannelID string) (bool, error)
 	UpdateChannelAgentOverrides(ctx context.Context, channelID, model, effort string) error
 	UpdateChannelPermissions(ctx context.Context, channelID string, perms types.Permissions) error
@@ -327,7 +324,7 @@ func (s *SQLiteStore) withTx(ctx context.Context, fn func(tx *sql.Tx) error) err
 // Column lists for SELECT queries.
 const (
 	messageColumns = `id, chat_id, channel_id, msg_id, author_id, author_name, content, is_bot, is_processed, is_triggered, is_running, priority, mode, created_at, kind, chain_position, tool_use_id, tool_name, is_error, trigger_msg_id, not_before, edit_hold_until, session_id, transcript_uuid, add_uuid, tags, container_id`
-	channelColumns = `id, channel_id, guild_id, name, dir_path, parent_id, platform, active, session_id, permissions, worktree, base_branch, locked, model_override, effort_override, fork_pending, task_id, description, ticket_url, learn_override, explain_override, kind, created_at, updated_at, ` + channelTagsColumn + `, position`
+	channelColumns = `id, channel_id, guild_id, name, dir_path, parent_id, platform, active, session_id, permissions, worktree, base_branch, locked, model_override, effort_override, task_id, description, ticket_url, learn_override, explain_override, kind, created_at, updated_at, ` + channelTagsColumn + `, position`
 	// channelTagsColumn reads a channel's tags as a JSON array; the queries
 	// using channelColumns select FROM channels without an alias.
 	channelTagsColumn = `(SELECT json_group_array(t.name) FROM channel_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.channel_id = channels.id)`
@@ -350,16 +347,15 @@ type rowScanner interface {
 
 func scanChannelFrom(scanner rowScanner) (*Channel, error) {
 	ch := &Channel{}
-	var active, worktree, locked, forkPending int
+	var active, worktree, locked int
 	var permJSON, tagsJSON string
 	if err := scanner.Scan(&ch.ID, &ch.ChannelID, &ch.GuildID, &ch.Name, &ch.DirPath,
-		&ch.ParentID, &ch.Platform, &active, &ch.SessionID, &permJSON, &worktree, &ch.BaseBranch, &locked, &ch.ModelOverride, &ch.EffortOverride, &forkPending, &ch.TaskID, &ch.Description, &ch.TicketURL, &ch.LearnOverride, &ch.ExplainOverride, &ch.Kind, &ch.CreatedAt, &ch.UpdatedAt, &tagsJSON, &ch.Position); err != nil {
+		&ch.ParentID, &ch.Platform, &active, &ch.SessionID, &permJSON, &worktree, &ch.BaseBranch, &locked, &ch.ModelOverride, &ch.EffortOverride, &ch.TaskID, &ch.Description, &ch.TicketURL, &ch.LearnOverride, &ch.ExplainOverride, &ch.Kind, &ch.CreatedAt, &ch.UpdatedAt, &tagsJSON, &ch.Position); err != nil {
 		return nil, err
 	}
 	ch.Active = active == 1
 	ch.Worktree = worktree == 1
 	ch.Locked = locked == 1
-	ch.ForkPending = forkPending == 1
 	if permJSON != "" {
 		_ = json.Unmarshal([]byte(permJSON), &ch.Permissions)
 	}

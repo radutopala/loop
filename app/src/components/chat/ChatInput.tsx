@@ -260,6 +260,9 @@ export interface ChatInputProps {
   // The next prompt the agent predicts, shown in the empty composer; Tab
   // takes it.
   suggestion?: string | null;
+  // Text to put in the composer, replacing what's there, such as the prompt
+  // a rewind to a user message gives back. A new object puts it there again.
+  prefill?: { text: string } | null;
 }
 
 function buildQuotePrefix(msg: Message): string {
@@ -295,6 +298,7 @@ export function ChatInput({
   editNotice,
   onDismissEditNotice,
   suggestion,
+  prefill,
 }: ChatInputProps) {
   const { colors, sendMode: savedSendMode, setSendMode: saveSendMode } = useTheme();
   const { styles, modeStyles, commandStyles, mentionStyles } = useMemo(
@@ -539,6 +543,14 @@ export function ChatInput({
   useEffect(() => {
     if (quotedMessage) inputRef.current?.focus();
   }, [quotedMessage]);
+
+  useEffect(() => {
+    if (!prefill) return;
+    setText(prefill.text);
+    draftText.set(channelId, prefill.text);
+    inputRef.current?.focus();
+    // channelId is read, not watched: a prefill is for the channel it came in on.
+  }, [prefill]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changeSendMode = useCallback(
     (m: SendMode) => {

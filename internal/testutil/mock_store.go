@@ -61,21 +61,6 @@ func (m *MockStore) UpdateSessionID(ctx context.Context, channelID string, sessi
 	return m.Called(ctx, channelID, sessionID).Error(0)
 }
 
-func (m *MockStore) MarkSessionForkPending(ctx context.Context, channelID string, sessionID string) (bool, error) {
-	args := m.Called(ctx, channelID, sessionID)
-	return args.Bool(0), args.Error(1)
-}
-
-func (m *MockStore) MarkSessionForkPendingAt(ctx context.Context, channelID, sessionID, resumeAt string) (bool, error) {
-	args := m.Called(ctx, channelID, sessionID, resumeAt)
-	return args.Bool(0), args.Error(1)
-}
-
-func (m *MockStore) ForkResumeAt(ctx context.Context, channelID string) (string, error) {
-	args := m.Called(ctx, channelID)
-	return args.String(0), args.Error(1)
-}
-
 func (m *MockStore) SessionInUse(ctx context.Context, sessionID, exceptChannelID string) (bool, error) {
 	args := m.Called(ctx, sessionID, exceptChannelID)
 	return args.Bool(0), args.Error(1)
@@ -849,4 +834,14 @@ func (m *MockStore) ListPRLog(ctx context.Context, channelID string, number int)
 	args := m.Called(ctx, channelID, number)
 	es, _ := args.Get(0).([]*db.PRLogEntry)
 	return es, args.Error(1)
+}
+
+// MockSessionForker forks sessions as transcript.Forker does.
+type MockSessionForker struct {
+	mock.Mock
+}
+
+func (m *MockSessionForker) Fork(srcDir, sessionID, dstDir, cut string) (string, error) {
+	args := m.Called(srcDir, sessionID, dstDir, cut)
+	return args.String(0), args.Error(1)
 }

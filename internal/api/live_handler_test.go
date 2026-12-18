@@ -192,9 +192,8 @@ func (s *ServerSuite) TestCreateSideChat() {
 		name        string
 		mode        string
 		wantSession string
-		wantFork    bool
 	}{
-		{name: "fork", mode: "fork", wantSession: "sess-1", wantFork: true},
+		{name: "fork", mode: "fork", wantSession: "sess-side"},
 		{name: "fresh", mode: "fresh"},
 	}
 	for _, tc := range tests {
@@ -202,6 +201,7 @@ func (s *ServerSuite) TestCreateSideChat() {
 			s.SetupTest()
 			s.useLive()
 			s.store.On("GetChannel", mock.Anything, "ch-1").Return(parent, nil)
+			s.forker.On("Fork", "/proj", "sess-1", "/proj", "").Return("sess-side", nil).Maybe()
 			var inserted *db.Channel
 			s.store.On("InsertSideChat", mock.Anything, mock.MatchedBy(func(ch *db.Channel) bool {
 				inserted = ch
@@ -221,7 +221,6 @@ func (s *ServerSuite) TestCreateSideChat() {
 			require.Equal(s.T(), "/proj", inserted.DirPath)
 			require.Equal(s.T(), "g", inserted.GuildID)
 			require.Equal(s.T(), tc.wantSession, inserted.SessionID)
-			require.Equal(s.T(), tc.wantFork, inserted.ForkPending)
 		})
 	}
 }
@@ -242,6 +241,7 @@ func (s *ServerSuite) TestCreateSideChatErrors() {
 		{name: "hidden parent", body: `{"mode":"fresh"}`, parent: &db.Channel{ChannelID: "ch-1", Kind: db.ChannelKindLearn}, want: http.StatusConflict},
 		{name: "side chat parent", body: `{"mode":"fresh"}`, parent: &db.Channel{ChannelID: "ch-1", Kind: db.ChannelKindSide}, want: http.StatusConflict},
 		{name: "fork with no session", body: `{"mode":"fork"}`, parent: &db.Channel{ChannelID: "ch-1"}, want: http.StatusConflict},
+		{name: "fork copy fails", body: `{"mode":"fork"}`, parent: &db.Channel{ChannelID: "ch-1", DirPath: "/proj", SessionID: "sess-gone"}, want: http.StatusConflict},
 		{name: "parent gone", body: `{"mode":"fresh"}`, parent: &db.Channel{ChannelID: "ch-1"}, insertErr: db.ErrParentGone, want: http.StatusNotFound},
 		{name: "insert fails", body: `{"mode":"fresh"}`, parent: &db.Channel{ChannelID: "ch-1"}, insertErr: errors.New("db down"), want: http.StatusInternalServerError},
 	}
@@ -251,6 +251,7 @@ func (s *ServerSuite) TestCreateSideChatErrors() {
 			s.useLive()
 			s.store.On("GetChannel", mock.Anything, "ch-1").Return(tc.parent, tc.parentErr)
 			s.store.On("InsertSideChat", mock.Anything, mock.Anything).Return(tc.insertErr)
+			s.forker.On("Fork", "/proj", "sess-gone", "/proj", "").Return("", errors.New("no transcript")).Maybe()
 
 			rec := s.testRequest(http.MethodPost, "/api/channels/ch-1/side-chats", tc.body)
 			require.Equal(s.T(), tc.want, rec.Code, rec.Body.String())

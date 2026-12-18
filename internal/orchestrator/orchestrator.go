@@ -103,6 +103,7 @@ type Orchestrator struct {
 	timeNow           func() time.Time // injectable clock (session-limit reset math, tests)
 	sessionFiles      sessionFiles     // reads transcripts (see recordPrompt), deletes hidden threads' forked sessions (see dropFork)
 	sessions          sessionSwitches  // session switches deferred to a run's end
+	forker            SessionForker    // copies a session to a new id (forks, rewinds, new threads)
 	tasks             *taskRegistry
 	delayPollInterval time.Duration         // how often the delay poller wakes; 0 disables it
 	delayStop         chan struct{}         // closed by Stop to end the delay poller; see stopping
@@ -146,6 +147,7 @@ func New(store db.Store, bot Bot, runner Runner, sched scheduler.Scheduler, logg
 		delayPollInterval: DelayPollInterval,
 		delayStop:         make(chan struct{}),
 		sessionFiles:      sessionFiles{userHomeDir: os.UserHomeDir, readTail: transcript.ReadTail, removeAll: os.RemoveAll},
+		forker:            transcript.NewForker(),
 	}
 	o.loadWorktreeProjectConfig = config.LoadWorktreeProjectConfig
 	o.hiddenKinds = o.defaultHiddenKinds()

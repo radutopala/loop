@@ -30,6 +30,7 @@ import { fonts } from "../../theme";
 import type { GateApprovalRequestedData, WSEvent } from "../../types";
 import { ApprovalCard } from "../chat/ApprovalCard";
 import { EFFORT_PRESETS, shortModel } from "../chat/agentPresets";
+import { useConfirm } from "../shared/ConfirmDialog";
 import { ContextMenu, type MenuItem } from "../shared/ContextMenu";
 import { ReviewApproveDialog } from "./ReviewApproveDialog";
 import { PushSpinner, REVIEW_PUSH_KEYFRAMES, ReviewDiffView, ReviewPushContext } from "./ReviewDiffView";
@@ -1303,6 +1304,7 @@ export function ReviewPanel({
     [channelId, markLanded],
   );
 
+  const [confirm, confirmDialog] = useConfirm();
   const onDeleteOne = useCallback(
     async (c: ReviewComment) => {
       // Confirm in-line: deleting a pushed/github comment removes it from
@@ -1311,8 +1313,12 @@ export function ReviewPanel({
       // shouldn't be alarmist. Keep one prompt with a wording that adapts
       // to the situation.
       const hitsGitHub = !!c.github_id;
-      const msg = hitsGitHub ? "Delete this comment from GitHub? This cannot be undone." : "Discard this comment?";
-      if (!window.confirm(msg)) return;
+      const ok = await confirm(
+        hitsGitHub
+          ? { title: "Delete this comment from GitHub?", message: "This cannot be undone.", confirmLabel: "Delete", danger: true }
+          : { title: "Discard this comment?", confirmLabel: "Discard" },
+      );
+      if (!ok) return;
       setError(null);
       try {
         await deleteReviewComment(channelId, c.id);
@@ -1328,7 +1334,7 @@ export function ReviewPanel({
         setError(e instanceof Error ? e.message : String(e));
       }
     },
-    [channelId],
+    [channelId, confirm],
   );
 
   // Ask WorkspaceLayout to ensure a chat panel is mounted in the active
@@ -1567,6 +1573,7 @@ export function ReviewPanel({
         backgroundColor: colors.bg,
       }}
     >
+      {confirmDialog}
       {/* Header */}
       <div
         style={{

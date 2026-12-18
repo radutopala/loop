@@ -178,6 +178,21 @@ describe("ChatInput send routing", () => {
       expect(onClearQuote).toHaveBeenCalledOnce();
     });
 
+    it("puts a prefill in the composer, replacing its text, and again for a new one", async () => {
+      const { box, props: p, user, rerender } = renderInput();
+      await user.type(box, "draft");
+      const first = { text: "hello there" };
+      rerender(<ChatInput {...p} prefill={first} />);
+      expect(box.value).toBe("hello there");
+      expect(document.activeElement).toBe(box);
+      expect(JSON.parse(localStorage.getItem("loop-chat-drafts")!)["ch-1"]).toBe("hello there");
+      await user.clear(box);
+      rerender(<ChatInput {...p} prefill={first} />);
+      expect(box.value).toBe("");
+      rerender(<ChatInput {...p} prefill={{ text: "hello there" }} />);
+      expect(box.value).toBe("hello there");
+    });
+
     it("runs a /loop command through sendCommand", async () => {
       const { box, props: p, user } = renderInput();
       // Escape closes the command picker so Enter sends rather than picks.

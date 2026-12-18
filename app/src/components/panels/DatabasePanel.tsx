@@ -47,7 +47,7 @@ export function objectTip(o: DbObject): string {
   if (o.error) return `${o.name}\n${o.error}`;
   if (o.type === "table" || o.type === "view") {
     const fks = new Map((o.foreign_keys ?? []).map((fk) => [fk.from, `→ ${fk.table}${fk.to ? `.${fk.to}` : ""}`]));
-    const lines = (o.columns ?? []).map((c) => [c.name, c.type.toLowerCase(), c.pk ? "pk" : "", c.not_null ? "not null" : "", fks.get(c.name) ?? ""].filter(Boolean).join(" "));
+    const lines = (o.columns ?? []).map((c) => [c.name, c.type?.toLowerCase(), c.pk ? "pk" : "", c.not_null ? "not null" : "", fks.get(c.name) ?? ""].filter(Boolean).join(" "));
     return [o.name, ...lines].join("\n");
   }
   return [`${o.name} on ${o.table}`, o.sql ?? ""].join("\n");

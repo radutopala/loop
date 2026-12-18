@@ -324,7 +324,7 @@ func (o *Orchestrator) resolveThread(ctx context.Context, channelID string) bool
 		DirPath:     parent.DirPath,
 		ParentID:    parentID,
 		Platform:    parent.Platform,
-		SessionID:   parent.SessionID,
+		SessionID:   o.copySession(parent.DirPath, parent.SessionID),
 		Permissions: parent.Permissions,
 		Active:      true,
 	}); err != nil {
@@ -544,22 +544,11 @@ func (o *Orchestrator) prepareAgentRequest(ctx context.Context, msg *bot.Incomin
 		parent, parentErr = o.store.GetChannel(ctx, channel.ParentID)
 	}
 	if parent != nil {
-		// ForkPending marks fork-created threads: their session id is
-		// borrowed from a SOURCE thread (not the parent), so the parent
-		// comparison alone would miss them — and a shared-count check
-		// would be symmetric, wrongly forking the source too.
-		if req.SessionID != "" && (channel.SessionID == parent.SessionID || channel.ForkPending) {
+		// A thread that still shares its parent's session (created before
+		// threads got their own copy at creation, or whose copy failed)
+		// forks it on its first run so it never writes into the parent's.
+		if req.SessionID != "" && channel.SessionID == parent.SessionID {
 			req.ForkSession = true
-		}
-		// A thread forked at a message cuts the session there: the first
-		// run keeps the transcript up to that entry and drops the rest.
-		// Learn and explain threads pick their own cut.
-		if req.ForkSession && channel.ForkPending && !db.IsHiddenKind(channel.Kind) {
-			if at, err := o.store.ForkResumeAt(ctx, channel.ChannelID); err != nil {
-				o.logger.Error("reading fork resume point", "error", err, "channel_id", channel.ChannelID)
-			} else {
-				req.ResumeAt = at
-			}
 		}
 		// Pass the root project checkout so the runner can mount it for
 		// worktree containers and apply the full config merge chain

@@ -177,13 +177,15 @@ describe("BackupBar", () => {
 
   it("asks before replacing an existing key, and does nothing when declined", async () => {
     statusMock.mockResolvedValue({ ...base, recipient: "age1current" });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     await renderBar();
     expect(screen.getByTestId("backup-create-key").textContent).toBe("Create a new key");
     expect(screen.getByTestId("backup-encryption").textContent).toBe("Encrypted to the public key age1current");
     expect(screen.getByTestId("backup-encryption").style.color).toBe(css(darkColors.textDim));
     fireEvent.click(screen.getByTestId("backup-create-key"));
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(screen.getByRole("alertdialog").textContent).toContain("Create a new key?");
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("confirm-dialog-cancel"));
+    });
     expect(keyMock).not.toHaveBeenCalled();
   });
 
@@ -200,11 +202,11 @@ describe("BackupBar", () => {
 
   it("replaces a key when confirmed, and shows a failure", async () => {
     statusMock.mockResolvedValue({ ...base, recipient: "age1current", error: "old", error_at: "2026-10-14T08:00:00Z" });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     keyMock.mockRejectedValue(new Error("keygen failed"));
     await renderBar();
+    fireEvent.click(screen.getByTestId("backup-create-key"));
     await act(async () => {
-      fireEvent.click(screen.getByTestId("backup-create-key"));
+      fireEvent.click(screen.getByTestId("confirm-dialog-ok"));
     });
     expect(keyMock).toHaveBeenCalledOnce();
     // The start error wins over the daemon's, without the daemon's time.

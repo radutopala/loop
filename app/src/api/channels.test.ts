@@ -35,6 +35,7 @@ import {
   reorderQueuedMessages,
   resolveAsk,
   resolvePlan,
+  rewindAtMessage,
   sendCommand,
   sendMessage,
   setChannelDescription,
@@ -561,6 +562,18 @@ describe("daemon messages in errors", () => {
 
     respond("", { status: 500, statusText: "Bad" });
     await expect(forkAtMessage("c", "m")).rejects.toThrow(/^Bad$/);
+  });
+
+  it("rewindAtMessage returns the rewind or reports the body or status text", async () => {
+    json({ deferred: true, prompt: "again" });
+    await expect(rewindAtMessage("c 1", "m/1")).resolves.toEqual({ deferred: true, prompt: "again" });
+    expect(sent()).toMatchObject({ url: `${API}/api/channels/c%201/messages/m%2F1/rewind`, method: "POST" });
+
+    respond("not forkable", { status: 409 });
+    await expect(rewindAtMessage("c", "m")).rejects.toThrow(/^not forkable$/);
+
+    respond("", { status: 500, statusText: "Bad" });
+    await expect(rewindAtMessage("c", "m")).rejects.toThrow(/^Bad$/);
   });
 });
 

@@ -331,6 +331,7 @@ type OrchestratorSuite struct {
 	bot       *MockBot
 	runner    *MockRunner
 	scheduler *testutil.MockScheduler
+	forker    *testutil.MockSessionForker
 	orch      *Orchestrator
 	ctx       context.Context
 
@@ -406,6 +407,8 @@ func (s *OrchestratorSuite) SetupTest() {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	s.orch = New(s.store, s.bot, s.runner, s.scheduler, logger, config.Config{}, nil)
+	s.forker = new(testutil.MockSessionForker)
+	s.orch.forker = s.forker
 
 	// Run drains inline so mock expectations from the drain path
 	// (runner.Run, MarkMessagesProcessed, …) are observed before the test

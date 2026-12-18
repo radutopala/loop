@@ -135,6 +135,9 @@ func (s *TranscriptSuite) TestPath() {
 		{name: "base name only", sessionID: "../../sess-1", want: filepath.Join("/home", ".claude", "projects", osutil.EncodeClaudeProjectPath("/proj"), "sess-1.jsonl")},
 		{name: "parent dir", sessionID: "..", wantErr: true},
 		{name: "empty", sessionID: "", wantErr: true},
+		{name: "hidden file", sessionID: ".sess", wantErr: true},
+		{name: "space", sessionID: "sess 1", wantErr: true},
+		{name: "backslash", sessionID: `..\\sess`, wantErr: true},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {

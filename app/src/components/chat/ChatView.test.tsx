@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchPromptSuggestion, forkAtMessage } from "../../api/channels";
+import { fetchPromptSuggestion, forkAtMessage, rewindAtMessage } from "../../api/channels";
 import { fetchLive, type LiveStatus, warmLive } from "../../api/live";
 import { holdQueuedMessage, releaseQueuedHold } from "../../api/loopApi";
 import { fetchMonitors } from "../../api/monitors";
@@ -20,6 +20,7 @@ vi.mock("../../api/channels", () => ({
   formatAskAnswers: vi.fn(() => ""),
   resolveAsk: vi.fn(),
   resolvePlan: vi.fn(),
+  rewindAtMessage: vi.fn(),
 }));
 
 vi.mock("../../api/live", () => ({
@@ -110,6 +111,7 @@ function chatState(overrides: Partial<ChatState> = {}): ChatState {
     clearGateApproval: vi.fn(),
     processingMsgId: null,
     queuedMessages: [],
+    refetchHead: vi.fn(),
     ...overrides,
   };
 }
@@ -419,7 +421,7 @@ describe("ChatView fork", () => {
     const onSelectThread = vi.fn();
     render(<ChatView channelId="ch-1" chatState={forkable()} onSelectThread={onSelectThread} />);
     fireEvent.mouseEnter(screen.getByText("hello there"));
-    const [userFork] = screen.getAllByTitle("Fork the conversation at this message into a new thread");
+    const [userFork] = screen.getAllByTestId("fork-message-btn");
     await userEvent.click(userFork!);
     await waitFor(() => expect(onSelectThread).toHaveBeenCalledWith("th-new"));
     expect(forkAtMessage).toHaveBeenCalledWith("ch-1", "u1");
@@ -431,7 +433,7 @@ describe("ChatView fork", () => {
     vi.mocked(forkAtMessage).mockResolvedValue({ thread_id: "th-bot" });
     const onSelectThread = vi.fn();
     render(<ChatView channelId="ch-1" chatState={forkable()} onSelectThread={onSelectThread} />);
-    const forks = screen.getAllByTitle("Fork the conversation at this message into a new thread");
+    const forks = screen.getAllByTestId("fork-message-btn");
     await userEvent.click(forks.at(-1)!);
     await waitFor(() => expect(onSelectThread).toHaveBeenCalledWith("th-bot"));
     expect(forkAtMessage).toHaveBeenCalledWith("ch-1", "b1");
@@ -441,7 +443,45 @@ describe("ChatView fork", () => {
   it("offers no fork without a way to open the thread", () => {
     installBrowser();
     render(<ChatView channelId="ch-1" chatState={forkable()} />);
-    expect(screen.queryByTitle("Fork the conversation at this message into a new thread")).toBeNull();
+    expect(screen.queryByTestId("fork-message-btn")).toBeNull();
+    expect(screen.queryByTestId("rewind-message-btn")).toBeNull();
+  });
+});
+
+describe("ChatView rewind", () => {
+  const rewindable = (refetchHead = vi.fn()) =>
+    withMessages({ refetchHead, items: [item(msg(1, "u1", { content: "hello there" })), item(msg(2, "b1", { is_bot: true, content: "a reply", forkable: true }))] });
+
+  it.each([
+    ["a user message", 0, "u1", "just before this message", { deferred: false, prompt: "hello there" }, "hello there"],
+    ["a reply", -1, "b1", "this reply", { deferred: true }, undefined],
+  ] as const)("rewinds to %s after a confirm and refetches the chat", async (_name, at, msgId, target, res, prompt) => {
+    installBrowser();
+    vi.mocked(rewindAtMessage).mockResolvedValue(res);
+    const refetchHead = vi.fn();
+    render(<ChatView channelId="ch-1" chatState={rewindable(refetchHead)} onSelectThread={vi.fn()} />);
+    await userEvent.click(screen.getAllByTestId("rewind-message-btn").at(at)!);
+    expect(screen.getByRole("alertdialog").textContent).toContain(`Rewind the conversation to ${target}?`);
+    expect(rewindAtMessage).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId("confirm-dialog-ok"));
+    await waitFor(() => expect(refetchHead).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(rewindAtMessage).toHaveBeenCalledWith("ch-1", msgId);
+    // Only a user message's text comes back for the composer.
+    expect(lastInput().prefill ?? undefined).toEqual(prompt === undefined ? undefined : { text: prompt });
+  });
+
+  it("does nothing when the confirm is declined", async () => {
+    installBrowser();
+    const refetchHead = vi.fn();
+    render(<ChatView channelId="ch-1" chatState={rewindable(refetchHead)} onSelectThread={vi.fn()} />);
+    const btn = screen.getAllByTestId("rewind-message-btn").at(-1)!;
+    await userEvent.click(btn);
+    await userEvent.click(screen.getByTestId("confirm-dialog-cancel"));
+    await waitFor(() => expect(btn.getAttribute("data-state")).toBe(""));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(rewindAtMessage).not.toHaveBeenCalled();
+    expect(refetchHead).not.toHaveBeenCalled();
   });
 });
 

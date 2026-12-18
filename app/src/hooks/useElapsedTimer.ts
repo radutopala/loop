@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
  * Tracks elapsed seconds since the timer was started.
@@ -8,6 +8,9 @@ export function useElapsedTimer() {
   const [elapsed, setElapsed] = useState(0);
   const startTimeRef = useRef<number | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval>>(undefined);
+
+  // An unmount while running must not leave the interval ticking.
+  useEffect(() => () => clearInterval(timerRef.current), []);
 
   const tick = useCallback(() => {
     if (startTimeRef.current) {
