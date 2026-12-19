@@ -30,7 +30,9 @@ import (
 // merges the lines it gets during a turn into one turn with one result,
 // which would leave a reader waiting for a result per line out of step for
 // good. AddToLiveTurn writes the only other lines, on purpose into the
-// running turn, and nothing waits for a result of theirs.
+// running turn, and nothing waits for a result of theirs. One the turn
+// ends before taking in gets a turn of the process's own instead, so a
+// turn's line also waits until every added line was taken in.
 
 // ErrNoLiveSession is returned for a channel with no live session.
 var ErrNoLiveSession = errors.New("no live session")
@@ -132,9 +134,11 @@ type liveSession struct {
 	stderr  *stderrTail
 	writeMu sync.Mutex
 
-	mu         sync.Mutex
-	turn       *liveTurn
-	idle       chan struct{} // closed when the running turn ends
+	mu   sync.Mutex
+	turn *liveTurn
+	// idle is closed when the session is free for the next prompt: no turn
+	// runs and every message added to a turn was taken in (see settle).
+	idle       chan struct{}
 	sessionID  string
 	background []agent.BackgroundTask
 	closed     bool
@@ -438,11 +442,12 @@ func (r *DockerRunner) AddToLiveTurn(channelID, uuid, prompt string) error {
 // inputTaken tells hooks.AddTaken that the process took in the added
 // message written under uuid. Any echo shows the process echoes its input
 // (see checkEcho); echoes of lines that weren't added are otherwise ignored.
-func (s *liveSession) inputTaken(uuid string) {
+func (r *DockerRunner) inputTaken(s *liveSession, uuid string) {
 	s.mu.Lock()
 	s.echoes = true
 	_, added := s.adds[uuid]
 	delete(s.adds, uuid)
+	r.settle(s)
 	s.mu.Unlock()
 	if added && s.hooks.AddTaken != nil {
 		s.hooks.AddTaken(uuid)
@@ -541,6 +546,7 @@ func (r *DockerRunner) closeLive(s *liveSession, reason string) bool {
 		return false
 	}
 	s.closed = true
+	r.settle(s)
 	s.idleGen++
 	if s.idleTimer != nil {
 		s.idleTimer.Stop()
@@ -676,9 +682,11 @@ func (r *DockerRunner) runLive(ctx context.Context, req *agent.AgentRequest) (re
 	return resp, true, err
 }
 
-// claimLiveTurn makes turn the session's running turn, after the turn the
-// process may have started by itself ends. Cancelling ctx while it waits
-// interrupts that turn.
+// claimLiveTurn makes turn the session's running turn once the session is
+// free: after the turn the process may have started by itself ends, and
+// after the turn it starts for a message added to a turn that ended before
+// it took the message in. Cancelling ctx while it waits interrupts the
+// running turn.
 func (r *DockerRunner) claimLiveTurn(ctx context.Context, s *liveSession, turn *liveTurn) error {
 	for {
 		s.mu.Lock()
@@ -686,7 +694,7 @@ func (r *DockerRunner) claimLiveTurn(ctx context.Context, s *liveSession, turn *
 			s.mu.Unlock()
 			return errLiveEnded
 		}
-		if s.turn == nil {
+		if s.turn == nil && !s.idleOpen() {
 			s.turn = turn
 			s.used = true
 			s.idle = make(chan struct{})
@@ -819,7 +827,7 @@ func (r *DockerRunner) liveCallbacks(s *liveSession) streamCallbacks {
 			}
 		},
 		onControlResponse: s.controlAnswered,
-		onInput:           s.inputTaken,
+		onInput:           func(uuid string) { r.inputTaken(s, uuid) },
 		onPrompt: func(text string) {
 			if s.hooks.Prompt != nil {
 				s.hooks.Prompt(text)
@@ -920,7 +928,10 @@ func (r *DockerRunner) beginOwnTurn(s *liveSession, started bool) *liveTurn {
 	s.mu.Lock()
 	s.used = true
 	s.turn = turn
-	s.idle = make(chan struct{})
+	// The session can still be waiting on this turn's added message.
+	if !s.idleOpen() {
+		s.idle = make(chan struct{})
+	}
 	s.idleGen++
 	s.mu.Unlock()
 	if s.hooks.BeginTurn != nil {
@@ -992,15 +1003,43 @@ func (r *DockerRunner) checkEcho(s *liveSession, turn *liveTurn) {
 	}
 }
 
-// finishLiveTurn hands the turn its outcome and makes the session idle.
+// idleOpen reports whether a prompt has to wait for the session: idle is
+// set and not yet closed. Call it with s.mu held.
+func (s *liveSession) idleOpen() bool {
+	if s.idle == nil {
+		return false
+	}
+	select {
+	case <-s.idle:
+		return false
+	default:
+		return true
+	}
+}
+
+// settle makes the session idle once no turn runs and the process took in
+// every message added to a turn. A message added to a turn that ended
+// before the process took it in gets a turn the process starts by itself
+// after that result; a prompt written in between would be answered by that
+// turn's result, so the session stays busy until the turn ends. A closed
+// session lets its waiters go. Call it with s.mu held.
+func (r *DockerRunner) settle(s *liveSession) {
+	if s.turn != nil || !s.idleOpen() || (len(s.adds) > 0 && !s.closed) {
+		return
+	}
+	close(s.idle)
+	if !s.closed {
+		r.armLiveIdle(s)
+	}
+}
+
+// finishLiveTurn hands the turn its outcome and makes the session idle once
+// nothing added to it is left to take in (see settle).
 func (r *DockerRunner) finishLiveTurn(s *liveSession, turn *liveTurn, out liveOutcome) {
 	s.mu.Lock()
 	if s.turn == turn {
 		s.turn = nil
-		close(s.idle)
-		if !s.closed {
-			r.armLiveIdle(s)
-		}
+		r.settle(s)
 	}
 	s.mu.Unlock()
 	if turn.result != nil {
