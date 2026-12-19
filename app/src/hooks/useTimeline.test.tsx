@@ -213,6 +213,15 @@ describe("useTimeline", () => {
       expect(result.current.liveTail[0]).toMatchObject({ data: { quick_reply: "later" } });
     });
 
+    it("drops a message's quick reply when its content is edited", async () => {
+      const { result } = await loaded(page([messageItem("m1", 1, 1), thinking(0, 0)]));
+      act(() => result.current.setQuickReply("m1", "4"));
+      act(() => result.current.updateMessageContent("m1", "3+3?"));
+      const m1 = result.current.items.find((it) => it.id === 1);
+      expect(m1).toMatchObject({ data: { content: "3+3?" } });
+      expect(m1?.kind === "message" && m1.data.quick_reply).toBeUndefined();
+    });
+
     it("moves a taken message from the items to the end of the turn that read it", async () => {
       const { result } = await loaded(page([messageItem("q1", 3, 3), { ...thinking(2, 2), trigger_msg_id: "u1" }, messageItem("u1", 1, 1)]));
       act(() => result.current.appendLiveThinking("later", "u2"));

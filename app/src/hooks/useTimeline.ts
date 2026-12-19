@@ -270,7 +270,8 @@ export function useTimeline(channelId: string | null, cache: TimelineCache = las
     setLiveTail(apply);
   }, []);
 
-  const updateMessageContent = useCallback((msgId: string, content: string) => patchMessage(msgId, { content }), [patchMessage]);
+  // An edit drops the quick reply, which answered the old text.
+  const updateMessageContent = useCallback((msgId: string, content: string) => patchMessage(msgId, { content, quick_reply: undefined }), [patchMessage]);
 
   // setQuickReply shows Claude Code's quick reply under the message msgId.
   const setQuickReply = useCallback((msgId: string, text: string) => patchMessage(msgId, { quick_reply: text }), [patchMessage]);

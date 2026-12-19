@@ -14,12 +14,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type MockQueueResumer struct {
+type MockQueuedEditor struct {
 	mock.Mock
 }
 
-func (m *MockQueueResumer) ResumeChannel(ctx context.Context, channelID string) {
+func (m *MockQueuedEditor) ResumeChannel(ctx context.Context, channelID string) {
 	m.Called(ctx, channelID)
+}
+
+func (m *MockQueuedEditor) EditAddedMessage(ctx context.Context, channelID, msgID, content string) (bool, error) {
+	args := m.Called(ctx, channelID, msgID, content)
+	return args.Bool(0), args.Error(1)
+}
+
+func (m *MockQueuedEditor) AskHeldQuickReply(channelID, msgID, content string) {
+	m.Called(channelID, msgID, content)
 }
 
 func (s *ServerSuite) TestHoldQueuedMessage() {
@@ -70,12 +79,12 @@ func (s *ServerSuite) TestReleaseQueuedHold() {
 	}
 	for _, tc := range cases {
 		s.Run(tc.name, func() {
-			resumer := new(MockQueueResumer)
+			resumer := new(MockQueuedEditor)
 			if tc.resumes {
 				resumer.On("ResumeChannel", mock.Anything, "ch-1").Once()
 			}
-			s.srv.SetQueueResumer(resumer)
-			defer s.srv.SetQueueResumer(nil)
+			s.srv.SetQueuedEditor(resumer)
+			defer s.srv.SetQueuedEditor(nil)
 			s.store.On("ReleaseQueuedHold", mock.Anything, "ch-1", "msg-7").Return(tc.released, tc.err).Once()
 
 			rec := s.testRequest("DELETE", "/api/channels/ch-1/queued/msg-7/hold", "")
@@ -88,16 +97,21 @@ func (s *ServerSuite) TestReleaseQueuedHold() {
 
 func (s *ServerSuite) TestUpdateQueuedMessage() {
 	cases := []struct {
-		name    string
-		body    string
-		store   bool // whether the store is reached
-		updated bool
-		err     error
-		code    int
-		resumes bool
+		name     string
+		body     string
+		store    bool // whether the store is reached
+		updated  bool
+		err      error
+		edits    bool // whether the message is edited as an added one
+		added    bool
+		addedErr error
+		code     int
+		resumes  bool
 	}{
 		{name: "saved", body: `{"content":"edited"}`, store: true, updated: true, code: http.StatusNoContent, resumes: true},
-		{name: "already started", body: `{"content":"edited"}`, store: true, code: http.StatusConflict},
+		{name: "added message saved", body: `{"content":"edited"}`, store: true, edits: true, added: true, code: http.StatusNoContent, resumes: true},
+		{name: "added message edit error", body: `{"content":"edited"}`, store: true, edits: true, addedErr: errors.New("boom"), code: http.StatusInternalServerError},
+		{name: "already started", body: `{"content":"edited"}`, store: true, edits: true, code: http.StatusConflict},
 		{name: "store error", body: `{"content":"edited"}`, store: true, err: errors.New("boom"), code: http.StatusInternalServerError},
 		{name: "blank content", body: `{"content":"  \n"}`, code: http.StatusBadRequest},
 		{name: "bad body", body: `nope`, code: http.StatusBadRequest},
@@ -107,14 +121,20 @@ func (s *ServerSuite) TestUpdateQueuedMessage() {
 			hub := NewEventsHub(slog.Default())
 			s.srv.SetEventsHub(hub)
 			defer func() { s.srv.eventsHub = nil }()
-			resumer := new(MockQueueResumer)
+			resumer := new(MockQueuedEditor)
 			if tc.resumes {
 				resumer.On("ResumeChannel", mock.Anything, "ch-1").Once()
 			}
-			s.srv.SetQueueResumer(resumer)
-			defer s.srv.SetQueueResumer(nil)
+			s.srv.SetQueuedEditor(resumer)
+			defer s.srv.SetQueuedEditor(nil)
 			if tc.store {
 				s.store.On("UpdateQueuedMessage", mock.Anything, "ch-1", "msg-7", "edited").Return(tc.updated, tc.err).Once()
+			}
+			if tc.updated {
+				resumer.On("AskHeldQuickReply", "ch-1", "msg-7", "edited").Once()
+			}
+			if tc.edits {
+				resumer.On("EditAddedMessage", mock.Anything, "ch-1", "msg-7", "edited").Return(tc.added, tc.addedErr).Once()
 			}
 
 			rec := s.testRequest("PUT", "/api/channels/ch-1/queued/msg-7", tc.body)

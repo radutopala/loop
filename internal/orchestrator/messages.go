@@ -139,7 +139,7 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, msg *bot.IncomingMessa
 	}
 	// Claude Code gives a quick reply only to what a person typed, and to
 	// no slash command.
-	quickReply := msg.FromPerson && !strings.HasPrefix(strings.TrimSpace(msg.Content), "/")
+	quickReply := msg.FromPerson && wantsQuickReply(msg.Content)
 	added := addUUID != "" && o.addToRunningTurn(ctx, msg.ChannelID, addUUID, bot.WithOriginLabel(msg.Content, msg.Tags), quickReply)
 
 	if o.events != nil {
@@ -166,6 +166,11 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, msg *bot.IncomingMessa
 
 	if !triggered || !allowed || added {
 		return
+	}
+
+	// Held behind the running turn, it gets its quick reply from that turn.
+	if quickReply {
+		o.AskHeldQuickReply(msg.ChannelID, msgID, msg.Content)
 	}
 
 	// Spawn the drain asynchronously so HandleMessage returns once the row

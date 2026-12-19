@@ -947,7 +947,7 @@ Return the canonical queue of unprocessed user messages for a channel — every 
 }
 ```
 
-The in-flight message is **included** in the response, marked `"is_running": true` (omitted on the others). Clients use the [`agent.status`](events.md#agentstatus) event's `msg_id` to distinguish "processing" from "queued", and `is_running` until that event arrives. A scheduled task running in the thread claims no row, so every message sent meanwhile stays "queued" until it finishes. Higher `priority` values sort first; `priority` is omitted when zero. Rows queued with a delay carry `not_before` (unix seconds); the chat UI renders a live countdown chip until it elapses. `not_before` is omitted when zero (immediate). A row [added to the running turn](#post-apimessages) of the channel's live session carries `"adding": true` until the agent takes it in; it can't be deleted, steered, edited, held or reordered, and the claim never picks it up. It also carries `quick_reply` once Claude Code gave it one; the message keeps it in the timeline after it is taken in. A row being edited in some window carries `edit_hold_until` (unix seconds) until the edit is saved, cancelled, or its lease lapses; it and everything behind it won't start meanwhile (see [`POST /api/channels/{id}/queued/{msg_id}/hold`](#post-apichannelsidqueuedmsg_idhold)).
+The in-flight message is **included** in the response, marked `"is_running": true` (omitted on the others). Clients use the [`agent.status`](events.md#agentstatus) event's `msg_id` to distinguish "processing" from "queued", and `is_running` until that event arrives. A scheduled task running in the thread claims no row, so every message sent meanwhile stays "queued" until it finishes. Higher `priority` values sort first; `priority` is omitted when zero. Rows queued with a delay carry `not_before` (unix seconds); the chat UI renders a live countdown chip until it elapses. `not_before` is omitted when zero (immediate). A row [added to the running turn](#post-apimessages) of the channel's live session carries `"adding": true` until the agent takes it in; it can't be deleted or reordered, and the claim never picks it up, but it can be steered, held and [edited](#put-apichannelsidqueuedmsg_id). It also carries `quick_reply` once Claude Code gave it one; the message keeps it in the timeline after it is taken in. A message a person typed that waits behind the live session's running turn gets one too, as described under [`message.quick_reply`](events.md#messagequick_reply). A row being edited in some window carries `edit_hold_until` (unix seconds) until the edit is saved, cancelled, or its lease lapses; it and everything behind it won't start meanwhile (see [`POST /api/channels/{id}/queued/{msg_id}/hold`](#post-apichannelsidqueuedmsg_idhold)).
 
 **Errors:** `501` if message listing is not configured. `500` on database error.
 
@@ -976,7 +976,7 @@ Ordering matters and is handled server-side: the row is promoted **before** the 
 
 ### `POST /api/channels/{id}/queued/{msg_id}/hold`
 
-Hold a queued user message so it can be edited: until the hold expires or is released, the drain won't start it — nor anything queued behind it, so queue order is kept (see [Edit holds](orchestrator.md#edit-holds)). Calling it again renews the hold; the chat app renews every 2 minutes while the edit is open.
+Hold a queued user message so it can be edited: until the hold expires or is released, the drain won't start it — nor anything queued behind it, so queue order is kept (see [Edit holds](orchestrator.md#edit-holds)). A message added to the running turn (`"adding": true`) can be held too; the hold doesn't keep the turn from taking it in. Calling it again renews the hold; the chat app renews every 2 minutes while the edit is open.
 
 **Path Parameters:**
 
@@ -1019,7 +1019,9 @@ Replace a queued user message's content and clear its edit hold in one write, th
 
 **Response:** `204 No Content`.
 
-The write only matches a row that is still waiting (`is_running = 0 AND is_processed = 0`), and it serializes with the orchestrator's claim on SQLite's single writer. If a run claimed the row first — typically after the hold lapsed — the response is `409` and the edit is not applied; the run uses the original text.
+The write only matches a row that is still waiting (`is_running = 0 AND is_processed = 0`), and it serializes with the orchestrator's claim on SQLite's single writer. If a run claimed the row first — typically after the hold lapsed — the response is `409` and the edit is not applied; the run uses the original text. The edit drops the row's `quick_reply`, which answered the old text; while the channel's live session runs a turn, Loop asks it for a new one.
+
+A message [added to the running turn](#post-apimessages) (`"adding": true`) is in Claude Code's input already, so it can't be changed in place. Loop takes it back from the turn with the `cancel_async_message` control request, then writes the new text into the turn under a new uuid, which asks for a new quick reply. If the turn took the message in first, Claude Code refuses the cancel and the response is `409`. If the message can't be written into the turn again, it is queued as an ordinary message.
 
 **Errors:** `400` on an invalid body or blank `content`. `409` if the row is no longer waiting. `501` if the store is not configured. `500` on database error.
 

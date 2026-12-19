@@ -208,7 +208,7 @@ The agent took in a message added to the turn its [live session](chat.md#live-se
 
 ### `message.quick_reply`
 
-Claude Code gave a short quick reply to a message added to the running turn, while the message waited for the turn to take it in. Loop asks for one only for a message a person typed (no agent token and no `from_channel_id`), and not a slash command, and only when the live session's Claude Code lists `quick_reply_v1` in its capabilities. The reply is stored with the message (`quick_reply` on the timeline and queue rows); a later one replaces it. The turn reads the message as usual. The FE shows it under the message's bubble.
+Claude Code gave a short quick reply to a message added to the running turn, while the message waited for the turn to take it in. Loop asks for one only for a message a person typed (no agent token and no `from_channel_id`), and not a slash command, and only when the live session's Claude Code lists `quick_reply_v1` in its capabilities. A message a person typed that is queued while the live session runs a turn gets one too: Loop sends that session a `side_question` control request with the message's text, and stores the answer only if the message still has that text. When Claude Code can't answer, or doesn't know the request, nothing is shown. Saving an edit of a waiting message drops its reply and asks again. The reply is stored with the message (`quick_reply` on the timeline and queue rows); a later one replaces it. The turn reads the message as usual. The FE shows it under the message's bubble.
 
 **Payload schema:**
 
@@ -234,7 +234,7 @@ The channel's live session ended or was restarted before the agent took in one o
 
 ### `message.updated`
 
-A queued user message's text was edited via `PUT /api/channels/{id}/queued/{msg_id}` before it started. Emitted only when the edit was applied.
+A queued user message's text was edited via `PUT /api/channels/{id}/queued/{msg_id}` before it started, or before the running turn took it in. Emitted only when the edit was applied. The edit drops the message's quick reply; the FE clears it from the bubble.
 
 **Payload schema:**
 

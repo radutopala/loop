@@ -241,11 +241,14 @@ describe("QueuedMessagesPopup", () => {
     });
 
     it("steering one added row marks every added row", async () => {
-      const { user } = await open({ isRunning: true, onEdit: vi.fn(async () => true), messages: [msg("x", { adding: true }), msg("y", { adding: true }), msg("a")] });
+      const onEdit = vi.fn(async () => true);
+      const { user } = await open({ isRunning: true, onEdit, messages: [msg("x", { adding: true }), msg("y", { adding: true }), msg("a")] });
       const x = row("x");
       expect(x.dataset.adding).toBe("true");
       expect(within(x).getByTestId("queued-adding")).toBeTruthy();
-      expect(within(x).queryByTestId("queued-edit")).toBeNull();
+      // An added row can be edited: saving takes it back from the turn.
+      await user.click(within(x).getByTestId("queued-edit"));
+      expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ msg_id: "x", adding: true }));
       expect(within(x).queryByTitle("Remove from queue")).toBeNull();
       expect(within(x).queryByTitle("Drag to reorder")).toBeNull();
       const btn = within(x).getByTestId("queued-steer");

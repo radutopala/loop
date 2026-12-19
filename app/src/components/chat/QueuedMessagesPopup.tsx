@@ -247,8 +247,9 @@ export function QueuedMessagesPopup({ messages, channelId, holdingTask, isRunnin
             const isEditing = editingMsgId === msg.msg_id;
             const isSteered = steeredIds.has(msg.msg_id);
             // Written into the running turn, waiting for the agent to
-            // take it in: it can't be edited, removed or moved, but steering
-            // it makes the agent read it now.
+            // take it in: it can't be removed or moved, but steering it
+            // makes the agent read it now, and saving an edit takes it back
+            // from the turn and adds the new text.
             const isAdding = !!msg.adding;
             return (
               <div
@@ -416,7 +417,7 @@ export function QueuedMessagesPopup({ messages, channelId, holdingTask, isRunnin
                     {isSteered ? "Steered" : "Steer"}
                   </button>
                 ) : null}
-                {onEdit && !isEditing && !isAdding ? (
+                {onEdit && !isEditing ? (
                   <button
                     data-testid="queued-edit"
                     onClick={() => handleEdit(msg)}

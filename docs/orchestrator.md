@@ -169,6 +169,10 @@ The hold, the save (`PUT …/queued/{msg_id}`, which writes the content and clea
 
 The hold is a lease (5 minutes, renewed by the app every 2 minutes), so an app that closes or sleeps mid-edit can't stall the channel for good. When it lapses nothing clears the column, but the claim now accepts the row, and the delay poller above also watches for lapsed holds so an idle channel wakes up and drains.
 
+A message added to the running turn has no claim to race: the live session's turn takes it in. Its hold only lets the edit open. Saving it can't change the row in place, so `EditAddedMessage` asks Claude Code to drop the line (`cancel_async_message` on its uuid), and only when it says it did, replaces the row's content and uuid in one write and writes the new text into the turn again. When Claude Code says no, the turn took the message in first, and the API answers `409`.
+
+A message a person typed that is queued while the live session runs a turn asks that turn for a quick reply as a side question (`AskHeldQuickReply`). The answer is stored only if the row still has the text it answers, so a reply to text that was edited since is dropped. Saving an edit asks again.
+
 ## Agent Request Preparation
 
 `prepareAgentRequest` builds the `agent.AgentRequest`:

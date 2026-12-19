@@ -164,9 +164,9 @@ func (s *StoreSuite) TestSteerQueuedMessageRowsAffectedError() {
 	require.False(s.T(), ok)
 }
 
-// TestQueuedEditWrites covers the three writes behind editing a queued
-// message: each is limited to a waiting, unclaimed user row, and reports
-// whether one matched.
+// TestQueuedEditWrites covers the writes behind editing a queued message
+// and storing a held message's quick reply: each is limited to the row it
+// may change, and reports whether one matched.
 func (s *StoreSuite) TestQueuedEditWrites() {
 	const where = `WHERE channel_id = \? AND msg_id = \? AND is_bot = 0 AND is_processed = 0 AND is_running = 0 AND kind = 'message'`
 	calls := []struct {
@@ -191,10 +191,26 @@ func (s *StoreSuite) TestQueuedEditWrites() {
 		},
 		{
 			name:  "update",
-			query: `UPDATE messages SET content = \?, edit_hold_until = 0 ` + where,
+			query: `UPDATE messages SET content = \?, edit_hold_until = 0, quick_reply = '' ` + where + ` AND add_uuid = ''`,
 			args:  []driver.Value{"edited", "ch1", "m1"},
 			call: func() (bool, error) {
 				return s.store.UpdateQueuedMessage(context.Background(), "ch1", "m1", "edited")
+			},
+		},
+		{
+			name:  "replace added",
+			query: `UPDATE messages SET content = \?, add_uuid = \?, edit_hold_until = 0, quick_reply = '' WHERE channel_id = \? AND add_uuid = \? AND add_uuid != '' AND is_processed = 0 AND kind = 'message'`,
+			args:  []driver.Value{"edited", "u-2", "ch1", "u-1"},
+			call: func() (bool, error) {
+				return s.store.ReplaceAddedMessage(context.Background(), "ch1", "u-1", "u-2", "edited")
+			},
+		},
+		{
+			name:  "held quick reply",
+			query: `UPDATE messages SET quick_reply = \? WHERE channel_id = \? AND msg_id = \? AND content = \? AND is_bot = 0 AND kind = 'message'`,
+			args:  []driver.Value{"4", "ch1", "m1", "2+2?"},
+			call: func() (bool, error) {
+				return s.store.SetHeldQuickReply(context.Background(), "ch1", "m1", "2+2?", "4")
 			},
 		},
 	}

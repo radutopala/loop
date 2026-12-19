@@ -279,7 +279,7 @@ func (s *IntegrationSuite) TestLatestPromptRowID() {
 
 // TestAddedMessageLifecycle checks a message added to a running turn
 // against a real SQLite: it is listed first in the queue but never claimed,
-// edited, steered, reordered or deleted; the echo takes it in once; and a
+// edited in place, reordered or deleted; the echo takes it in once; and a
 // requeue turns a still-waiting one into an ordinary claimable row.
 func (s *IntegrationSuite) TestAddedMessageLifecycle() {
 	store, err := NewSQLiteStore(filepath.Join(s.T().TempDir(), "loop.db"))
@@ -304,9 +304,7 @@ func (s *IntegrationSuite) TestAddedMessageLifecycle() {
 
 	for _, op := range []func() (bool, error){
 		func() (bool, error) { return store.DeleteQueuedMessage(ctx, "ch1", "added-1") },
-		func() (bool, error) {
-			return store.HoldQueuedMessage(ctx, "ch1", "added-1", time.Now().Add(time.Minute).Unix())
-		},
+		func() (bool, error) { return store.UpdateQueuedMessage(ctx, "ch1", "added-1", "in place") },
 	} {
 		ok, err := op()
 		require.NoError(s.T(), err)
@@ -382,6 +380,97 @@ func (s *IntegrationSuite) TestAddedMessageLifecycle() {
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "added-2", claimed.MsgID)
 	require.Empty(s.T(), claimed.AddUUID)
+}
+
+// TestEditAddedMessage checks editing a message added to a running turn
+// against a real SQLite: it can be held and found while it waits, and
+// replacing it gives it new content and a new uuid, drops its hold and its
+// quick reply, and leaves it added; once taken in, it can be neither.
+func (s *IntegrationSuite) TestEditAddedMessage() {
+	store, err := NewSQLiteStore(filepath.Join(s.T().TempDir(), "loop.db"))
+	require.NoError(s.T(), err)
+	defer store.Close()
+
+	ctx := context.Background()
+	chatID := seedChannel(s.T(), store, "ch1")
+	for _, m := range []*Message{
+		{MsgID: "queued", IsTriggered: true},
+		{MsgID: "added", AddUUID: "u-1", Tags: map[string]string{"k": "v"}},
+	} {
+		m.ChatID, m.ChannelID, m.Content, m.Kind, m.CreatedAt = chatID, "ch1", m.MsgID, MessageKindMessage, time.Now()
+		require.NoError(s.T(), store.InsertMessage(ctx, m))
+	}
+
+	held, err := store.HoldQueuedMessage(ctx, "ch1", "added", time.Now().Add(time.Minute).Unix())
+	require.NoError(s.T(), err)
+	require.True(s.T(), held)
+	_, err = store.SetQuickReply(ctx, "ch1", "u-1", "old reply")
+	require.NoError(s.T(), err)
+
+	got, err := store.GetAddedMessage(ctx, "ch1", "added")
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), "u-1", got.AddUUID)
+	require.Equal(s.T(), map[string]string{"k": "v"}, got.Tags)
+	for _, msgID := range []string{"queued", "missing"} {
+		got, err = store.GetAddedMessage(ctx, "ch1", msgID)
+		require.NoError(s.T(), err)
+		require.Nil(s.T(), got, msgID)
+	}
+
+	ok, err := store.ReplaceAddedMessage(ctx, "ch1", "u-1", "u-2", "edited")
+	require.NoError(s.T(), err)
+	require.True(s.T(), ok)
+	ok, err = store.ReplaceAddedMessage(ctx, "ch1", "u-1", "u-3", "stale")
+	require.NoError(s.T(), err)
+	require.False(s.T(), ok)
+	got, err = store.GetAddedMessage(ctx, "ch1", "added")
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), "edited", got.Content)
+	require.Equal(s.T(), "u-2", got.AddUUID)
+	require.Zero(s.T(), got.EditHoldUntil)
+	require.Empty(s.T(), got.QuickReply)
+
+	_, err = store.TakeAddedMessage(ctx, "ch1", "u-2")
+	require.NoError(s.T(), err)
+	got, err = store.GetAddedMessage(ctx, "ch1", "added")
+	require.NoError(s.T(), err)
+	require.Nil(s.T(), got)
+	ok, err = store.ReplaceAddedMessage(ctx, "ch1", "u-2", "u-4", "too late")
+	require.NoError(s.T(), err)
+	require.False(s.T(), ok)
+}
+
+// TestHeldQuickReply checks a held message's quick reply against a real
+// SQLite: it lands only while the message still has the content it
+// answers, and an edit drops it.
+func (s *IntegrationSuite) TestHeldQuickReply() {
+	store, err := NewSQLiteStore(filepath.Join(s.T().TempDir(), "loop.db"))
+	require.NoError(s.T(), err)
+	defer store.Close()
+
+	ctx := context.Background()
+	chatID := seedChannel(s.T(), store, "ch1")
+	require.NoError(s.T(), store.InsertMessage(ctx, &Message{
+		ChatID: chatID, ChannelID: "ch1", MsgID: "m1", Content: "2+2?",
+		IsTriggered: true, Kind: MessageKindMessage, CreatedAt: time.Now(),
+	}))
+
+	ok, err := store.SetHeldQuickReply(ctx, "ch1", "m1", "3+3?", "6")
+	require.NoError(s.T(), err)
+	require.False(s.T(), ok)
+	ok, err = store.SetHeldQuickReply(ctx, "ch1", "m1", "2+2?", "4")
+	require.NoError(s.T(), err)
+	require.True(s.T(), ok)
+	queued, err := store.ListQueuedUserMessages(ctx, "ch1")
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), "4", queued[0].QuickReply)
+
+	ok, err = store.UpdateQueuedMessage(ctx, "ch1", "m1", "3+3?")
+	require.NoError(s.T(), err)
+	require.True(s.T(), ok)
+	queued, err = store.ListQueuedUserMessages(ctx, "ch1")
+	require.NoError(s.T(), err)
+	require.Empty(s.T(), queued[0].QuickReply)
 }
 
 // TestEditHoldBlocksClaim checks the edit-hold contract against a real
