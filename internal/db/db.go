@@ -32,7 +32,7 @@ type Store interface {
 	UpdateChannelTags(ctx context.Context, channelID string, add, remove []string) ([]string, error)
 	ListChannelTags(ctx context.Context) ([]TagCount, error)
 	DeleteChannel(ctx context.Context, channelID string) error
-	DeleteChannelsByParentID(ctx context.Context, parentID string) error
+	ListChannelDescendants(ctx context.Context, channelID string) ([]*Channel, error)
 	ListChannelIDsByParentID(ctx context.Context, parentID string) ([]string, error)
 	UpsertPausedChannel(ctx context.Context, p *PausedChannel) error
 	DeletePausedChannel(ctx context.Context, channelID, kind string) error
@@ -108,7 +108,6 @@ type Store interface {
 	DeleteWorkflowRun(ctx context.Context, id string) error
 	UpdateChannelLearnOverride(ctx context.Context, channelID, value string) error
 	GetHiddenThread(ctx context.Context, parentID, kind string) (*Channel, error)
-	ListHiddenThreads(ctx context.Context, parentID string) ([]*Channel, error)
 	ListPluginThreads(ctx context.Context, pluginID string) ([]*Channel, error)
 	InsertHiddenThread(ctx context.Context, ch *Channel) error
 	InsertSideChat(ctx context.Context, ch *Channel) error

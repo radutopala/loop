@@ -397,14 +397,14 @@ When the bot is added to a channel (Slack `MemberJoinedChannel` event), `HandleC
 
 ### Channel Delete
 
-`HandleChannelDelete` cleans up when a channel or thread is deleted:
+`HandleChannelDelete` cleans up when a channel or thread is deleted, the same way for both:
 
-- **Thread deletion** -- Remove the thread's MCP config file, delete the thread from the database.
-- **Channel deletion** -- List all child threads, remove their MCP config files, delete child threads from the database, remove the channel's own MCP config file, delete the channel from the database.
+- Remove the MCP config files of the channel or thread and of every channel under it, at any depth (`ListChannelDescendants`), each in its own dir, unless `keep_mcp_configs` is set.
+- Delete it from the database with everything under it (`DeleteChannel` deletes the whole subtree, found with a recursive query over `parent_id`, in one transaction), so a worktree thread's task threads and forks don't outlive it.
 
 MCP config cleanup is best-effort; failures are logged as warnings.
 
-Either way the live sessions of channels that no longer exist are then stopped (`SweepLiveSessions`, reason `deleted`): the deleted channel's or thread's own, and its threads' and side chats'.
+Then the live sessions of channels that no longer exist are then stopped (`SweepLiveSessions`, reason `deleted`): the deleted channel's or thread's own, and its threads' and side chats'.
 
 ## Scheduled Task Execution
 

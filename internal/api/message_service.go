@@ -44,7 +44,7 @@ type ChannelLister interface {
 	UpdateChannelTags(ctx context.Context, channelID string, add, remove []string) ([]string, error)
 	ListChannelTags(ctx context.Context) ([]db.TagCount, error)
 	DeleteChannel(ctx context.Context, channelID string) error
-	DeleteChannelsByParentID(ctx context.Context, parentID string) error
+	ListChannelDescendants(ctx context.Context, channelID string) ([]*db.Channel, error)
 	ListChannelIDsByParentID(ctx context.Context, parentID string) ([]string, error)
 	ListDistinctMemoryFilePaths(ctx context.Context, dirPath string) ([]db.MemoryFileInfo, error)
 	InsertMessage(ctx context.Context, msg *db.Message) error
@@ -61,7 +61,6 @@ type ChannelLister interface {
 	MoveScheduledTask(ctx context.Context, m db.TaskMove) error
 	UpdateChannelLearnOverride(ctx context.Context, channelID, value string) error
 	GetHiddenThread(ctx context.Context, parentID, kind string) (*db.Channel, error)
-	ListHiddenThreads(ctx context.Context, parentID string) ([]*db.Channel, error)
 	InsertSideChat(ctx context.Context, ch *db.Channel) error
 	ListSideChats(ctx context.Context, parentID string) ([]*db.Channel, error)
 	ListPluginThreads(ctx context.Context, pluginID string) ([]*db.Channel, error)

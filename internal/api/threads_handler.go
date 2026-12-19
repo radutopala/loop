@@ -144,25 +144,35 @@ func (s *Server) handleDeleteThread(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// deleteThread deletes threadID through s.threads, cleans up its
-// containers, stops the runs of its hidden learn and explain threads, which
-// go with it, and removes their MCP configs unless the parent channel's
-// project keeps them, then tells the app windows it's gone. The thread and
-// its hidden threads are noted first, while they still exist to find.
+// deleteThread deletes threadID, and everything under it (its task
+// threads, forks, side chats and hidden threads), through s.threads, cleans
+// up their containers, stops the runs of the hidden threads and removes
+// their MCP configs unless the parent channel's project keeps them, then
+// tells the app windows it's gone. They're noted first, while they still
+// exist to find.
 func (s *Server) deleteThread(ctx context.Context, threadID string) error {
-	threads := s.lookupThreads(ctx, []string{threadID})
-	hidden := s.hiddenThreads(ctx, threadID)
+	thread, err := s.store.GetChannel(ctx, threadID)
+	if err != nil {
+		s.logger.Warn("thread cleanup: looking up thread", "thread_id", threadID, "error", err)
+	}
+	threads, hidden := s.subtree(ctx, threadID)
 	if err := s.threads.DeleteThread(ctx, threadID); err != nil {
 		return err
 	}
 	s.cleanupChannelContainers(ctx, threadID)
+	for _, t := range threads {
+		s.cleanupChannelContainers(ctx, t.ChannelID)
+	}
 	s.stopHiddenThreads(ctx, hidden)
 	s.sweepLive(ctx)
-	if len(threads) == 1 {
-		s.removeMCPConfigs(s.threadOwner(ctx, threads[0]), append(threads, hidden...))
+	if thread != nil {
+		s.removeMCPConfigs(s.threadOwner(ctx, thread), append(append([]*db.Channel{thread}, threads...), hidden...))
 	}
 	if s.eventsHub != nil {
 		s.eventsHub.BroadcastChannelDeleted(threadID)
+		for _, t := range threads {
+			s.eventsHub.BroadcastChannelDeleted(t.ChannelID)
+		}
 	}
 	return nil
 }

@@ -374,8 +374,10 @@ func (m *MockStore) DeleteChannel(ctx context.Context, channelID string) error {
 	return m.Called(ctx, channelID).Error(0)
 }
 
-func (m *MockStore) DeleteChannelsByParentID(ctx context.Context, parentID string) error {
-	return m.Called(ctx, parentID).Error(0)
+func (m *MockStore) ListChannelDescendants(ctx context.Context, channelID string) ([]*db.Channel, error) {
+	args := m.Called(ctx, channelID)
+	chs, _ := args.Get(0).([]*db.Channel)
+	return chs, args.Error(1)
 }
 
 func (m *MockStore) ListChannelIDsByParentID(ctx context.Context, parentID string) ([]string, error) {
@@ -551,11 +553,6 @@ func (m *MockStore) GetHiddenThread(ctx context.Context, parentID, kind string) 
 		return nil, args.Error(1)
 	}
 	return args.Get(0).(*db.Channel), args.Error(1)
-}
-
-func (m *MockStore) ListHiddenThreads(ctx context.Context, parentID string) ([]*db.Channel, error) {
-	args := m.Called(ctx, parentID)
-	return args.Get(0).([]*db.Channel), args.Error(1)
 }
 
 func (m *MockStore) ListPluginThreads(ctx context.Context, pluginID string) ([]*db.Channel, error) {

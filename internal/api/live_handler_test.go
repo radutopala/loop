@@ -321,7 +321,7 @@ func (s *ServerSuite) TestDeleteSideChat() {
 			live.On("SweepLiveSessions", mock.Anything).Return()
 			s.store.On("GetChannel", mock.Anything, "side-1").Return(tc.ch, tc.lookupErr)
 			s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1"}, nil)
-			s.store.On("ListHiddenThreads", mock.Anything, "side-1").Return([]*db.Channel(nil), nil)
+			s.store.On("ListChannelDescendants", mock.Anything, "side-1").Return([]*db.Channel(nil), nil)
 			s.threads.On("DeleteThread", mock.Anything, "side-1").Return(tc.deleteErr)
 
 			rec := s.testRequest(http.MethodDelete, "/api/side-chats/side-1", "")
@@ -347,9 +347,7 @@ func (s *ServerSuite) TestDeleteChannelSweepsLive() {
 	live := s.useLive()
 	live.On("SweepLiveSessions", mock.Anything).Return()
 	s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1", Name: "test"}, nil)
-	s.store.On("ListChannelIDsByParentID", mock.Anything, "ch-1").Return([]string(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "ch-1").Return([]*db.Channel(nil), nil)
-	s.store.On("DeleteChannelsByParentID", mock.Anything, "ch-1").Return(nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "ch-1").Return([]*db.Channel(nil), nil)
 	s.store.On("DeleteChannel", mock.Anything, "ch-1").Return(nil)
 
 	rec := s.testRequest(http.MethodDelete, "/api/channels/ch-1", "")

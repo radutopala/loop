@@ -185,58 +185,54 @@ func (s *SQLiteStore) UpdateChannelDescription(ctx context.Context, channelID, d
 	return err
 }
 
+// subtreeIDs selects the channel_id taking ? and the ids of every channel
+// under it, at any depth: its threads, their task threads and forks, and
+// the hidden threads and side chats under any of them.
+const subtreeIDs = `WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT c.channel_id FROM channels c JOIN tree ON c.parent_id = tree.id) SELECT id FROM tree`
+
+// subtreeTables are the tables whose rows go with a deleted channel, with
+// the error each delete is wrapped in.
+var subtreeTables = []struct{ table, what string }{
+	{"messages", "messages"},
+	{"quality_snapshots", "quality snapshots"},
+	{"shell_history", "shell history"},
+	{"pr_state", "PRs"},
+	{"learn_proposals", "learn proposals"},
+	{"explanations", "explanations"},
+	{"learn_passes", "learn passes"},
+	{"walkthroughs", "walkthroughs"},
+}
+
+// DeleteChannel deletes a channel or thread with everything under it, at
+// any depth (see subtreeIDs), and their messages, quality snapshots, shell
+// history, PRs, learn proposals and passes, explanations and walkthroughs,
+// so no thread is left behind with its parent gone.
 func (s *SQLiteStore) DeleteChannel(ctx context.Context, channelID string) error {
 	return s.withTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE channel_id = ?`, channelID); err != nil {
-			return fmt.Errorf("deleting messages for channel: %w", err)
+		for _, t := range subtreeTables {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+t.table+` WHERE channel_id IN (`+subtreeIDs+`)`, channelID); err != nil {
+				return fmt.Errorf("deleting %s: %w", t.what, err)
+			}
 		}
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM quality_snapshots WHERE channel_id = ?`, channelID,
-		); err != nil {
-			return fmt.Errorf("deleting quality snapshots for channel: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM shell_history WHERE channel_id = ?`, channelID); err != nil {
-			return fmt.Errorf("deleting shell history for channel: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM pr_state WHERE channel_id = ?`, channelID); err != nil {
-			return fmt.Errorf("deleting the PR of channel: %w", err)
-		}
-		if err := deleteHiddenChildren(ctx, tx, `?`, channelID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM channels WHERE channel_id = ?`, channelID); err != nil {
-			return err
+		if _, err := tx.ExecContext(ctx, `DELETE FROM channels WHERE channel_id IN (`+subtreeIDs+`)`, channelID); err != nil {
+			return fmt.Errorf("deleting channels: %w", err)
 		}
 		return nil
 	})
 }
 
-func (s *SQLiteStore) DeleteChannelsByParentID(ctx context.Context, parentID string) error {
-	return s.withTx(ctx, func(tx *sql.Tx) error {
-		// The children's own hidden threads go first, while the children
-		// still exist to find them by.
-		if err := deleteHiddenChildren(ctx, tx, `SELECT channel_id FROM channels WHERE parent_id = ?`, parentID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM messages WHERE channel_id IN (SELECT channel_id FROM channels WHERE parent_id = ?)`, parentID); err != nil {
-			return fmt.Errorf("deleting messages for child channels: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM quality_snapshots WHERE channel_id IN (SELECT channel_id FROM channels WHERE parent_id = ?)`, parentID,
-		); err != nil {
-			return fmt.Errorf("deleting quality snapshots for child channels: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM pr_state WHERE channel_id IN (SELECT channel_id FROM channels WHERE parent_id = ?)`, parentID,
-		); err != nil {
-			return fmt.Errorf("deleting the PRs of child channels: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM channels WHERE parent_id = ?`, parentID); err != nil {
-			return err
-		}
-		return nil
-	})
+// ListChannelDescendants returns every channel under channelID, at any
+// depth and of every kind, which DeleteChannel deletes with it.
+func (s *SQLiteStore) ListChannelDescendants(ctx context.Context, channelID string) ([]*Channel, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+channelColumns+` FROM channels WHERE channel_id IN (`+subtreeIDs+`) AND channel_id != ? ORDER BY id`,
+		channelID, channelID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanChannels(rows)
 }
 
 // hiddenKind is the SQL condition that a channels row is a hidden thread,
@@ -247,40 +243,6 @@ const hiddenKind = `(kind IN ('` + ChannelKindLearn + `', '` + ChannelKindExplai
 // unlistedKind is the SQL condition that a channels row is a hidden thread
 // or a side chat, as IsUnlistedKind.
 const unlistedKind = `(kind = '` + ChannelKindSide + `' OR ` + hiddenKind + `)`
-
-// deleteHiddenChildren deletes the hidden threads and side chats under
-// the channels parents selects (a placeholder or a subquery taking arg),
-// their messages and quality snapshots, as DeleteChannel does for any
-// channel, and the learn proposals, learn passes, explanations and
-// walkthroughs filed for those channels.
-func deleteHiddenChildren(ctx context.Context, tx *sql.Tx, parents string, arg string) error {
-	hiddenIDs := `SELECT channel_id FROM channels WHERE ` + unlistedKind + ` AND parent_id IN (` + parents + `)`
-	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE channel_id IN (`+hiddenIDs+`)`, arg); err != nil {
-		return fmt.Errorf("deleting hidden thread messages: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM quality_snapshots WHERE channel_id IN (`+hiddenIDs+`)`, arg); err != nil {
-		return fmt.Errorf("deleting hidden thread quality snapshots: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM pr_state WHERE channel_id IN (`+hiddenIDs+`)`, arg); err != nil {
-		return fmt.Errorf("deleting hidden thread PRs: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM learn_proposals WHERE channel_id IN (`+parents+`)`, arg); err != nil {
-		return fmt.Errorf("deleting learn proposals: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM explanations WHERE channel_id IN (`+parents+`)`, arg); err != nil {
-		return fmt.Errorf("deleting explanations: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM learn_passes WHERE channel_id IN (`+parents+`)`, arg); err != nil {
-		return fmt.Errorf("deleting learn passes: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM walkthroughs WHERE channel_id IN (`+parents+`)`, arg); err != nil {
-		return fmt.Errorf("deleting walkthroughs: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM channels WHERE `+unlistedKind+` AND parent_id IN (`+parents+`)`, arg); err != nil {
-		return fmt.Errorf("deleting hidden threads: %w", err)
-	}
-	return nil
-}
 
 func (s *SQLiteStore) ListChannelIDsByParentID(ctx context.Context, parentID string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT channel_id FROM channels WHERE parent_id = ?`, parentID)

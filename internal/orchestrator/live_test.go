@@ -140,45 +140,21 @@ func (s *OrchestratorSuite) TestSweepLiveSessions() {
 	lr.AssertNumberOfCalls(s.T(), "StopLive", 1)
 }
 
-// Deleting a thread or a channel ends the live sessions of channels gone
+// Deleting a channel or thread ends the live sessions of channels gone
 // with it.
 func (s *OrchestratorSuite) TestHandleChannelDeleteSweepsLiveSessions() {
-	tests := []struct {
-		name     string
-		isThread bool
-		setup    func()
-	}{
-		{
-			name: "thread", isThread: true,
-			setup: func() {
-				s.store.On("DeleteChannel", s.ctx, "gone").Return(nil)
-			},
-		},
-		{
-			name: "channel",
-			setup: func() {
-				s.store.On("DeleteChannelsByParentID", s.ctx, "gone").Return(nil)
-				s.store.On("DeleteChannel", s.ctx, "gone").Return(nil)
-			},
-		},
-	}
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			s.SetupTest()
-			lr, _ := s.withLive()
-			s.orch.removeMCPConfig = func(string, string) error { return nil }
-			// Found while being deleted, gone when swept.
-			s.store.On("GetChannel", s.ctx, "gone").Return(&db.Channel{ChannelID: "gone"}, nil).Once()
-			s.store.On("ListChannelIDsByParentID", s.ctx, "gone").Return([]string{}, nil).Maybe()
-			s.store.On("GetChannel", s.ctx, "gone").Return(nil, nil)
-			tt.setup()
-			lr.On("LiveChannels").Return([]string{"gone"})
-			lr.On("StopLive", "gone", "deleted").Return(nil).Once()
+	lr, _ := s.withLive()
+	s.orch.removeMCPConfig = func(string, string) error { return nil }
+	// Found while being deleted, gone when swept.
+	s.store.On("GetChannel", s.ctx, "gone").Return(&db.Channel{ChannelID: "gone"}, nil).Once()
+	s.store.On("ListChannelDescendants", s.ctx, "gone").Return([]*db.Channel(nil), nil)
+	s.store.On("GetChannel", s.ctx, "gone").Return(nil, nil)
+	s.store.On("DeleteChannel", s.ctx, "gone").Return(nil)
+	lr.On("LiveChannels").Return([]string{"gone"})
+	lr.On("StopLive", "gone", "deleted").Return(nil).Once()
 
-			s.orch.HandleChannelDelete(s.ctx, "gone", tt.isThread)
-			lr.AssertExpectations(s.T())
-		})
-	}
+	s.orch.HandleChannelDelete(s.ctx, "gone", true)
+	lr.AssertExpectations(s.T())
 }
 
 func (s *OrchestratorSuite) TestLiveSession() {

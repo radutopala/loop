@@ -287,7 +287,7 @@ Save the sidebar order of a parent's threads, or of the top-level channels.
 
 ### `DELETE /api/channels/{id}`
 
-Delete a channel and all its child threads.
+Delete a channel and every thread under it, at any depth.
 
 **Path Parameters:**
 
@@ -297,7 +297,7 @@ Delete a channel and all its child threads.
 
 **Response:** `204 No Content`
 
-**Behavior notes:** Deletes child threads (channels with matching `parent_id`) before deleting the channel itself. Removes the MCP config files of the channel, its threads and their hidden learn and explain threads (`.loop/mcp-<id>.json`, and `.loop/mcp-<id>-learn.json` / `.loop/mcp-<id>-explain.json` for a hidden thread, each in its own dir), unless `keep_mcp_configs` is set for the channel's project. Cancels a learn pass or explanation still running or queued, deletes the hidden threads' forked session files, and removes the channel's containers.
+**Behavior notes:** Deletes the channel with everything under it, at any depth: its threads, their task threads and forks, side chats and hidden threads, with their messages, shell history and PR state, in one transaction. Removes the MCP config files of the channel and all of those (`.loop/mcp-<id>.json`, and `.loop/mcp-<id>-learn.json` / `.loop/mcp-<id>-explain.json` for a hidden thread, each in its own dir), unless `keep_mcp_configs` is set for the channel's project. Cancels a learn pass or explanation still running or queued, deletes the hidden threads' forked session files, and removes the containers of the channel and its threads.
 
 **Errors:** `404` if channel not found. `409` if the channel (or any of its threads) is locked. `501` if channel deletion is not configured.
 
@@ -573,7 +573,7 @@ Delete a thread.
 
 **Response:** `204 No Content`
 
-**Behavior notes:** Deletes from the chat platform (if a creator is configured) and removes from the database, then cancels the runs of its hidden learn and explain threads, deletes their forked session files and removes the MCP config files of the thread and those threads, unless `keep_mcp_configs` is set for the parent channel's project. A worktree thread's git worktree and branch stay on disk; remove them with [`DELETE /api/worktrees`](#delete-apiworktrees).
+**Behavior notes:** Deletes from the chat platform (if a creator is configured) and removes from the database with everything under it, at any depth (its task threads, forks, side chats and hidden threads), then removes their containers, cancels the runs of the hidden learn and explain threads, deletes their forked session files and removes the MCP config files of all of them, and broadcasts `channel.deleted` for the thread and each thread under it. MCP config files are kept if `keep_mcp_configs` is set for the parent channel's project. A worktree thread's git worktree and branch stay on disk; remove them with [`DELETE /api/worktrees`](#delete-apiworktrees).
 
 **Errors:** `409` if the thread is locked (toggle via [`PATCH /api/channels/{id}/lock`](#patch-apichannelsidlock)). `501` if thread deletion is not configured.
 

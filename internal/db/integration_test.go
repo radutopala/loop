@@ -676,3 +676,59 @@ func (s *IntegrationSuite) TestChannelDescriptionRoundTrip() {
 	require.NoError(s.T(), err)
 	require.Empty(s.T(), got.Description)
 }
+
+// TestDeleteChannelTakesSubtree: deleting a thread takes everything under
+// it, at any depth (its task threads, their forks and their hidden
+// threads), with their messages and shell history, and leaves its parent
+// and siblings alone.
+func (s *IntegrationSuite) TestDeleteChannelTakesSubtree() {
+	store, err := NewSQLiteStore(filepath.Join(s.T().TempDir(), "loop.db"))
+	require.NoError(s.T(), err)
+	defer store.Close()
+	ctx := context.Background()
+	chatID := seedChannel(s.T(), store, "c1")
+	for _, c := range []*Channel{
+		{ChannelID: "wt", ParentID: "c1"},
+		{ChannelID: "sib", ParentID: "c1"},
+		{ChannelID: "task", ParentID: "wt"},
+		{ChannelID: "fork", ParentID: "task"},
+	} {
+		c.Name = c.ChannelID
+		require.NoError(s.T(), store.UpsertChannel(ctx, c))
+	}
+	require.NoError(s.T(), store.InsertHiddenThread(ctx, &Channel{ChannelID: "learn", ParentID: "fork", Kind: ChannelKindLearn}))
+	for _, id := range []string{"wt", "fork", "learn", "sib"} {
+		require.NoError(s.T(), store.InsertMessage(ctx, &Message{ChatID: chatID, ChannelID: id, MsgID: "m" + id, Content: "hi", Kind: MessageKindMessage, CreatedAt: time.Now()}))
+	}
+	_, err = store.AddShellHistory(ctx, "fork", "host", "s", "ls", 10)
+	require.NoError(s.T(), err)
+
+	under, err := store.ListChannelDescendants(ctx, "wt")
+	require.NoError(s.T(), err)
+	ids := make([]string, 0, len(under))
+	for _, c := range under {
+		ids = append(ids, c.ChannelID)
+	}
+	require.Equal(s.T(), []string{"task", "fork", "learn"}, ids)
+
+	require.NoError(s.T(), store.DeleteChannel(ctx, "wt"))
+	for _, id := range []string{"wt", "task", "fork", "learn"} {
+		ch, err := store.GetChannel(ctx, id)
+		require.NoError(s.T(), err)
+		require.Nil(s.T(), ch, id)
+		msgs, err := store.GetRecentMessages(ctx, id, 10)
+		require.NoError(s.T(), err)
+		require.Empty(s.T(), msgs, id)
+	}
+	var n int
+	require.NoError(s.T(), store.db.QueryRowContext(ctx, `SELECT count(*) FROM shell_history WHERE channel_id = 'fork'`).Scan(&n))
+	require.Zero(s.T(), n, "the fork's shell history goes with it")
+	for _, id := range []string{"c1", "sib"} {
+		ch, err := store.GetChannel(ctx, id)
+		require.NoError(s.T(), err)
+		require.NotNil(s.T(), ch, id)
+	}
+	msgs, err := store.GetRecentMessages(ctx, "sib", 10)
+	require.NoError(s.T(), err)
+	require.Len(s.T(), msgs, 1, "a sibling keeps its messages")
+}
