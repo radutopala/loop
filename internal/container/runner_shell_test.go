@@ -721,7 +721,7 @@ func (s *RunnerSuite) TestBuildClaudeCmdPromptSuggestions() {
 				Suggest:   tt.suggest,
 			}
 			cmd := buildClaudeCmd(cfg, "/work/.loop/mcp-ch-1.json", req)
-			require.Equal(s.T(), tt.want, slices.Contains(cmd, "--prompt-suggestions"))
+			require.Equal(s.T(), tt.want, slices.Contains(cmd, "--prompt-suggestions=true"))
 			require.Equal(s.T(), "user: hello\n", cmd[len(cmd)-1])
 		})
 	}
