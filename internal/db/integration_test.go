@@ -330,15 +330,31 @@ func (s *IntegrationSuite) TestAddedMessageLifecycle() {
 	require.NoError(s.T(), store.InsertAgentEvent(ctx, &Message{
 		ChatID: chatID, ChannelID: "ch1", Kind: MessageKindToolUse, ToolName: "Bash", TriggerMsgID: "queued", CreatedAt: time.Now(),
 	}))
-	msgID, err := store.TakeAddedMessage(ctx, "ch1", "u-1")
+	// A quick reply finds the message while it waits.
+	msgID, err := store.SetQuickReply(ctx, "ch1", "u-1", "early")
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "added-1", msgID)
+	msgID, err = store.TakeAddedMessage(ctx, "ch1", "u-1")
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), "added-1", msgID)
+	// And after it was taken in; the later reply counts. No uuid, or one
+	// from another channel, finds nothing.
+	for _, tc := range []struct{ channel, uuid, want string }{
+		{"ch1", "u-1", "added-1"},
+		{"other", "u-1", ""},
+		{"ch1", "", ""},
+	} {
+		msgID, err = store.SetQuickReply(ctx, tc.channel, tc.uuid, "later")
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), tc.want, msgID)
+	}
 	// Taken in, it sorts after every row so far, where the agent read it,
 	// and links to the turn that read it.
 	timeline, err := store.GetTimeline(ctx, "ch1", 0, 0, 1)
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "added-1", timeline[0].MsgID)
 	require.Equal(s.T(), "queued", timeline[0].TriggerMsgID)
+	require.Equal(s.T(), "later", timeline[0].QuickReply)
 	// The agent has read it, so it's too late to steer it.
 	steered, err = store.SteerQueuedMessage(ctx, "ch1", "added-1")
 	require.NoError(s.T(), err)

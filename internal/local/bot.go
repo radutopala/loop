@@ -379,6 +379,7 @@ func (b *Bot) handleIncoming(ctx context.Context, channelID, authorID, content, 
 			Tags:         bot.MessageTagsFrom(ctx),
 			NotBefore:    opts.notBefore,
 			AddToTurn:    opts.addToTurn,
+			FromPerson:   bot.FromPerson(ctx),
 		})
 	}
 }

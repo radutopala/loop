@@ -862,7 +862,7 @@ func (s *RunnerSuite) TestLiveOwnTurns() {
 }
 
 func (s *RunnerSuite) TestAddToLiveTurn() {
-	require.ErrorIs(s.T(), s.runner.AddToLiveTurn("ch-1", "u-0", "also"), ErrNoLiveSession)
+	require.ErrorIs(s.T(), s.runner.AddToLiveTurn("ch-1", "u-0", "also", true), ErrNoLiveSession)
 
 	s.setupLive(0)
 	log := newLiveHookLog()
@@ -872,13 +872,13 @@ func (s *RunnerSuite) TestAddToLiveTurn() {
 	s.startLive(start, log.hooks(turns), "live-1", proc)
 
 	// No turn runs yet.
-	require.ErrorIs(s.T(), s.runner.AddToLiveTurn("ch-1", "u-0", "also"), ErrNoLiveTurn)
+	require.ErrorIs(s.T(), s.runner.AddToLiveTurn("ch-1", "u-0", "also", true), ErrNoLiveTurn)
 
 	// Added to the running turn, whose one result answers both. The line
 	// carries its uuid, and the CLI's echo of it reports it taken in once.
 	run := s.goRun(context.Background(), withPrompt(start, "first"))
 	require.Equal(s.T(), string(turnLine(liveTurnUUID, "first")), waitFor(s.T(), proc.stdin))
-	require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also"))
+	require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also", true))
 	require.Equal(s.T(), string(turnLine("u-1", "also")), waitFor(s.T(), proc.stdin))
 	proc.emit(s.T(),
 		`{"type":"system","subtype":"init"}`,
@@ -898,7 +898,7 @@ func (s *RunnerSuite) TestAddToLiveTurn() {
 	// its own.
 	run = s.goRun(context.Background(), withPrompt(start, "second"))
 	require.Equal(s.T(), string(turnLine(liveTurnUUID, "second")), waitFor(s.T(), proc.stdin))
-	require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-2", "late"))
+	require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-2", "late", true))
 	require.Equal(s.T(), string(turnLine("u-2", "late")), waitFor(s.T(), proc.stdin))
 	proc.emit(s.T(),
 		`{"type":"user","isReplay":true,"uuid":"turn-1","message":{"role":"user","content":"second"}}`,
@@ -918,7 +918,7 @@ func (s *RunnerSuite) TestAddToLiveTurn() {
 
 	// Not once the session ended.
 	require.NoError(s.T(), s.runner.StopLive("ch-1", "stopped by user"))
-	require.ErrorIs(s.T(), s.runner.AddToLiveTurn("ch-1", "u-3", "gone"), ErrNoLiveSession)
+	require.ErrorIs(s.T(), s.runner.AddToLiveTurn("ch-1", "u-3", "gone", true), ErrNoLiveSession)
 }
 
 // A message added to a turn that ends before the process took it in gets a
@@ -950,7 +950,7 @@ func (s *RunnerSuite) TestLiveTurnWaitsForAddedMessage() {
 
 			run := s.goRun(context.Background(), withPrompt(start, "first"))
 			require.Equal(s.T(), string(turnLine(liveTurnUUID, "first")), waitFor(s.T(), proc.stdin))
-			require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also"))
+			require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also", true))
 			require.Equal(s.T(), string(turnLine("u-1", "also")), waitFor(s.T(), proc.stdin))
 			proc.emit(s.T(),
 				`{"type":"system","subtype":"init"}`,
@@ -1043,7 +1043,7 @@ func (s *RunnerSuite) TestLiveNoEcho() {
 
 			run := s.goRun(context.Background(), withPrompt(start, "first"))
 			require.Equal(s.T(), string(turnLine(liveTurnUUID, "first")), waitFor(s.T(), proc.stdin))
-			require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also"))
+			require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also", true))
 			require.Equal(s.T(), string(turnLine("u-1", "also")), waitFor(s.T(), proc.stdin))
 			proc.emit(s.T(), `{"type":"result","result":"both","session_id":"sess-1","num_turns":1}`)
 			require.Equal(s.T(), "both", waitFor(s.T(), run).resp.Response)
@@ -1055,7 +1055,7 @@ func (s *RunnerSuite) TestLiveNoEcho() {
 			// The next turn runs, and nothing is added to it.
 			run = s.goRun(context.Background(), withPrompt(start, "second"))
 			require.Equal(s.T(), string(turnLine(liveTurnUUID, "second")), waitFor(s.T(), proc.stdin))
-			require.ErrorIs(s.T(), s.runner.AddToLiveTurn("ch-1", "u-2", "late"), ErrLiveNoEcho)
+			require.ErrorIs(s.T(), s.runner.AddToLiveTurn("ch-1", "u-2", "late", true), ErrLiveNoEcho)
 			proc.emit(s.T(), `{"type":"result","result":"second done","session_id":"sess-1","num_turns":1}`)
 			require.Equal(s.T(), "second done", waitFor(s.T(), run).resp.Response)
 			requireNone(s.T(), log.taken)
@@ -1091,7 +1091,7 @@ func (s *RunnerSuite) TestLiveEchoedBeforeKeepsAdding() {
 
 	run = s.goRun(context.Background(), withPrompt(start, "third"))
 	require.Equal(s.T(), string(turnLine(liveTurnUUID, "third")), waitFor(s.T(), proc.stdin))
-	require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also"))
+	require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also", true))
 	require.Equal(s.T(), string(turnLine("u-1", "also")), waitFor(s.T(), proc.stdin))
 	proc.emit(s.T(),
 		`{"type":"user","isReplay":true,"uuid":"u-1","message":{"role":"user","content":"also"}}`,
@@ -1658,6 +1658,91 @@ func (s *RunnerSuite) TestLiveInterruptNoGrace() {
 	require.NoError(s.T(), s.runner.StopLive("ch-1", "done"))
 }
 
+// With a QuickReply hook the session asks the process what it can do before
+// any turn, and asks a process that gives quick replies for one to a
+// message added with quickReply. The replies go to the hook by the uuid the
+// message was written under, and to hooks.System as before.
+func (s *RunnerSuite) TestLiveQuickReply() {
+	const initialize = `{"type":"control_request","request_id":"loop-initialize","request":{"subtype":"initialize"}}`
+	answer := func(response string) string {
+		return `{"type":"control_response","response":` + response + `}`
+	}
+	tests := []struct {
+		name string
+		// answer is the process's answer to the initialize request, none
+		// when "".
+		answer   string
+		wantFlag bool
+	}{
+		{
+			name:     "a process that gives quick replies",
+			answer:   answer(`{"subtype":"success","request_id":"loop-initialize","response":{"capabilities":["msg_lifecycle_v1","quick_reply_v1"]}}`),
+			wantFlag: true,
+		},
+		{
+			name:   "a process that gives none",
+			answer: answer(`{"subtype":"success","request_id":"loop-initialize","response":{"capabilities":["msg_lifecycle_v1"]}}`),
+		},
+		{
+			name:   "an initialize the process refuses",
+			answer: answer(`{"subtype":"error","request_id":"loop-initialize","error":"nope"}`),
+		},
+		{name: "no answer"},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.setupLive(0)
+			log := newLiveHookLog()
+			proc := newFakeLiveProc()
+			replies := make(chan string, 4)
+			hooks := log.hooks(nil)
+			hooks.QuickReply = func(uuid, text string) { replies <- uuid + "=" + text }
+			start := liveReq(func(r *agent.AgentRequest) { r.SessionID = "sess-1" })
+			s.startLive(start, hooks, "live-1", proc)
+
+			require.JSONEq(s.T(), initialize, waitFor(s.T(), proc.stdin))
+			if tc.answer != "" {
+				proc.emit(s.T(), tc.answer)
+			}
+			// Read after the answer, so the session knows by now.
+			proc.emit(s.T(), `{"type":"system","subtype":"ready"}`)
+			require.Equal(s.T(), `ready={"type":"system","subtype":"ready"}`, waitFor(s.T(), log.system))
+
+			run := s.goRun(context.Background(), withPrompt(start, "first"))
+			require.Equal(s.T(), string(turnLine(liveTurnUUID, "first")), waitFor(s.T(), proc.stdin))
+			require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also", true))
+			require.Equal(s.T(), string(userLine("u-1", "also", tc.wantFlag)), waitFor(s.T(), proc.stdin))
+			require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-2", "more", false))
+			require.Equal(s.T(), string(turnLine("u-2", "more")), waitFor(s.T(), proc.stdin))
+
+			replyLines := []string{
+				`{"type":"system","subtype":"quick_reply","message_uuid":"u-1","text":"on it"}`,
+				`{"type":"system","subtype":"quick_reply","text":"no uuid"}`,
+				`{"type":"system","subtype":"quick_reply","message_uuid":1,"text":"bad uuid"}`,
+				`{"type":"system","subtype":"quick_reply","message_uuid":"u-1","text":"on it, after this step"}`,
+			}
+			proc.emit(s.T(), replyLines...)
+			for _, l := range replyLines {
+				require.Equal(s.T(), "quick_reply="+l, waitFor(s.T(), log.system))
+			}
+			require.Equal(s.T(), "u-1=on it", waitFor(s.T(), replies))
+			require.Equal(s.T(), "u-1=on it, after this step", waitFor(s.T(), replies))
+			requireNone(s.T(), replies)
+
+			proc.emit(s.T(),
+				`{"type":"system","subtype":"init"}`,
+				`{"type":"user","isReplay":true,"uuid":"turn-1","message":{"role":"user","content":"first"}}`,
+				`{"type":"user","isReplay":true,"uuid":"u-1","message":{"role":"user","content":"also"}}`,
+				`{"type":"user","isReplay":true,"uuid":"u-2","message":{"role":"user","content":"more"}}`,
+				`{"type":"result","result":"all","session_id":"sess-1","num_turns":1}`,
+			)
+			require.Equal(s.T(), "all", waitFor(s.T(), run).resp.Response)
+			require.NoError(s.T(), s.runner.StopLive("ch-1", "stopped by user"))
+		})
+	}
+}
+
 // A line that couldn't be written isn't waited on as an add.
 func (s *RunnerSuite) TestAddToLiveTurnWriteError() {
 	s.setupLive(0)
@@ -1670,7 +1755,7 @@ func (s *RunnerSuite) TestAddToLiveTurnWriteError() {
 	require.Equal(s.T(), string(turnLine(liveTurnUUID, "first")), waitFor(s.T(), proc.stdin))
 	broken := errors.New("stdin closed")
 	require.NoError(s.T(), proc.inR.CloseWithError(broken))
-	require.ErrorIs(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also"), broken)
+	require.ErrorIs(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also", true), broken)
 	require.Empty(s.T(), s.runner.liveSession("ch-1").adds)
 
 	proc.close()

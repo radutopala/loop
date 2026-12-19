@@ -337,6 +337,15 @@ describe("MessageBubble", () => {
     expect(screen.getByText(text)).toBeTruthy();
   });
 
+  it("shows a quick reply under a person's message only", () => {
+    const { rerender } = render(<MessageBubble message={msg({ quick_reply: "on **it**" })} />);
+    expect(screen.getByTestId("quick-reply").textContent).toBe("Quick replyon it");
+    rerender(<MessageBubble message={msg({ is_bot: true, quick_reply: "on it" })} />);
+    expect(screen.queryByTestId("quick-reply")).toBeNull();
+    rerender(<MessageBubble message={msg()} />);
+    expect(screen.queryByTestId("quick-reply")).toBeNull();
+  });
+
   it("marks a message from the PR watcher", () => {
     render(<MessageBubble message={msg({ author_id: PR_AUTHOR_ID })} />);
     expect(screen.getByTestId("pr-message-badge").textContent).toBe("PR");

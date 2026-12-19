@@ -1042,34 +1042,59 @@ func (s *EventsHubSuite) TestBroadcastMessageDeleted() {
 }
 
 func (s *EventsHubSuite) TestBroadcastMessageTaken() {
-	hub := NewEventsHub(testLogger())
+	tests := []struct {
+		name      string
+		broadcast func(hub *EventsHub)
+		wantType  string
+		wantData  map[string]any
+	}{
+		{
+			name:      "taken",
+			broadcast: func(hub *EventsHub) { hub.BroadcastMessageTaken("ch-1", events.MessageTakenData{MsgID: "msg-a"}) },
+			wantType:  "message.taken",
+			wantData:  map[string]any{"msg_id": "msg-a"},
+		},
+		{
+			name: "quick reply",
+			broadcast: func(hub *EventsHub) {
+				hub.BroadcastMessageQuickReply("ch-1", events.MessageQuickReplyData{MsgID: "msg-a", Text: "on it"})
+			},
+			wantType: "message.quick_reply",
+			wantData: map[string]any{"msg_id": "msg-a", "text": "on it"},
+		},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			hub := NewEventsHub(testLogger())
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := wsUpgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		hub.Register(conn, nil)
-	}))
-	defer srv.Close()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := wsUpgrader.Upgrade(w, r, nil)
+				if err != nil {
+					return
+				}
+				hub.Register(conn, nil)
+			}))
+			defer srv.Close()
 
-	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
-	require.NoError(s.T(), err)
-	defer conn.Close()
+			wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+			conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+			require.NoError(s.T(), err)
+			defer conn.Close()
 
-	time.Sleep(50 * time.Millisecond)
+			time.Sleep(50 * time.Millisecond)
 
-	hub.BroadcastMessageTaken("ch-1", events.MessageTakenData{MsgID: "msg-a"})
+			tc.broadcast(hub)
 
-	_, msg, err := conn.ReadMessage()
-	require.NoError(s.T(), err)
+			_, msg, err := conn.ReadMessage()
+			require.NoError(s.T(), err)
 
-	var evt Event
-	require.NoError(s.T(), json.Unmarshal(msg, &evt))
-	require.Equal(s.T(), "message.taken", evt.Type)
-	require.Equal(s.T(), "ch-1", evt.ChannelID)
-	require.Equal(s.T(), map[string]any{"msg_id": "msg-a"}, evt.Data)
+			var evt Event
+			require.NoError(s.T(), json.Unmarshal(msg, &evt))
+			require.Equal(s.T(), tc.wantType, evt.Type)
+			require.Equal(s.T(), "ch-1", evt.ChannelID)
+			require.Equal(s.T(), tc.wantData, evt.Data)
+		})
+	}
 }
 
 func (s *EventsHubSuite) TestBroadcastMessagesRequeued() {

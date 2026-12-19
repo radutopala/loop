@@ -200,6 +200,19 @@ describe("useTimeline", () => {
       expect(result.current.liveTail[0]).toMatchObject({ data: { content: "edited live" } });
     });
 
+    it("sets a message's quick reply in both lists, the later one counting", async () => {
+      const { result } = await loaded(page([messageItem("m1", 1, 1), thinking(0, 0)]));
+      act(() => result.current.appendLiveMessage(message("m2")));
+      act(() => result.current.setQuickReply("m1", "on it"));
+      act(() => result.current.setQuickReply("m2", "early"));
+      act(() => result.current.setQuickReply("m2", "later"));
+      const items = result.current.items;
+      act(() => result.current.setQuickReply("m1", "on it"));
+      expect(result.current.items).toBe(items);
+      expect(result.current.items.find((it) => it.id === 1)).toMatchObject({ data: { quick_reply: "on it" } });
+      expect(result.current.liveTail[0]).toMatchObject({ data: { quick_reply: "later" } });
+    });
+
     it("moves a taken message from the items to the end of the turn that read it", async () => {
       const { result } = await loaded(page([messageItem("q1", 3, 3), { ...thinking(2, 2), trigger_msg_id: "u1" }, messageItem("u1", 1, 1)]));
       act(() => result.current.appendLiveThinking("later", "u2"));

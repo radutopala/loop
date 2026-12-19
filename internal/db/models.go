@@ -251,6 +251,10 @@ type Message struct {
 	// the row is requeued as an ordinary triggered message and this is
 	// cleared.
 	AddUUID string `json:"add_uuid,omitempty"`
+	// QuickReply is Claude Code's short answer to a message added to a
+	// running turn, given while the message waited for the turn to take it
+	// in. The turn reads the message with it, so it is no reply of its own.
+	QuickReply string `json:"quick_reply,omitempty"`
 	// SessionID and TranscriptUUID locate a chat message in Claude Code's
 	// session transcript: a bot text turn's entry (see agent.TurnRef), or a
 	// user message's prompt entry, recorded once its run ends. Empty on

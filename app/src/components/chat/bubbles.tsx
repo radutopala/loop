@@ -400,6 +400,24 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         )}
       </div>
+      {/* Claude Code's short answer while the message waited for the
+          running turn to take it in. The turn reads the message with it. */}
+      {isUser && message.quick_reply && (
+        <div
+          data-testid="quick-reply"
+          style={{
+            maxWidth: "85%",
+            marginTop: 6,
+            padding: "2px 0 2px 10px",
+            borderLeft: `2px solid ${colors.border}`,
+            color: colors.textMuted,
+            fontSize: 13,
+          }}
+        >
+          <div style={{ fontSize: 10, color: colors.textDim, fontWeight: 500, letterSpacing: 0.3, marginBottom: 2 }}>Quick reply</div>
+          <MarkdownContent content={message.quick_reply} />
+        </div>
+      )}
     </div>
   );
 });

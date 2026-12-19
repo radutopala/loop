@@ -67,6 +67,36 @@ Feature: Composer send modes
     And the page should contain text "read this mid-turn"
 
   @add-to-turn
+  Scenario: A quick reply to an added message shows under it, also after a reload
+    Given I set up a test channel via API for git repo "bdd-send-quick-reply"
+    And the current channel has "how far along are you?" added to its running turn
+    And I open the app in a browser
+    And I wait for text "bdd-send-quick-reply" to appear
+    When I click on "bdd-send-quick-reply" in the sidebar
+    And I wait for "textarea" to be visible
+    And I inject an agent.status running event
+    And I wait for text "adding…" to appear
+    Then the element "[data-testid='quick-reply']" should not exist
+
+    When Claude Code gives the added message the quick reply "Halfway, tests are next."
+    Then I wait for "[data-testid='quick-reply']" to be visible
+    And the element "[data-testid='quick-reply']" should contain text "Quick reply"
+    And the element "[data-testid='quick-reply']" should contain text "Halfway, tests are next."
+
+    # A later quick reply, after the agent took the message in, replaces it.
+    When the agent takes in the added message
+    And I wait up to "5s" for text "adding…" to disappear
+    And Claude Code gives the added message the quick reply "Almost done."
+    Then I wait for text "Almost done." to appear
+    And the element "[data-testid='quick-reply']" should not contain text "Halfway"
+
+    When I open the app in a browser
+    And I wait for text "bdd-send-quick-reply" to appear
+    And I click on "bdd-send-quick-reply" in the sidebar
+    And I wait for "[data-testid='quick-reply']" to be visible
+    Then the element "[data-testid='quick-reply']" should contain text "Almost done."
+
+  @add-to-turn
   Scenario: A message added to the running turn can be steered until taken in
     Given I set up a test channel via API for git repo "bdd-send-steer-added"
     And the current channel has "read this now" added to its running turn

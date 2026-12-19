@@ -109,6 +109,9 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 
 	tags := s.originTags(r.Context(), req.FromChannelID, req.ChannelID)
 	ctx := bot.WithMessageTags(r.Context(), tags)
+	if p, ok := apiauth.PrincipalFrom(ctx); tags == nil && (!ok || p.Kind == apiauth.KindOwner) {
+		ctx = bot.WithFromPerson(ctx)
+	}
 
 	// The orchestrator drops a message for a channel it can't find, so the
 	// sender has to hear about it here.
@@ -337,7 +340,10 @@ type messageResponse struct {
 	IsRunning bool `json:"is_running,omitempty"`
 	// Adding is set on a queued row written into the running turn of the
 	// channel's live session, still waiting for the agent to take it in.
-	Adding       bool      `json:"adding,omitempty"`
+	Adding bool `json:"adding,omitempty"`
+	// QuickReply is the short answer Claude Code gave the row while it
+	// waited to be taken into the running turn.
+	QuickReply   string    `json:"quick_reply,omitempty"`
 	Priority     int       `json:"priority,omitempty"`
 	TriggerMsgID string    `json:"trigger_msg_id,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
@@ -376,6 +382,7 @@ func toMessageResponse(m *db.Message) messageResponse {
 		Tags:          m.Tags,
 		IsRunning:     m.IsRunning,
 		Adding:        m.AddUUID != "",
+		QuickReply:    m.QuickReply,
 		Priority:      m.Priority,
 		TriggerMsgID:  m.TriggerMsgID,
 		CreatedAt:     m.CreatedAt,

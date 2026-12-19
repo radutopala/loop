@@ -206,6 +206,26 @@ The agent took in a message added to the turn its [live session](chat.md#live-se
 
 ---
 
+### `message.quick_reply`
+
+Claude Code gave a short quick reply to a message added to the running turn, while the message waited for the turn to take it in. Loop asks for one only for a message a person typed (no agent token and no `from_channel_id`), and not a slash command, and only when the live session's Claude Code lists `quick_reply_v1` in its capabilities. The reply is stored with the message (`quick_reply` on the timeline and queue rows); a later one replaces it. The turn reads the message as usual. The FE shows it under the message's bubble.
+
+**Payload schema:**
+
+```json
+{
+  "msg_id": "ask-1a2b3c4d5e6f7a8b",
+  "text": "Will do once this step is done."
+}
+```
+
+| Field    | Type   | Description |
+|----------|--------|-------------|
+| `msg_id` | string | Message ID of the added message |
+| `text`   | string | The quick reply |
+
+---
+
 ### `messages.requeued`
 
 The channel's live session ended or was restarted before the agent took in one or more messages added to its turn. Those rows were turned into ordinary queued messages, which the channel now runs as turns of their own. No payload; the FE re-fetches the queue.
@@ -1311,6 +1331,7 @@ A plugin's [composer switch](plugins.md#composer-switches) changed in a chat: th
 | `BroadcastMessageDeleted` | `message.deleted` | `MessageDeletedData` | Channel |
 | `BroadcastMessageUpdated` | `message.updated` | `MessageUpdatedData` | Channel |
 | `BroadcastMessageTaken` | `message.taken` | `MessageTakenData` | Channel |
+| `BroadcastMessageQuickReply` | `message.quick_reply` | `MessageQuickReplyData` | Channel |
 | `BroadcastMessagesRequeued` | `messages.requeued` | — | Channel |
 | `BroadcastAgentStatus` | `agent.status` | `AgentStatusEventData` | Global |
 | `BroadcastToolUse` | `tool.use` | `ToolUseEventData` | Channel |

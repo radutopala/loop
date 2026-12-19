@@ -194,6 +194,11 @@ func (m *MockStore) TakeAddedMessage(ctx context.Context, channelID, uuid string
 	return args.String(0), args.Error(1)
 }
 
+func (m *MockStore) SetQuickReply(ctx context.Context, channelID, uuid, text string) (string, error) {
+	args := m.Called(ctx, channelID, uuid, text)
+	return args.String(0), args.Error(1)
+}
+
 func (m *MockStore) RequeueAddedMessages(ctx context.Context, channelID, uuid string) (int64, error) {
 	args := m.Called(ctx, channelID, uuid)
 	return args.Get(0).(int64), args.Error(1)

@@ -76,6 +76,8 @@ func (s *IntegrationSuite) TestDropForkPendingMigration() {
 	})
 	require.Positive(s.T(), first)
 	for _, stmt := range []string{
+		`ALTER TABLE messages DROP COLUMN quick_reply`,
+		`ALTER TABLE messages DROP COLUMN taken_uuid`,
 		`ALTER TABLE channels ADD COLUMN fork_pending INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE channels ADD COLUMN fork_resume_at TEXT NOT NULL DEFAULT ''`,
 		`UPDATE channels SET fork_pending = 1, fork_resume_at = 'uuid-1' WHERE channel_id = 'pending'`,

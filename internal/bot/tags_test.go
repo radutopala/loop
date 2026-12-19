@@ -23,6 +23,11 @@ func (s *TagsSuite) TestMessageTagsContext() {
 	require.Equal(s.T(), tags, MessageTagsFrom(WithMessageTags(context.Background(), tags)))
 }
 
+func (s *TagsSuite) TestFromPersonContext() {
+	require.False(s.T(), FromPerson(context.Background()))
+	require.True(s.T(), FromPerson(WithFromPerson(context.Background())))
+}
+
 func (s *TagsSuite) TestWithOriginLabel() {
 	tests := []struct {
 		name    string

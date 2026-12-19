@@ -219,7 +219,7 @@ func (s *SQLiteStore) TakeAddedMessage(ctx context.Context, channelID, uuid stri
 	var msgID string
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			`UPDATE messages SET is_processed = 1, add_uuid = '',
+			`UPDATE messages SET is_processed = 1, taken_uuid = add_uuid, add_uuid = '',
 			   chain_position = (SELECT MAX(chain_position) FROM messages WHERE channel_id = ?) + 1,
 			   trigger_msg_id = COALESCE((SELECT trigger_msg_id FROM messages WHERE channel_id = ? AND trigger_msg_id != ''
 			     ORDER BY chain_position DESC, id DESC LIMIT 1), '')
@@ -232,6 +232,24 @@ func (s *SQLiteStore) TakeAddedMessage(ctx context.Context, channelID, uuid stri
 		}
 		return err
 	})
+	return msgID, err
+}
+
+// SetQuickReply stores text as the quick reply to channelID's message
+// written to its live session under uuid, waiting or already taken in, and
+// returns the message's msg_id, or "" when no message has that uuid. A later
+// reply replaces an earlier one.
+func (s *SQLiteStore) SetQuickReply(ctx context.Context, channelID, uuid, text string) (string, error) {
+	var msgID string
+	err := s.db.QueryRowContext(ctx,
+		`UPDATE messages SET quick_reply = ?
+		 WHERE channel_id = ? AND ? != '' AND (add_uuid = ? OR taken_uuid = ?) AND kind = 'message'
+		 RETURNING msg_id`,
+		text, channelID, uuid, uuid, uuid,
+	).Scan(&msgID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
 	return msgID, err
 }
 

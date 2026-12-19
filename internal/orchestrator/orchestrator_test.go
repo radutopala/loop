@@ -190,6 +190,10 @@ func (m *MockEventBroadcaster) BroadcastMessageTaken(channelID string, data even
 	m.Called(channelID, data)
 }
 
+func (m *MockEventBroadcaster) BroadcastMessageQuickReply(channelID string, data events.MessageQuickReplyData) {
+	m.Called(channelID, data)
+}
+
 func (m *MockEventBroadcaster) BroadcastMessagesRequeued(channelID string) {
 	m.Called(channelID)
 }

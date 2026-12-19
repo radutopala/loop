@@ -276,7 +276,7 @@ func (s *StoreSuite) TestGetRecentMessagesError() {
 
 	// Scan error inside scanMessages.
 	s.mock.ExpectQuery(`SELECT .+ FROM messages WHERE channel_id`).WithArgs("ch1", 10).WillReturnRows(
-		newMockMessageRows().AddRow("not-an-int", 1, "ch1", "msg1", "u1", "user1", "hello", 0, 0, 0, 0, 0, "", time.Now().UTC(), "message", int64(0), "", "", 0, "", int64(0), int64(0), "", "", "", "", ""))
+		newMockMessageRows().AddRow("not-an-int", 1, "ch1", "msg1", "u1", "user1", "hello", 0, 0, 0, 0, 0, "", time.Now().UTC(), "message", int64(0), "", "", 0, "", int64(0), int64(0), "", "", "", "", "", ""))
 	msgs, err = s.store.GetRecentMessages(context.Background(), "ch1", 10)
 	require.Error(s.T(), err)
 	require.Nil(s.T(), msgs)
@@ -287,8 +287,8 @@ func (s *StoreSuite) TestListQueuedUserMessages() {
 	rows := newMockMessageRows()
 	// id=2 with priority=1 should sort before id=1 (priority DESC). The SQL
 	// itself enforces this — the mock just returns rows in order.
-	rows = rows.AddRow(3, 1, "ch1", "msg-added", "u1", "user1", "taken in next", 0, 0, 0, 0, 0, "", now, "message", int64(0), "", "", 0, "", int64(0), int64(0), "", "", "add-uuid", `{"k":"v"}`, "")
-	rows = rows.AddRow(2, 1, "ch1", "msg-bump", "u1", "user1", "do this first", 0, 0, 1, 0, 1, "", now, "message", int64(0), "", "", 0, "", int64(0), int64(0), "", "", "", "", "")
+	rows = rows.AddRow(3, 1, "ch1", "msg-added", "u1", "user1", "taken in next", 0, 0, 0, 0, 0, "", now, "message", int64(0), "", "", 0, "", int64(0), int64(0), "", "", "add-uuid", `{"k":"v"}`, "", "")
+	rows = rows.AddRow(2, 1, "ch1", "msg-bump", "u1", "user1", "do this first", 0, 0, 1, 0, 1, "", now, "message", int64(0), "", "", 0, "", int64(0), int64(0), "", "", "", "", "", "")
 	rows = addMessageRow(rows, 1, 1, "ch1", "msg-first", "u1", "user1", "do this second", 0, 0, now)
 	s.mock.ExpectQuery(`SELECT .+ FROM messages WHERE channel_id = \? AND kind = 'message' AND is_bot = 0 AND is_processed = 0 ORDER BY add_uuid != '' DESC, priority DESC, id ASC`).
 		WithArgs("ch1").
@@ -307,8 +307,41 @@ func (s *StoreSuite) TestListQueuedUserMessages() {
 	require.Equal(s.T(), "msg-first", msgs[2].MsgID)
 }
 
+func (s *StoreSuite) TestSetQuickReply() {
+	const query = `UPDATE messages SET quick_reply = \? WHERE channel_id = \? AND \? != '' AND \(add_uuid = \? OR taken_uuid = \?\) AND kind = 'message' RETURNING msg_id`
+	tests := []struct {
+		name    string
+		rows    *sqlmock.Rows
+		err     error
+		want    string
+		wantErr bool
+	}{
+		{name: "found", rows: sqlmock.NewRows([]string{"msg_id"}).AddRow("m-1"), want: "m-1"},
+		{name: "no message", rows: sqlmock.NewRows([]string{"msg_id"})},
+		{name: "query error", err: sql.ErrConnDone, wantErr: true},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			q := s.mock.ExpectQuery(query).WithArgs("hi", "ch1", "u-1", "u-1", "u-1")
+			if tc.err != nil {
+				q.WillReturnError(tc.err)
+			} else {
+				q.WillReturnRows(tc.rows)
+			}
+			got, err := s.store.SetQuickReply(context.Background(), "ch1", "u-1", "hi")
+			if tc.wantErr {
+				require.Error(s.T(), err)
+			} else {
+				require.NoError(s.T(), err)
+			}
+			require.Equal(s.T(), tc.want, got)
+			require.NoError(s.T(), s.mock.ExpectationsWereMet())
+		})
+	}
+}
+
 func (s *StoreSuite) TestTakeAddedMessage() {
-	const query = `UPDATE messages SET is_processed = 1, add_uuid = '', chain_position = \(SELECT MAX\(chain_position\) FROM messages WHERE channel_id = \?\) \+ 1, trigger_msg_id = COALESCE\(\(SELECT trigger_msg_id FROM messages WHERE channel_id = \? AND trigger_msg_id != '' ORDER BY chain_position DESC, id DESC LIMIT 1\), ''\) WHERE channel_id = \? AND add_uuid = \? AND add_uuid != '' AND is_processed = 0 AND kind = 'message' RETURNING msg_id`
+	const query = `UPDATE messages SET is_processed = 1, taken_uuid = add_uuid, add_uuid = '', chain_position = \(SELECT MAX\(chain_position\) FROM messages WHERE channel_id = \?\) \+ 1, trigger_msg_id = COALESCE\(\(SELECT trigger_msg_id FROM messages WHERE channel_id = \? AND trigger_msg_id != '' ORDER BY chain_position DESC, id DESC LIMIT 1\), ''\) WHERE channel_id = \? AND add_uuid = \? AND add_uuid != '' AND is_processed = 0 AND kind = 'message' RETURNING msg_id`
 	tests := []struct {
 		name    string
 		setup   func()
@@ -667,7 +700,7 @@ func (s *StoreSuite) TestGetTimelineFirstPage() {
 	now := time.Now().UTC()
 	rows := addMessageRow(newMockMessageRows(), 1, 1, "ch1", "msg1", "u1", "user1", "hello", 0, 0, now)
 	rows.AddRow(int64(2), int64(1), "ch1", "uuid-think", "", "agent", "", 1, 1, 0, 0, 0, "", now,
-		"thinking", int64(7), "", "", 0, "", int64(0), int64(0), "", "", "", "", "ctr-1")
+		"thinking", int64(7), "", "", 0, "", int64(0), int64(0), "", "", "", "", "ctr-1", "")
 
 	s.mock.ExpectQuery(`SELECT .+ FROM messages\s+WHERE channel_id = \?\s+ORDER BY chain_position DESC, id DESC LIMIT`).
 		WithArgs("ch1", 50).
@@ -751,7 +784,7 @@ func (s *StoreSuite) TestClaimNextPendingScanError() {
 	// Wrong-shape row → scan error.
 	s.mock.ExpectQuery(`SELECT .+ FROM messages`).
 		WithArgs("ch1").
-		WillReturnRows(newMockMessageRows().AddRow("not-an-int", 1, "ch1", "m", "", "", "", 0, 0, 0, 0, 0, "", time.Now().UTC(), "message", int64(0), "", "", 0, "", int64(0), int64(0), "", "", "", "", ""))
+		WillReturnRows(newMockMessageRows().AddRow("not-an-int", 1, "ch1", "m", "", "", "", 0, 0, 0, 0, 0, "", time.Now().UTC(), "message", int64(0), "", "", 0, "", int64(0), int64(0), "", "", "", "", "", ""))
 	s.mock.ExpectRollback()
 
 	_, err := s.store.ClaimNextPending(context.Background(), "ch1")

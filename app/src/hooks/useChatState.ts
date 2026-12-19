@@ -12,6 +12,7 @@ import type {
   GateApprovalResolvedData,
   Message,
   MessageCreatedData,
+  MessageQuickReplyData,
   MessageStreamingData,
   MessagesProcessedData,
   MessageTakenData,
@@ -126,6 +127,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
     removeMessage,
     takeMessage,
     updateMessageContent,
+    setQuickReply,
     refetchHead,
   } = useTimeline(channelId);
   const [streamingContent, setStreamingContent] = useState<string | null>(initialState?.streamingContent ?? null);
@@ -323,6 +325,11 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
         refreshQueue();
         return;
       }
+      if (event.type === "message.quick_reply") {
+        const data = event.data as MessageQuickReplyData;
+        setQuickReply(data.msg_id, data.text);
+        return;
+      }
       if (event.type === "messages.requeued") {
         refreshQueue();
         return;
@@ -512,7 +519,20 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
         return;
       }
     },
-    [appendLiveMessage, appendLiveThinking, appendLiveToolUse, appendLiveToolResult, appendLiveCompacting, markProcessed, removeMessage, takeMessage, updateMessageContent, refetchHead, refreshQueue],
+    [
+      appendLiveMessage,
+      appendLiveThinking,
+      appendLiveToolUse,
+      appendLiveToolResult,
+      appendLiveCompacting,
+      markProcessed,
+      removeMessage,
+      takeMessage,
+      updateMessageContent,
+      setQuickReply,
+      refetchHead,
+      refreshQueue,
+    ],
   );
 
   // Subscribe to chat events from the app-level store (single WS).

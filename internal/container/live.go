@@ -86,13 +86,31 @@ var interruptLine = []byte(`{"type":"control_request","request_id":"loop-interru
 // is a string, as a prompt's is in a one-shot run's transcript, so forks at
 // the message find it there.
 func turnLine(uuid, prompt string) []byte {
-	line, _ := json.Marshal(map[string]any{
+	return userLine(uuid, prompt, false)
+}
+
+// userLine is turnLine, with quickReply asking the CLI for a quick reply to
+// a message added to a running turn (see AddToLiveTurn).
+func userLine(uuid, prompt string, quickReply bool) []byte {
+	msg := map[string]any{
 		"type":    "user",
 		"uuid":    uuid,
 		"message": map[string]any{"role": "user", "content": prompt},
-	})
+	}
+	if quickReply {
+		msg["quick_reply"] = true
+	}
+	line, _ := json.Marshal(msg)
 	return append(line, '\n')
 }
+
+// initializeID is the request id of the initialize request a session sends
+// to learn what the process can do (see askCapabilities).
+const initializeID = "loop-initialize"
+
+// quickReplyCapability is the capability of a process that gives quick
+// replies to messages added to a running turn.
+const quickReplyCapability = "quick_reply_v1"
 
 // liveTurn is the turn a live session is running.
 type liveTurn struct {
@@ -159,6 +177,9 @@ type liveSession struct {
 	// echo came before it: the process doesn't echo its input, and nothing is
 	// added to its turns.
 	noEcho bool
+	// quickReply is set once the process said it gives quick replies (see
+	// askCapabilities).
+	quickReply bool
 }
 
 // write sends one line to the process.
@@ -343,6 +364,9 @@ func (r *DockerRunner) spawnLive(ctx context.Context, req *agent.AgentRequest, h
 	if req.ForkSession {
 		s.forkOf = req.SessionID
 	}
+	if hooks.QuickReply != nil {
+		r.askCapabilities(s)
+	}
 	// Registered before anything can end it, so its end forgets it.
 	r.liveMu.Lock()
 	r.live[req.ChannelID] = s
@@ -414,7 +438,12 @@ func (r *DockerRunner) InterruptLive(channelID string) error {
 // (beginOwnTurn), and the echo comes as that turn starts. It returns
 // ErrNoLiveSession or ErrNoLiveTurn when there is no turn to add to, and
 // ErrLiveNoEcho when the session can't tell when it took a message in.
-func (r *DockerRunner) AddToLiveTurn(channelID, uuid, prompt string) error {
+//
+// With quickReply, and a process that gives them, the CLI also gives the
+// message a quick reply while it waits (see agent.LiveHooks.QuickReply).
+// Only a person's own message asks for one: the CLI gives none to a slash
+// command, and none to a message that says it came from elsewhere.
+func (r *DockerRunner) AddToLiveTurn(channelID, uuid, prompt string, quickReply bool) error {
 	s := r.liveSession(channelID)
 	if s == nil {
 		return ErrNoLiveSession
@@ -429,7 +458,7 @@ func (r *DockerRunner) AddToLiveTurn(channelID, uuid, prompt string) error {
 	if s.noEcho {
 		return ErrLiveNoEcho
 	}
-	if err := s.write(turnLine(uuid, prompt)); err != nil {
+	if err := s.write(userLine(uuid, prompt, quickReply && s.quickReply)); err != nil {
 		return err
 	}
 	if s.adds == nil {
@@ -822,6 +851,15 @@ func (r *DockerRunner) liveCallbacks(s *liveSession) streamCallbacks {
 	return streamCallbacks{
 		onTurnStart: func() { r.liveTurnStarted(s) },
 		onSystem: func(subtype string, line []byte) {
+			if subtype == "quick_reply" && s.hooks.QuickReply != nil {
+				var evt struct {
+					MessageUUID string `json:"message_uuid"`
+					Text        string `json:"text"`
+				}
+				if json.Unmarshal(line, &evt) == nil && evt.MessageUUID != "" {
+					s.hooks.QuickReply(evt.MessageUUID, evt.Text)
+				}
+			}
 			if s.hooks.System != nil {
 				s.hooks.System(subtype, line)
 			}
@@ -1152,6 +1190,31 @@ func (r *DockerRunner) SendLiveControl(ctx context.Context, channelID string, re
 	}
 }
 
+// askCapabilities sends the process the initialize request, before any
+// user line; capabilitiesAnswered reads its answer. A process that answers
+// with an error, or not at all, gives no quick replies.
+func (r *DockerRunner) askCapabilities(s *liveSession) {
+	_ = s.write([]byte(`{"type":"control_request","request_id":"` + initializeID + `","request":{"subtype":"initialize"}}` + "\n"))
+}
+
+// capabilitiesAnswered sets s.quickReply when the initialize request's
+// answer, line, lists quickReplyCapability.
+func (s *liveSession) capabilitiesAnswered(line []byte) {
+	body, err := controlAnswer(line)
+	if err != nil {
+		return
+	}
+	var caps struct {
+		Capabilities []string `json:"capabilities"`
+	}
+	_ = json.Unmarshal(body, &caps)
+	if slices.Contains(caps.Capabilities, quickReplyCapability) {
+		s.mu.Lock()
+		s.quickReply = true
+		s.mu.Unlock()
+	}
+}
+
 // controlAnswer is the body of a control_response line, or its error.
 func controlAnswer(line []byte) (json.RawMessage, error) {
 	var evt struct {
@@ -1178,9 +1241,13 @@ func controlAnswer(line []byte) (json.RawMessage, error) {
 }
 
 // controlAnswered hands a control_response line to the SendLiveControl
-// waiting on it; answers no one waits on, such as an interrupt's, are
-// dropped.
+// waiting on it, or the initialize request's to capabilitiesAnswered;
+// answers no one waits on, such as an interrupt's, are dropped.
 func (s *liveSession) controlAnswered(requestID string, line []byte) {
+	if requestID == initializeID {
+		s.capabilitiesAnswered(line)
+		return
+	}
 	s.mu.Lock()
 	answer := s.controls[requestID]
 	delete(s.controls, requestID)

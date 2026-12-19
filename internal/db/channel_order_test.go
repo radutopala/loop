@@ -70,6 +70,8 @@ func (s *IntegrationSuite) TestChannelPositions() {
 	})
 	require.Positive(s.T(), first)
 	for _, stmt := range []string{
+		`ALTER TABLE messages DROP COLUMN quick_reply`,
+		`ALTER TABLE messages DROP COLUMN taken_uuid`,
 		`DROP TRIGGER channels_position_last`,
 		`ALTER TABLE channels DROP COLUMN position`,
 		`ALTER TABLE channels ADD COLUMN fork_pending INTEGER NOT NULL DEFAULT 0`,
