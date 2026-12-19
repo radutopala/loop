@@ -575,11 +575,16 @@ func (s *ServerSuite) TestDeleteQueuedMessageSuccess() {
 	hub := NewEventsHub(slog.Default())
 	s.srv.SetEventsHub(hub)
 	defer func() { s.srv.eventsHub = nil }()
+	editor := new(MockQueuedEditor)
+	editor.On("SyncHeldQuickReplies", "ch-1").Once()
+	s.srv.SetQueuedEditor(editor)
+	defer s.srv.SetQueuedEditor(nil)
 
 	rec := s.testRequest("DELETE", "/api/messages/msg-queued?channel_id=ch-1", "")
 
 	require.Equal(s.T(), http.StatusNoContent, rec.Code)
 	s.store.AssertExpectations(s.T())
+	editor.AssertExpectations(s.T())
 }
 
 func (s *ServerSuite) TestDeleteQueuedMessageMissingChannelID() {

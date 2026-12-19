@@ -221,8 +221,12 @@ func (o *Orchestrator) takeAddedMessage(channelID, addUUID string) {
 }
 
 // quickReply stores text as the quick reply to the message added to
-// channelID's running turn under addUUID, and tells the app.
+// channelID's running turn under addUUID, or held behind it (see
+// AskHeldQuickReply), and tells the app.
 func (o *Orchestrator) quickReply(channelID, addUUID, text string) {
+	if o.heldQuickReply(channelID, addUUID, text) {
+		return
+	}
 	msgID, err := o.store.SetQuickReply(context.Background(), channelID, addUUID, text)
 	if err != nil {
 		o.logger.Error("storing a quick reply", "error", err, "channel_id", channelID)

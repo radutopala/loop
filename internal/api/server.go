@@ -109,11 +109,13 @@ type AskResolver interface {
 // abandoned. EditAddedMessage saves an edit of a message added to the
 // running turn, which the store can't change in place, and reports false
 // when the turn already took it in. AskHeldQuickReply asks the running turn
-// for a quick reply to the saved text of a message held behind it.
+// for a quick reply to the saved text of a message held behind it, and
+// SyncHeldQuickReplies stops the replies to held messages deleted since.
 type QueuedEditor interface {
 	ResumeChannel(ctx context.Context, channelID string)
 	EditAddedMessage(ctx context.Context, channelID, msgID, content string) (bool, error)
 	AskHeldQuickReply(channelID, msgID, content string)
+	SyncHeldQuickReplies(channelID string)
 }
 
 // serverSystem abstracts OS operations needed by Server.

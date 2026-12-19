@@ -112,6 +112,7 @@ type Orchestrator struct {
 	pluginRuns        sync.Map              // map[runID]*PluginRun — plugin runs queued or going on (see StartPluginRun)
 	activePluginRuns  sync.Map              // map[threadID]ActivePluginRun — the plugin run going on in each plugin thread
 	promptEdits       sync.Map              // map[runID]*promptEditRun — edits by voice waiting for their run (see PromptEdit)
+	heldReplies       sync.Map              // map[channelID]*heldReplies — messages held behind a live turn, waiting for a quick reply (see AskHeldQuickReply)
 	pluginBudgetMu    sync.Mutex            // makes counting a plugin's daily runs and queuing one a single step
 	pluginNotifier    PluginRunNotifier     // tells a plugin its run ended; nil skips it
 	pluginRunStore    PluginRunStore        // keeps plugin runs across restarts; nil keeps them in memory only

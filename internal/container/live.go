@@ -112,6 +112,11 @@ const initializeID = "loop-initialize"
 // replies to messages added to a running turn.
 const quickReplyCapability = "quick_reply_v1"
 
+// heldQuickReplyCapability is the capability of a process that gives quick
+// replies to the messages a host holds behind its running turn, which it
+// learns of from a set_message_waiting request.
+const heldQuickReplyCapability = "quick_reply_held_v1"
+
 // liveTurn is the turn a live session is running.
 type liveTurn struct {
 	cb streamCallbacks
@@ -180,6 +185,9 @@ type liveSession struct {
 	// quickReply is set once the process said it gives quick replies (see
 	// askCapabilities).
 	quickReply bool
+	// heldQuickReplies is set once the process said it gives quick replies
+	// to held messages too.
+	heldQuickReplies bool
 }
 
 // write sends one line to the process.
@@ -194,12 +202,13 @@ func (s *liveSession) info() agent.LiveInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return agent.LiveInfo{
-		ChannelID:       s.channelID,
-		StartedAt:       s.startedAt,
-		SessionID:       s.sessionID,
-		Busy:            s.turn != nil,
-		Background:      agent.BackgroundSummary(s.background),
-		BackgroundTasks: s.background,
+		ChannelID:        s.channelID,
+		StartedAt:        s.startedAt,
+		SessionID:        s.sessionID,
+		Busy:             s.turn != nil,
+		Background:       agent.BackgroundSummary(s.background),
+		BackgroundTasks:  s.background,
+		HeldQuickReplies: s.heldQuickReplies,
 	}
 }
 
@@ -1197,8 +1206,8 @@ func (r *DockerRunner) askCapabilities(s *liveSession) {
 	_ = s.write([]byte(`{"type":"control_request","request_id":"` + initializeID + `","request":{"subtype":"initialize"}}` + "\n"))
 }
 
-// capabilitiesAnswered sets s.quickReply when the initialize request's
-// answer, line, lists quickReplyCapability.
+// capabilitiesAnswered sets s.quickReply and s.heldQuickReplies when the
+// initialize request's answer, line, lists their capabilities.
 func (s *liveSession) capabilitiesAnswered(line []byte) {
 	body, err := controlAnswer(line)
 	if err != nil {
@@ -1208,11 +1217,10 @@ func (s *liveSession) capabilitiesAnswered(line []byte) {
 		Capabilities []string `json:"capabilities"`
 	}
 	_ = json.Unmarshal(body, &caps)
-	if slices.Contains(caps.Capabilities, quickReplyCapability) {
-		s.mu.Lock()
-		s.quickReply = true
-		s.mu.Unlock()
-	}
+	s.mu.Lock()
+	s.quickReply = slices.Contains(caps.Capabilities, quickReplyCapability)
+	s.heldQuickReplies = slices.Contains(caps.Capabilities, heldQuickReplyCapability)
+	s.mu.Unlock()
 }
 
 // controlAnswer is the body of a control_response line, or its error.

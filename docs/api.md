@@ -638,7 +638,7 @@ The agent reads them as `[from channel "<name>", channel_id: <id>, message_id: <
 
 ### `DELETE /api/messages/{id}`
 
-Remove a waiting user message from a channel's queue before the orchestrator dispatches it.
+Remove a waiting user message from a channel's queue before the orchestrator dispatches it. A message waiting for a [quick reply](events.md#messagequick_reply) from the live session's running turn no longer gets one.
 
 **Path Parameters:**
 

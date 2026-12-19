@@ -182,6 +182,9 @@ type LiveInfo struct {
 	Background string `json:"background,omitempty"`
 	// BackgroundTasks are those tasks.
 	BackgroundTasks []BackgroundTask `json:"background_tasks,omitempty"`
+	// HeldQuickReplies is set when the process gives quick replies to the
+	// messages held behind its running turn (set_message_waiting).
+	HeldQuickReplies bool `json:"-"`
 }
 
 // BackgroundTask is a task a claude process runs in the background: a shell

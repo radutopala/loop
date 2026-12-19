@@ -1673,11 +1673,19 @@ func (s *RunnerSuite) TestLiveQuickReply() {
 		// when "".
 		answer   string
 		wantFlag bool
+		// wantHeld is LiveInfo's HeldQuickReplies.
+		wantHeld bool
 	}{
 		{
 			name:     "a process that gives quick replies",
 			answer:   answer(`{"subtype":"success","request_id":"loop-initialize","response":{"capabilities":["msg_lifecycle_v1","quick_reply_v1"]}}`),
 			wantFlag: true,
+		},
+		{
+			name:     "a process that gives them to held messages too",
+			answer:   answer(`{"subtype":"success","request_id":"loop-initialize","response":{"capabilities":["quick_reply_v1","quick_reply_held_v1"]}}`),
+			wantFlag: true,
+			wantHeld: true,
 		},
 		{
 			name:   "a process that gives none",
@@ -1708,6 +1716,9 @@ func (s *RunnerSuite) TestLiveQuickReply() {
 			// Read after the answer, so the session knows by now.
 			proc.emit(s.T(), `{"type":"system","subtype":"ready"}`)
 			require.Equal(s.T(), `ready={"type":"system","subtype":"ready"}`, waitFor(s.T(), log.system))
+			info, ok := s.runner.LiveInfo("ch-1")
+			require.True(s.T(), ok)
+			require.Equal(s.T(), tc.wantHeld, info.HeldQuickReplies)
 
 			run := s.goRun(context.Background(), withPrompt(start, "first"))
 			require.Equal(s.T(), string(turnLine(liveTurnUUID, "first")), waitFor(s.T(), proc.stdin))

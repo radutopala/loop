@@ -257,6 +257,9 @@ func (s *Server) handleDeleteQueuedMessage(w http.ResponseWriter, r *http.Reques
 	if s.eventsHub != nil {
 		s.eventsHub.BroadcastMessageDeleted(channelID, events.MessageDeletedData{MsgID: msgID})
 	}
+	if s.queuedEditor != nil {
+		s.queuedEditor.SyncHeldQuickReplies(channelID)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

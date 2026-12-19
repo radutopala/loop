@@ -31,6 +31,10 @@ func (m *MockQueuedEditor) AskHeldQuickReply(channelID, msgID, content string) {
 	m.Called(channelID, msgID, content)
 }
 
+func (m *MockQueuedEditor) SyncHeldQuickReplies(channelID string) {
+	m.Called(channelID)
+}
+
 func (s *ServerSuite) TestHoldQueuedMessage() {
 	cases := []struct {
 		name   string
