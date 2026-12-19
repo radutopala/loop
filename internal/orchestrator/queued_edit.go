@@ -192,13 +192,14 @@ func (o *Orchestrator) heldQuickReply(channelID, uuid, text string) bool {
 	l.msgs = slices.Delete(l.msgs, i, i+1)
 	l.mu.Unlock()
 
-	stored, err := o.store.SetHeldQuickReply(context.Background(), channelID, h.msgID, h.content, text)
+	at := o.timeNow().UTC()
+	stored, err := o.store.SetHeldQuickReply(context.Background(), channelID, h.msgID, h.content, text, at)
 	if err != nil {
 		o.logger.Error("storing a held message's quick reply", "error", err, "channel_id", channelID)
 		return true
 	}
 	if stored && o.events != nil {
-		o.events.BroadcastMessageQuickReply(channelID, events.MessageQuickReplyData{MsgID: h.msgID, Text: text})
+		o.events.BroadcastMessageQuickReply(channelID, events.MessageQuickReplyData{MsgID: h.msgID, Text: text, At: at})
 	}
 	return true
 }

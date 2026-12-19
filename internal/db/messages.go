@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 func (s *SQLiteStore) InsertMessage(ctx context.Context, msg *Message) error {
@@ -235,17 +236,17 @@ func (s *SQLiteStore) TakeAddedMessage(ctx context.Context, channelID, uuid stri
 	return msgID, err
 }
 
-// SetQuickReply stores text as the quick reply to channelID's message
-// written to its live session under uuid, waiting or already taken in, and
-// returns the message's msg_id, or "" when no message has that uuid. A later
+// SetQuickReply stores text, arrived at at, as the quick reply to
+// channelID's message written to its live session under uuid, waiting or
+// already taken in, and returns the message's msg_id, or "" when no message has that uuid. A later
 // reply replaces an earlier one.
-func (s *SQLiteStore) SetQuickReply(ctx context.Context, channelID, uuid, text string) (string, error) {
+func (s *SQLiteStore) SetQuickReply(ctx context.Context, channelID, uuid, text string, at time.Time) (string, error) {
 	var msgID string
 	err := s.db.QueryRowContext(ctx,
-		`UPDATE messages SET quick_reply = ?
+		`UPDATE messages SET quick_reply = ?, quick_reply_at = ?
 		 WHERE channel_id = ? AND ? != '' AND (add_uuid = ? OR taken_uuid = ?) AND kind = 'message'
 		 RETURNING msg_id`,
-		text, channelID, uuid, uuid, uuid,
+		text, at, channelID, uuid, uuid, uuid,
 	).Scan(&msgID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
@@ -378,7 +379,7 @@ func (s *SQLiteStore) ReleaseQueuedHold(ctx context.Context, channelID, msgID st
 // false when the row is no longer waiting, or is added to the running turn,
 // in which case nothing was changed.
 func (s *SQLiteStore) UpdateQueuedMessage(ctx context.Context, channelID, msgID, content string) (bool, error) {
-	return s.execAffected(ctx, `UPDATE messages SET content = ?, edit_hold_until = 0, quick_reply = '' WHERE `+queuedUserRow, content, channelID, msgID)
+	return s.execAffected(ctx, `UPDATE messages SET content = ?, edit_hold_until = 0, quick_reply = '', quick_reply_at = NULL WHERE `+queuedUserRow, content, channelID, msgID)
 }
 
 // GetAddedMessage returns channelID's message msgID while it is added to
@@ -396,20 +397,20 @@ func (s *SQLiteStore) GetAddedMessage(ctx context.Context, channelID, msgID stri
 // added message has uuid.
 func (s *SQLiteStore) ReplaceAddedMessage(ctx context.Context, channelID, uuid, newUUID, content string) (bool, error) {
 	return s.execAffected(ctx,
-		`UPDATE messages SET content = ?, add_uuid = ?, edit_hold_until = 0, quick_reply = ''
+		`UPDATE messages SET content = ?, add_uuid = ?, edit_hold_until = 0, quick_reply = '', quick_reply_at = NULL
 		 WHERE channel_id = ? AND add_uuid = ? AND add_uuid != '' AND is_processed = 0 AND kind = 'message'`,
 		content, newUUID, channelID, uuid,
 	)
 }
 
-// SetHeldQuickReply stores text as the quick reply to channelID's user
-// message msgID, a message the queue holds, if its content is still
+// SetHeldQuickReply stores text, arrived at at, as the quick reply to
+// channelID's user message msgID, a message the queue holds, if its content is still
 // content, the text the reply answers. Returns whether it stored it.
-func (s *SQLiteStore) SetHeldQuickReply(ctx context.Context, channelID, msgID, content, text string) (bool, error) {
+func (s *SQLiteStore) SetHeldQuickReply(ctx context.Context, channelID, msgID, content, text string, at time.Time) (bool, error) {
 	return s.execAffected(ctx,
-		`UPDATE messages SET quick_reply = ?
+		`UPDATE messages SET quick_reply = ?, quick_reply_at = ?
 		 WHERE channel_id = ? AND msg_id = ? AND content = ? AND is_bot = 0 AND kind = 'message'`,
-		text, channelID, msgID, content,
+		text, at, channelID, msgID, content,
 	)
 }
 

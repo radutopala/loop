@@ -70,6 +70,14 @@ describe("QueuedMessagesPopup", () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it.each([
+    { name: "added and queued", messages: [msg("x", { adding: true }), msg("y", { adding: true }), msg("a")], want: "2 adding · 1 queued" },
+    { name: "only added", messages: [msg("x", { adding: true })], want: "1 adding" },
+  ])("counts added rows apart from queued ones: $name", ({ messages, want }) => {
+    render(<QueuedMessagesPopup messages={messages} channelId="ch-1" isRunning />);
+    expect(screen.getByTestId("queued-toggle").textContent).toBe(want);
+  });
+
   it("shows the count and opens and closes the list", async () => {
     const { user } = await open();
     expect(screen.getByTestId("queued-toggle").textContent).toBe("3 queued");

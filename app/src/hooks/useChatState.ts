@@ -327,7 +327,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
       }
       if (event.type === "message.quick_reply") {
         const data = event.data as MessageQuickReplyData;
-        setQuickReply(data.msg_id, data.text);
+        setQuickReply(data.msg_id, data.text, data.at);
         return;
       }
       if (event.type === "messages.requeued") {

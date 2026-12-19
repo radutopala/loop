@@ -1057,10 +1057,10 @@ func (s *EventsHubSuite) TestBroadcastMessageTaken() {
 		{
 			name: "quick reply",
 			broadcast: func(hub *EventsHub) {
-				hub.BroadcastMessageQuickReply("ch-1", events.MessageQuickReplyData{MsgID: "msg-a", Text: "on it"})
+				hub.BroadcastMessageQuickReply("ch-1", events.MessageQuickReplyData{MsgID: "msg-a", Text: "on it", At: time.Date(2026, 12, 19, 20, 40, 5, 0, time.UTC)})
 			},
 			wantType: "message.quick_reply",
-			wantData: map[string]any{"msg_id": "msg-a", "text": "on it"},
+			wantData: map[string]any{"msg_id": "msg-a", "text": "on it", "at": "2026-12-19T20:40:05Z"},
 		},
 	}
 	for _, tc := range tests {

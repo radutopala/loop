@@ -55,6 +55,8 @@ Feature: Composer send modes
     And I wait for "textarea" to be visible
     And I inject an agent.status running event
     And I wait for "[data-testid='queued-toggle']" to be visible
+    And the element "[data-testid='queued-toggle']" should contain text "1 adding"
+    And the element "[data-testid='queued-toggle']" should not contain text "queued"
     And I click on "[data-testid='queued-toggle']"
     And I wait for "[data-testid='queued-adding']" to be visible
     Then the element "[data-testid='queued-row'][data-adding='true']" should contain text "read this mid-turn"
@@ -89,7 +91,7 @@ Feature: Composer send modes
     And the field "textarea" should hold "read this instead"
 
   @add-to-turn
-  Scenario: A quick reply to an added message shows under it, also after a reload
+  Scenario: A quick reply to an added message shows under it with its time, also after a reload
     Given I set up a test channel via API for git repo "bdd-send-quick-reply"
     And the current channel has "how far along are you?" added to its running turn
     And I open the app in a browser
@@ -104,6 +106,7 @@ Feature: Composer send modes
     Then I wait for "[data-testid='quick-reply']" to be visible
     And the element "[data-testid='quick-reply']" should contain text "Quick reply"
     And the element "[data-testid='quick-reply']" should contain text "Halfway, tests are next."
+    And I wait for "[data-testid='quick-reply-time']" to be visible
 
     # A later quick reply, after the agent took the message in, replaces it.
     When the agent takes in the added message
@@ -117,6 +120,8 @@ Feature: Composer send modes
     And I click on "bdd-send-quick-reply" in the sidebar
     And I wait for "[data-testid='quick-reply']" to be visible
     Then the element "[data-testid='quick-reply']" should contain text "Almost done."
+    # The time it arrived is kept with it.
+    And I wait for "[data-testid='quick-reply-time']" to be visible
 
   @add-to-turn
   Scenario: A message added to the running turn can be steered until taken in

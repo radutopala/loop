@@ -23,6 +23,7 @@ import (
 
 	"github.com/radutopala/loop/internal/apiauth"
 	"github.com/radutopala/loop/internal/db"
+	"github.com/radutopala/loop/internal/events"
 	"github.com/radutopala/loop/internal/types"
 )
 
@@ -1757,14 +1758,15 @@ func (tc *TestContext) quickReplyToAddedMessage(text string) error {
 		return err
 	}
 	defer sqlDB.Close()
-	msgID, err := db.NewSQLiteStoreFromDB(sqlDB).SetQuickReply(context.Background(), tc.ChannelID, tc.AddedUUID, text)
+	at := time.Now().UTC()
+	msgID, err := db.NewSQLiteStoreFromDB(sqlDB).SetQuickReply(context.Background(), tc.ChannelID, tc.AddedUUID, text, at)
 	if err != nil {
 		return err
 	}
 	if msgID == "" {
 		return fmt.Errorf("no message added under %s", tc.AddedUUID)
 	}
-	data, err := json.Marshal(map[string]string{"msg_id": msgID, "text": text})
+	data, err := json.Marshal(events.MessageQuickReplyData{MsgID: msgID, Text: text, At: at})
 	if err != nil {
 		return err
 	}

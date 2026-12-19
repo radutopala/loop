@@ -137,8 +137,9 @@ type MessageTakenData struct {
 // Claude Code's short answer to a message added to the running turn, given
 // while the message waited. A later one replaces an earlier one.
 type MessageQuickReplyData struct {
-	MsgID string `json:"msg_id"`
-	Text  string `json:"text"`
+	MsgID string    `json:"msg_id"`
+	Text  string    `json:"text"`
+	At    time.Time `json:"at"`
 }
 
 // MessageDeletedData is the payload for message.deleted events.

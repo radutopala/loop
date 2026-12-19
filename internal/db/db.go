@@ -52,10 +52,10 @@ type Store interface {
 	MaxQueuedPriority(ctx context.Context, channelID string) (int, error)
 	ListPendingChannels(ctx context.Context) ([]string, error)
 	TakeAddedMessage(ctx context.Context, channelID, uuid string) (string, error)
-	SetQuickReply(ctx context.Context, channelID, uuid, text string) (string, error)
+	SetQuickReply(ctx context.Context, channelID, uuid, text string, at time.Time) (string, error)
 	GetAddedMessage(ctx context.Context, channelID, msgID string) (*Message, error)
 	ReplaceAddedMessage(ctx context.Context, channelID, uuid, newUUID, content string) (bool, error)
-	SetHeldQuickReply(ctx context.Context, channelID, msgID, content, text string) (bool, error)
+	SetHeldQuickReply(ctx context.Context, channelID, msgID, content, text string, at time.Time) (bool, error)
 	RequeueAddedMessages(ctx context.Context, channelID, uuid string) (int64, error)
 	GetRecentMessages(ctx context.Context, channelID string, limit int) ([]*Message, error)
 	ListUserMessageContents(ctx context.Context, channelID string, limit int) ([]string, error)
@@ -326,7 +326,7 @@ func (s *SQLiteStore) withTx(ctx context.Context, fn func(tx *sql.Tx) error) err
 
 // Column lists for SELECT queries.
 const (
-	messageColumns = `id, chat_id, channel_id, msg_id, author_id, author_name, content, is_bot, is_processed, is_triggered, is_running, priority, mode, created_at, kind, chain_position, tool_use_id, tool_name, is_error, trigger_msg_id, not_before, edit_hold_until, session_id, transcript_uuid, add_uuid, tags, container_id, quick_reply`
+	messageColumns = `id, chat_id, channel_id, msg_id, author_id, author_name, content, is_bot, is_processed, is_triggered, is_running, priority, mode, created_at, kind, chain_position, tool_use_id, tool_name, is_error, trigger_msg_id, not_before, edit_hold_until, session_id, transcript_uuid, add_uuid, tags, container_id, quick_reply, quick_reply_at`
 	channelColumns = `id, channel_id, guild_id, name, dir_path, parent_id, platform, active, session_id, permissions, worktree, base_branch, locked, model_override, effort_override, task_id, description, ticket_url, learn_override, explain_override, kind, created_at, updated_at, ` + channelTagsColumn + `, position`
 	// channelTagsColumn reads a channel's tags as a JSON array; the queries
 	// using channelColumns select FROM channels without an alias.
@@ -398,6 +398,7 @@ func scanMessageRow(scanner rowScanner) (*Message, error) {
 	msg := &Message{}
 	var isBot, isProcessed, isTriggered, isRunning, isError int
 	var kind, tags string
+	var quickReplyAt sql.NullTime
 	if err := scanner.Scan(
 		&msg.ID, &msg.ChatID, &msg.ChannelID, &msg.MsgID,
 		&msg.AuthorID, &msg.AuthorName, &msg.Content,
@@ -406,7 +407,7 @@ func scanMessageRow(scanner rowScanner) (*Message, error) {
 		&kind, &msg.ChainPosition,
 		&msg.ToolUseID, &msg.ToolName, &isError,
 		&msg.TriggerMsgID, &msg.NotBefore, &msg.EditHoldUntil,
-		&msg.SessionID, &msg.TranscriptUUID, &msg.AddUUID, &tags, &msg.ContainerID, &msg.QuickReply,
+		&msg.SessionID, &msg.TranscriptUUID, &msg.AddUUID, &tags, &msg.ContainerID, &msg.QuickReply, &quickReplyAt,
 	); err != nil {
 		return nil, err
 	}
@@ -416,6 +417,9 @@ func scanMessageRow(scanner rowScanner) (*Message, error) {
 	msg.IsRunning = isRunning == 1
 	msg.IsError = isError == 1
 	msg.Kind = MessageKind(kind)
+	if quickReplyAt.Valid {
+		msg.QuickReplyAt = &quickReplyAt.Time
+	}
 	msg.Forkable = msg.Kind == MessageKindMessage && msg.SessionID != "" && msg.TranscriptUUID != ""
 	if tags != "" {
 		// Only InsertMessage writes the column, so it always holds a JSON object.

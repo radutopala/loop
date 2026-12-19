@@ -131,6 +131,7 @@ func (s *IntegrationSuite) TestPREventOverridesMigration() {
 	})
 	require.Positive(s.T(), first)
 	for _, stmt := range []string{
+		`ALTER TABLE messages DROP COLUMN quick_reply_at`,
 		`ALTER TABLE messages DROP COLUMN quick_reply`,
 		`ALTER TABLE messages DROP COLUMN taken_uuid`,
 		`ALTER TABLE pr_state DROP COLUMN event_overrides`,

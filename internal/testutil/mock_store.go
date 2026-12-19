@@ -194,8 +194,8 @@ func (m *MockStore) TakeAddedMessage(ctx context.Context, channelID, uuid string
 	return args.String(0), args.Error(1)
 }
 
-func (m *MockStore) SetQuickReply(ctx context.Context, channelID, uuid, text string) (string, error) {
-	args := m.Called(ctx, channelID, uuid, text)
+func (m *MockStore) SetQuickReply(ctx context.Context, channelID, uuid, text string, at time.Time) (string, error) {
+	args := m.Called(ctx, channelID, uuid, text, at)
 	return args.String(0), args.Error(1)
 }
 
@@ -210,8 +210,8 @@ func (m *MockStore) ReplaceAddedMessage(ctx context.Context, channelID, uuid, ne
 	return args.Bool(0), args.Error(1)
 }
 
-func (m *MockStore) SetHeldQuickReply(ctx context.Context, channelID, msgID, content, text string) (bool, error) {
-	args := m.Called(ctx, channelID, msgID, content, text)
+func (m *MockStore) SetHeldQuickReply(ctx context.Context, channelID, msgID, content, text string, at time.Time) (bool, error) {
+	args := m.Called(ctx, channelID, msgID, content, text, at)
 	return args.Bool(0), args.Error(1)
 }
 

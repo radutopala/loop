@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -258,9 +259,11 @@ func (s *OrchestratorSuite) TestHeldQuickReply() {
 		{name: "stored without events", uuid: "u-1", stored: true, noEvents: true, want: true},
 		{name: "stored and broadcast", uuid: "u-1", stored: true, want: true, broadcast: true},
 	}
+	quickAt := time.Date(2026, 12, 19, 20, 40, 5, 0, time.UTC)
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			s.SetupTest()
+			s.orch.timeNow = func() time.Time { return quickAt.In(time.FixedZone("EET", 2*3600)) }
 			if !tc.noList {
 				s.orch.heldList("ch-1").msgs = []heldReply{
 					{msgID: "m0", uuid: "u-0", content: "other"},
@@ -268,17 +271,17 @@ func (s *OrchestratorSuite) TestHeldQuickReply() {
 				}
 			}
 			if tc.want {
-				s.store.On("SetHeldQuickReply", mock.Anything, "ch-1", "m1", "2+2?", "4").Return(tc.stored, tc.storeErr).Once()
+				s.store.On("SetHeldQuickReply", mock.Anything, "ch-1", "m1", "2+2?", "4", quickAt).Return(tc.stored, tc.storeErr).Once()
 			} else {
 				// Not a held message: stored as the reply to an added one.
-				s.store.On("SetQuickReply", mock.Anything, "ch-1", tc.uuid, "4").Return("", nil).Once()
+				s.store.On("SetQuickReply", mock.Anything, "ch-1", tc.uuid, "4", quickAt).Return("", nil).Once()
 			}
 			eb := new(MockEventBroadcaster)
 			if !tc.noEvents {
 				s.orch.SetEventBroadcaster(eb)
 			}
 			if tc.broadcast {
-				eb.On("BroadcastMessageQuickReply", "ch-1", events.MessageQuickReplyData{MsgID: "m1", Text: "4"}).Once()
+				eb.On("BroadcastMessageQuickReply", "ch-1", events.MessageQuickReplyData{MsgID: "m1", Text: "4", At: quickAt}).Once()
 			}
 
 			s.orch.quickReply("ch-1", tc.uuid, "4")

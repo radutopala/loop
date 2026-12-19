@@ -1109,6 +1109,7 @@ func (s *OrchestratorSuite) TestTakeAddedMessage() {
 }
 
 func (s *OrchestratorSuite) TestQuickReply() {
+	quickAt := time.Date(2026, 12, 19, 20, 40, 5, 0, time.UTC)
 	tests := []struct {
 		name      string
 		msgID     string
@@ -1124,13 +1125,14 @@ func (s *OrchestratorSuite) TestQuickReply() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			s.SetupTest()
-			s.store.On("SetQuickReply", mock.Anything, "ch-1", "u-1", "on it").Return(tc.msgID, tc.err).Once()
+			s.orch.timeNow = func() time.Time { return quickAt.In(time.FixedZone("EET", 2*3600)) }
+			s.store.On("SetQuickReply", mock.Anything, "ch-1", "u-1", "on it", quickAt).Return(tc.msgID, tc.err).Once()
 			ev := new(MockEventBroadcaster)
 			if tc.events {
 				s.orch.SetEventBroadcaster(ev)
 			}
 			if tc.broadcast {
-				ev.On("BroadcastMessageQuickReply", "ch-1", events.MessageQuickReplyData{MsgID: tc.msgID, Text: "on it"}).Once()
+				ev.On("BroadcastMessageQuickReply", "ch-1", events.MessageQuickReplyData{MsgID: tc.msgID, Text: "on it", At: quickAt}).Once()
 			}
 
 			s.orch.liveHooks("ch-1").QuickReply("u-1", "on it")

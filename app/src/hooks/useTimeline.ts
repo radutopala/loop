@@ -36,7 +36,7 @@ interface UseTimelineResult {
   takeMessage: (msgId: string) => void;
   updateMessageContent: (msgId: string, content: string) => void;
   // Shows Claude Code's quick reply to a message added to the running turn.
-  setQuickReply: (msgId: string, text: string) => void;
+  setQuickReply: (msgId: string, text: string, at: string) => void;
   // Refetch the head of the timeline + drop the live tail (called on run completion).
   refetchHead: () => void;
 }
@@ -271,10 +271,11 @@ export function useTimeline(channelId: string | null, cache: TimelineCache = las
   }, []);
 
   // An edit drops the quick reply, which answered the old text.
-  const updateMessageContent = useCallback((msgId: string, content: string) => patchMessage(msgId, { content, quick_reply: undefined }), [patchMessage]);
+  const updateMessageContent = useCallback((msgId: string, content: string) => patchMessage(msgId, { content, quick_reply: undefined, quick_reply_at: undefined }), [patchMessage]);
 
-  // setQuickReply shows Claude Code's quick reply under the message msgId.
-  const setQuickReply = useCallback((msgId: string, text: string) => patchMessage(msgId, { quick_reply: text }), [patchMessage]);
+  // setQuickReply shows Claude Code's quick reply, arrived at at, under the
+  // message msgId.
+  const setQuickReply = useCallback((msgId: string, text: string, at: string) => patchMessage(msgId, { quick_reply: text, quick_reply_at: at }), [patchMessage]);
 
   const refetchHead = useCallback(() => {
     if (!channelId) return;

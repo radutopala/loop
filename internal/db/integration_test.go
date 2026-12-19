@@ -329,7 +329,7 @@ func (s *IntegrationSuite) TestAddedMessageLifecycle() {
 		ChatID: chatID, ChannelID: "ch1", Kind: MessageKindToolUse, ToolName: "Bash", TriggerMsgID: "queued", CreatedAt: time.Now(),
 	}))
 	// A quick reply finds the message while it waits.
-	msgID, err := store.SetQuickReply(ctx, "ch1", "u-1", "early")
+	msgID, err := store.SetQuickReply(ctx, "ch1", "u-1", "early", time.Now())
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "added-1", msgID)
 	msgID, err = store.TakeAddedMessage(ctx, "ch1", "u-1")
@@ -342,7 +342,7 @@ func (s *IntegrationSuite) TestAddedMessageLifecycle() {
 		{"other", "u-1", ""},
 		{"ch1", "", ""},
 	} {
-		msgID, err = store.SetQuickReply(ctx, tc.channel, tc.uuid, "later")
+		msgID, err = store.SetQuickReply(ctx, tc.channel, tc.uuid, "later", time.Now())
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), tc.want, msgID)
 	}
@@ -404,7 +404,7 @@ func (s *IntegrationSuite) TestEditAddedMessage() {
 	held, err := store.HoldQueuedMessage(ctx, "ch1", "added", time.Now().Add(time.Minute).Unix())
 	require.NoError(s.T(), err)
 	require.True(s.T(), held)
-	_, err = store.SetQuickReply(ctx, "ch1", "u-1", "old reply")
+	_, err = store.SetQuickReply(ctx, "ch1", "u-1", "old reply", time.Now())
 	require.NoError(s.T(), err)
 
 	got, err := store.GetAddedMessage(ctx, "ch1", "added")
@@ -429,6 +429,7 @@ func (s *IntegrationSuite) TestEditAddedMessage() {
 	require.Equal(s.T(), "u-2", got.AddUUID)
 	require.Zero(s.T(), got.EditHoldUntil)
 	require.Empty(s.T(), got.QuickReply)
+	require.Nil(s.T(), got.QuickReplyAt)
 
 	_, err = store.TakeAddedMessage(ctx, "ch1", "u-2")
 	require.NoError(s.T(), err)
@@ -455,15 +456,18 @@ func (s *IntegrationSuite) TestHeldQuickReply() {
 		IsTriggered: true, Kind: MessageKindMessage, CreatedAt: time.Now(),
 	}))
 
-	ok, err := store.SetHeldQuickReply(ctx, "ch1", "m1", "3+3?", "6")
+	ok, err := store.SetHeldQuickReply(ctx, "ch1", "m1", "3+3?", "6", time.Now())
 	require.NoError(s.T(), err)
 	require.False(s.T(), ok)
-	ok, err = store.SetHeldQuickReply(ctx, "ch1", "m1", "2+2?", "4")
+	at := time.Date(2026, 12, 19, 20, 40, 5, 0, time.UTC)
+	ok, err = store.SetHeldQuickReply(ctx, "ch1", "m1", "2+2?", "4", at)
 	require.NoError(s.T(), err)
 	require.True(s.T(), ok)
 	queued, err := store.ListQueuedUserMessages(ctx, "ch1")
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "4", queued[0].QuickReply)
+	require.NotNil(s.T(), queued[0].QuickReplyAt)
+	require.True(s.T(), at.Equal(*queued[0].QuickReplyAt))
 
 	ok, err = store.UpdateQueuedMessage(ctx, "ch1", "m1", "3+3?")
 	require.NoError(s.T(), err)

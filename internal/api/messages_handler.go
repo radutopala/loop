@@ -346,10 +346,12 @@ type messageResponse struct {
 	Adding bool `json:"adding,omitempty"`
 	// QuickReply is the short answer Claude Code gave the row while it
 	// waited to be taken into the running turn.
-	QuickReply   string    `json:"quick_reply,omitempty"`
-	Priority     int       `json:"priority,omitempty"`
-	TriggerMsgID string    `json:"trigger_msg_id,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
+	QuickReply string `json:"quick_reply,omitempty"`
+	// QuickReplyAt is when the quick reply arrived.
+	QuickReplyAt *time.Time `json:"quick_reply_at,omitempty"`
+	Priority     int        `json:"priority,omitempty"`
+	TriggerMsgID string     `json:"trigger_msg_id,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
 	// Tags are the message's key/value facts, such as the channel it was sent from.
 	Tags map[string]string `json:"tags,omitempty"`
 	// NotBefore is the unix-seconds timestamp a delayed message becomes eligible
@@ -386,6 +388,7 @@ func toMessageResponse(m *db.Message) messageResponse {
 		IsRunning:     m.IsRunning,
 		Adding:        m.AddUUID != "",
 		QuickReply:    m.QuickReply,
+		QuickReplyAt:  m.QuickReplyAt,
 		Priority:      m.Priority,
 		TriggerMsgID:  m.TriggerMsgID,
 		CreatedAt:     m.CreatedAt,

@@ -813,6 +813,8 @@ var migrations = []migration{
 	// waits (quick_reply).
 	sqlMigration(`ALTER TABLE messages ADD COLUMN taken_uuid TEXT NOT NULL DEFAULT ''`),
 	sqlMigration(`ALTER TABLE messages ADD COLUMN quick_reply TEXT NOT NULL DEFAULT ''`),
+	// When the quick reply arrived, NULL while there is none.
+	sqlMigration(`ALTER TABLE messages ADD COLUMN quick_reply_at TIMESTAMP`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

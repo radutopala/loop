@@ -245,8 +245,9 @@ describe("useChatState", () => {
       const { result, send } = await ready();
       send(ev("message.created", message("a")));
       const calls = vi.mocked(fetchQueuedMessages).mock.calls.length;
-      send(ev("message.quick_reply", { msg_id: "a", text: "on it" }));
+      send(ev("message.quick_reply", { msg_id: "a", text: "on it", at: "2026-12-19T20:40:05Z" }));
       expect(result.current.messages[0]!.quick_reply).toBe("on it");
+      expect(result.current.messages[0]!.quick_reply_at).toBe("2026-12-19T20:40:05Z");
       expect(fetchQueuedMessages).toHaveBeenCalledTimes(calls);
     });
 

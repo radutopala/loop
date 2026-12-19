@@ -227,13 +227,14 @@ func (o *Orchestrator) quickReply(channelID, addUUID, text string) {
 	if o.heldQuickReply(channelID, addUUID, text) {
 		return
 	}
-	msgID, err := o.store.SetQuickReply(context.Background(), channelID, addUUID, text)
+	at := o.timeNow().UTC()
+	msgID, err := o.store.SetQuickReply(context.Background(), channelID, addUUID, text, at)
 	if err != nil {
 		o.logger.Error("storing a quick reply", "error", err, "channel_id", channelID)
 		return
 	}
 	if msgID != "" && o.events != nil {
-		o.events.BroadcastMessageQuickReply(channelID, events.MessageQuickReplyData{MsgID: msgID, Text: text})
+		o.events.BroadcastMessageQuickReply(channelID, events.MessageQuickReplyData{MsgID: msgID, Text: text, At: at})
 	}
 }
 
