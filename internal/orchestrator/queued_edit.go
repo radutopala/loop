@@ -32,16 +32,12 @@ func (o *Orchestrator) EditAddedMessage(ctx context.Context, channelID, msgID, c
 	if err != nil || m == nil || o.live == nil {
 		return false, err
 	}
-	request, _ := json.Marshal(map[string]string{"subtype": "cancel_async_message", "message_uuid": m.AddUUID})
-	answer, err := o.live.SendLiveControl(ctx, channelID, request)
+	cancelled, err := o.live.CancelLiveAdd(ctx, channelID, m.AddUUID)
 	if err != nil {
 		o.logger.Debug("taking an added message back from the turn", "channel_id", channelID, "reason", err)
 		return false, nil
 	}
-	var cancel struct {
-		Cancelled bool `json:"cancelled"`
-	}
-	if json.Unmarshal(answer, &cancel) != nil || !cancel.Cancelled {
+	if !cancelled {
 		return false, nil
 	}
 

@@ -44,6 +44,7 @@ type LiveRunner interface {
 	LiveInfo(channelID string) (agent.LiveInfo, bool)
 	LiveChannels() []string
 	SendLiveControl(ctx context.Context, channelID string, request json.RawMessage) (json.RawMessage, error)
+	CancelLiveAdd(ctx context.Context, channelID, uuid string) (bool, error)
 	HoldLive(channelID, holder string, on bool)
 	LiveHolds() map[string][]string
 }

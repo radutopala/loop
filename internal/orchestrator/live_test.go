@@ -58,6 +58,11 @@ func (m *MockLiveRunner) SendLiveControl(ctx context.Context, channelID string, 
 	return body, args.Error(1)
 }
 
+func (m *MockLiveRunner) CancelLiveAdd(ctx context.Context, channelID, uuid string) (bool, error) {
+	args := m.Called(ctx, channelID, uuid)
+	return args.Bool(0), args.Error(1)
+}
+
 func (m *MockLiveRunner) HoldLive(channelID, holder string, on bool) {
 	m.Called(channelID, holder, on)
 }

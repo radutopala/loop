@@ -17,7 +17,6 @@ import (
 )
 
 func (s *OrchestratorSuite) TestEditAddedMessage() {
-	cancelReq := json.RawMessage(`{"message_uuid":"u-1","subtype":"cancel_async_message"}`)
 	added := &db.Message{MsgID: "m1", AddUUID: "u-1", Tags: map[string]string{bot.TagOriginChannel: "ch-2"}}
 	const labelled = "[from channel_id: ch-2; if it needs an answer, send it with send_message to this channel_id] edited"
 	tests := []struct {
@@ -26,8 +25,8 @@ func (s *OrchestratorSuite) TestEditAddedMessage() {
 		content    string
 		row        *db.Message
 		getErr     error
-		answer     string
-		controlErr error
+		cancelled  bool
+		cancelErr  error
 		replaced   bool
 		replaceErr error
 		updated    bool
@@ -39,15 +38,14 @@ func (s *OrchestratorSuite) TestEditAddedMessage() {
 		{name: "not added", row: nil},
 		{name: "lookup error", getErr: errors.New("db down"), wantErr: true},
 		{name: "no live runner", row: added, noLive: true},
-		{name: "control error", row: added, controlErr: errors.New("no session")},
-		{name: "undecodable answer", row: added, answer: `[]`},
-		{name: "already taken in", row: added, answer: `{"cancelled":false}`},
-		{name: "replace error", row: added, answer: `{"cancelled":true}`, replaceErr: errors.New("db down"), wantErr: true},
-		{name: "requeued meanwhile is updated in place", row: added, answer: `{"cancelled":true}`, updated: true, want: true},
-		{name: "requeued meanwhile and started", row: added, answer: `{"cancelled":true}`},
-		{name: "added again", row: added, answer: `{"cancelled":true}`, replaced: true, want: true},
-		{name: "a slash command is added without a quick reply", content: "/compact", row: &db.Message{MsgID: "m1", AddUUID: "u-1"}, answer: `{"cancelled":true}`, replaced: true, want: true},
-		{name: "not added again is held and asked", row: added, answer: `{"cancelled":true}`, replaced: true, addErr: errors.New("turn ended"), busy: true, want: true},
+		{name: "cancel error", row: added, cancelErr: errors.New("no session")},
+		{name: "already taken in", row: added},
+		{name: "replace error", row: added, cancelled: true, replaceErr: errors.New("db down"), wantErr: true},
+		{name: "requeued meanwhile is updated in place", row: added, cancelled: true, updated: true, want: true},
+		{name: "requeued meanwhile and started", row: added, cancelled: true},
+		{name: "added again", row: added, cancelled: true, replaced: true, want: true},
+		{name: "a slash command is added without a quick reply", content: "/compact", row: &db.Message{MsgID: "m1", AddUUID: "u-1"}, cancelled: true, replaced: true, want: true},
+		{name: "not added again is held and asked", row: added, cancelled: true, replaced: true, addErr: errors.New("turn ended"), busy: true, want: true},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
@@ -61,11 +59,11 @@ func (s *OrchestratorSuite) TestEditAddedMessage() {
 				lr, _ = s.withLive()
 			}
 			s.store.On("GetAddedMessage", s.ctx, "ch-1", "m1").Return(tc.row, tc.getErr).Once()
-			if tc.answer != "" || tc.controlErr != nil {
-				lr.On("SendLiveControl", s.ctx, "ch-1", cancelReq).Return(json.RawMessage(tc.answer), tc.controlErr).Once()
+			if tc.row != nil && !tc.noLive {
+				lr.On("CancelLiveAdd", s.ctx, "ch-1", "u-1").Return(tc.cancelled, tc.cancelErr).Once()
 			}
 			var newUUID string
-			if tc.answer == `{"cancelled":true}` {
+			if tc.cancelled {
 				s.store.On("ReplaceAddedMessage", s.ctx, "ch-1", "u-1", mock.Anything, content).Run(func(args mock.Arguments) {
 					newUUID = args.String(3)
 				}).Return(tc.replaced, tc.replaceErr).Once()

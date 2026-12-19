@@ -1158,6 +1158,38 @@ func (r *DockerRunner) SendLiveControl(ctx context.Context, channelID string, re
 	if s == nil {
 		return nil, ErrNoLiveSession
 	}
+	return r.sendControl(ctx, s, request)
+}
+
+// CancelLiveAdd takes the message added to the channel's running turn under
+// uuid back from the process, and reports false when it is too late: the
+// process took it in already. The process never echoes a message it gave
+// back, so the session stops waiting for it to be taken in (see settle).
+func (r *DockerRunner) CancelLiveAdd(ctx context.Context, channelID, uuid string) (bool, error) {
+	s := r.liveSession(channelID)
+	if s == nil {
+		return false, ErrNoLiveSession
+	}
+	request, _ := json.Marshal(map[string]string{"subtype": "cancel_async_message", "message_uuid": uuid})
+	answer, err := r.sendControl(ctx, s, request)
+	if err != nil {
+		return false, err
+	}
+	var got struct {
+		Cancelled bool `json:"cancelled"`
+	}
+	if json.Unmarshal(answer, &got) != nil || !got.Cancelled {
+		return false, nil
+	}
+	s.mu.Lock()
+	delete(s.adds, uuid)
+	r.settle(s)
+	s.mu.Unlock()
+	return true, nil
+}
+
+// sendControl is SendLiveControl on the session s.
+func (r *DockerRunner) sendControl(ctx context.Context, s *liveSession, request json.RawMessage) (json.RawMessage, error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()

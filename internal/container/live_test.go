@@ -1017,6 +1017,84 @@ func (s *RunnerSuite) TestLiveTurnWaitsForAddedMessage() {
 	}
 }
 
+// A message taken back from the turn is never echoed, so the session
+// stops waiting for it: the next prompt goes right after the turn. One the
+// process took in already, or can't take back, still holds the next prompt.
+func (s *RunnerSuite) TestCancelLiveAdd() {
+	tests := []struct {
+		name     string
+		response string
+		want     bool
+		wantErr  string
+	}{
+		{name: "taken back", response: `{"subtype":"success","request_id":"loop-control-1","response":{"cancelled":true}}`, want: true},
+		{name: "taken in already", response: `{"subtype":"success","request_id":"loop-control-1","response":{"cancelled":false}}`},
+		{name: "an answer without a body", response: `{"subtype":"success","request_id":"loop-control-1"}`},
+		{name: "an error", response: `{"subtype":"error","request_id":"loop-control-1","error":"nope"}`, wantErr: "nope"},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.setupLive(0)
+			log := newLiveHookLog()
+			proc := newFakeLiveProc()
+			start := liveReq(func(r *agent.AgentRequest) { r.SessionID = "sess-1" })
+			s.startLive(start, log.hooks(nil), "live-1", proc)
+
+			run := s.goRun(context.Background(), withPrompt(start, "first"))
+			require.Equal(s.T(), string(turnLine(liveTurnUUID, "first")), waitFor(s.T(), proc.stdin))
+			require.NoError(s.T(), s.runner.AddToLiveTurn("ch-1", "u-1", "also", true))
+			require.Equal(s.T(), string(turnLine("u-1", "also")), waitFor(s.T(), proc.stdin))
+			proc.emit(s.T(),
+				`{"type":"system","subtype":"init"}`,
+				`{"type":"user","isReplay":true,"uuid":"turn-1","message":{"role":"user","content":"first"}}`,
+			)
+
+			type answer struct {
+				ok  bool
+				err error
+			}
+			got := make(chan answer, 1)
+			go func() {
+				ok, err := s.runner.CancelLiveAdd(context.Background(), "ch-1", "u-1")
+				got <- answer{ok, err}
+			}()
+			require.JSONEq(s.T(),
+				`{"type":"control_request","request_id":"loop-control-1","request":{"subtype":"cancel_async_message","message_uuid":"u-1"}}`,
+				waitFor(s.T(), proc.stdin))
+			proc.emit(s.T(), `{"type":"control_response","response":`+tc.response+`}`)
+			a := waitFor(s.T(), got)
+			if tc.wantErr != "" {
+				require.ErrorContains(s.T(), a.err, tc.wantErr)
+			} else {
+				require.NoError(s.T(), a.err)
+			}
+			require.Equal(s.T(), tc.want, a.ok)
+
+			proc.emit(s.T(), `{"type":"result","result":"first done","session_id":"sess-1","num_turns":1}`)
+			require.Equal(s.T(), "first done", waitFor(s.T(), run).resp.Response)
+
+			if tc.want {
+				require.Equal(s.T(), "second done", s.liveTurn(withPrompt(start, "second"), proc,
+					`{"type":"result","result":"second done","session_id":"sess-1","num_turns":1}`).resp.Response)
+				require.NoError(s.T(), s.runner.StopLive("ch-1", "done"))
+				return
+			}
+			// Still added: the next prompt waits for it to be taken in.
+			ctx := doneSignalCtx{Context: context.Background(), waiting: make(chan struct{}, 1)}
+			s.setupMockRun(ctx, mock.MatchedBy(func(c *ContainerConfig) bool { return !c.OpenStdin }), testContainerName, testJSONOK)
+			run = s.goRun(ctx, withPrompt(start, "second"))
+			waitFor(s.T(), ctx.waiting)
+			requireNone(s.T(), proc.stdin)
+			require.NoError(s.T(), s.runner.StopLive("ch-1", "stopped by user"))
+			require.NoError(s.T(), waitFor(s.T(), run).err)
+		})
+	}
+
+	_, err := s.runner.CancelLiveAdd(context.Background(), "ch-gone", "u-1")
+	require.ErrorIs(s.T(), err, ErrNoLiveSession)
+}
+
 // A turn that ends without the echo of its prompt shows the process doesn't
 // echo its input: what was added counts as taken in with the turn, and the
 // session adds nothing more, so messages queue instead.
