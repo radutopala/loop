@@ -1039,7 +1039,7 @@ func (a *app) serve() error {
 	apiSrv.SetPlanResolver(orch)
 	apiSrv.SetSessionSwitcher(orch)
 	apiSrv.SetAskResolver(orch)
-	apiSrv.SetQueueResumer(orch)
+	apiSrv.SetQueuedEditor(orch)
 	apiSrv.SetPluginRunner(orch)
 	if plug != nil {
 		orch.SetPluginRunNotifier(plug.service)

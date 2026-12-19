@@ -98,6 +98,9 @@ func (s *ServerSuite) TestSendMessageOriginTags() {
 		promptErr error
 		noLookups bool // sent from its own channel, or none: nothing to look up
 		want      map[string]string
+		// wantPerson: typed by a person, not sent by an agent or from
+		// another channel.
+		wantPerson bool
 	}{
 		{
 			name:      "agent token: all tags",
@@ -143,7 +146,8 @@ func (s *ServerSuite) TestSendMessageOriginTags() {
 			want:      map[string]string{bot.TagOriginChannel: "agent-ch"},
 		},
 		{name: "own channel", principal: agent, body: `{"channel_id":"agent-ch","content":"hi"}`, noLookups: true},
-		{name: "owner without a channel", principal: owner, body: `{"channel_id":"ch-1","content":"hi"}`, noLookups: true},
+		{name: "owner without a channel", principal: owner, body: `{"channel_id":"ch-1","content":"hi"}`, noLookups: true, wantPerson: true},
+		{name: "no token", body: `{"channel_id":"ch-1","content":"hi"}`, noLookups: true, wantPerson: true},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
@@ -163,16 +167,23 @@ func (s *ServerSuite) TestSendMessageOriginTags() {
 			s.srv.SetIncomingMessageHandler(handler)
 			s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1"}, nil).Maybe()
 			var got map[string]string
+			var person bool
 			handler.On("HandleIncomingMessage", mock.Anything, target, "", "hi", "").
-				Run(func(args mock.Arguments) { got = bot.MessageTagsFrom(args.Get(0).(context.Context)) }).Return().Once()
+				Run(func(args mock.Arguments) {
+					got = bot.MessageTagsFrom(args.Get(0).(context.Context))
+					person = bot.FromPerson(args.Get(0).(context.Context))
+				}).Return().Once()
 
 			req := httptest.NewRequest("POST", "/api/messages", strings.NewReader(tc.body))
-			req = req.WithContext(apiauth.WithPrincipal(req.Context(), *tc.principal))
+			if tc.principal != nil {
+				req = req.WithContext(apiauth.WithPrincipal(req.Context(), *tc.principal))
+			}
 			rec := httptest.NewRecorder()
 			s.srv.handleSendMessage(rec, req)
 
 			require.Equal(s.T(), http.StatusNoContent, rec.Code)
 			require.Equal(s.T(), tc.want, got)
+			require.Equal(s.T(), tc.wantPerson, person)
 			handler.AssertExpectations(s.T())
 			s.store.AssertExpectations(s.T())
 		})
@@ -564,11 +575,16 @@ func (s *ServerSuite) TestDeleteQueuedMessageSuccess() {
 	hub := NewEventsHub(slog.Default())
 	s.srv.SetEventsHub(hub)
 	defer func() { s.srv.eventsHub = nil }()
+	editor := new(MockQueuedEditor)
+	editor.On("SyncHeldQuickReplies", "ch-1").Once()
+	s.srv.SetQueuedEditor(editor)
+	defer s.srv.SetQueuedEditor(nil)
 
 	rec := s.testRequest("DELETE", "/api/messages/msg-queued?channel_id=ch-1", "")
 
 	require.Equal(s.T(), http.StatusNoContent, rec.Code)
 	s.store.AssertExpectations(s.T())
+	editor.AssertExpectations(s.T())
 }
 
 func (s *ServerSuite) TestDeleteQueuedMessageMissingChannelID() {
@@ -702,7 +718,7 @@ func (s *ServerSuite) TestListQueuedMessagesSuccess() {
 	msgs := []*db.Message{
 		{ID: 12, ChannelID: "ch-1", MsgID: "m12", AuthorID: "u1", AuthorName: "alice", Content: "bumped", Priority: 1, IsRunning: true, CreatedAt: now},
 		{ID: 10, ChannelID: "ch-1", MsgID: "m10", AuthorID: "u1", AuthorName: "alice", Content: "first", CreatedAt: now},
-		{ID: 14, ChannelID: "ch-1", MsgID: "m14", AuthorID: "u1", AuthorName: "alice", Content: "also", AddUUID: "u-1", CreatedAt: now},
+		{ID: 14, ChannelID: "ch-1", MsgID: "m14", AuthorID: "u1", AuthorName: "alice", Content: "also", AddUUID: "u-1", QuickReply: "on it", CreatedAt: now},
 	}
 	s.store.On("ListQueuedUserMessages", mock.Anything, "ch-1").Return(msgs, nil)
 
@@ -719,6 +735,8 @@ func (s *ServerSuite) TestListQueuedMessagesSuccess() {
 	require.False(s.T(), resp.Messages[1].IsRunning)
 	require.False(s.T(), resp.Messages[1].Adding)
 	require.True(s.T(), resp.Messages[2].Adding)
+	require.Equal(s.T(), "on it", resp.Messages[2].QuickReply)
+	require.Empty(s.T(), resp.Messages[1].QuickReply)
 }
 
 func (s *ServerSuite) TestListQueuedMessagesEmpty() {

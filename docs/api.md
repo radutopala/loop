@@ -287,7 +287,7 @@ Save the sidebar order of a parent's threads, or of the top-level channels.
 
 ### `DELETE /api/channels/{id}`
 
-Delete a channel and all its child threads.
+Delete a channel and every thread under it, at any depth.
 
 **Path Parameters:**
 
@@ -297,7 +297,7 @@ Delete a channel and all its child threads.
 
 **Response:** `204 No Content`
 
-**Behavior notes:** Deletes child threads (channels with matching `parent_id`) before deleting the channel itself. Removes the MCP config files of the channel, its threads and their hidden learn and explain threads (`.loop/mcp-<id>.json`, and `.loop/mcp-<id>-learn.json` / `.loop/mcp-<id>-explain.json` for a hidden thread, each in its own dir), unless `keep_mcp_configs` is set for the channel's project. Cancels a learn pass or explanation still running or queued, deletes the hidden threads' forked session files, and removes the channel's containers.
+**Behavior notes:** Deletes the channel with everything under it, at any depth: its threads, their task threads and forks, side chats and hidden threads, with their messages, shell history and PR state, in one transaction. Removes the MCP config files of the channel and all of those (`.loop/mcp-<id>.json`, and `.loop/mcp-<id>-learn.json` / `.loop/mcp-<id>-explain.json` for a hidden thread, each in its own dir), unless `keep_mcp_configs` is set for the channel's project. Cancels a learn pass or explanation still running or queued, deletes the hidden threads' forked session files, and removes the containers of the channel and its threads.
 
 **Errors:** `404` if channel not found. `409` if the channel (or any of its threads) is locked. `501` if channel deletion is not configured.
 
@@ -573,7 +573,7 @@ Delete a thread.
 
 **Response:** `204 No Content`
 
-**Behavior notes:** Deletes from the chat platform (if a creator is configured) and removes from the database, then cancels the runs of its hidden learn and explain threads, deletes their forked session files and removes the MCP config files of the thread and those threads, unless `keep_mcp_configs` is set for the parent channel's project. A worktree thread's git worktree and branch stay on disk; remove them with [`DELETE /api/worktrees`](#delete-apiworktrees).
+**Behavior notes:** Deletes from the chat platform (if a creator is configured) and removes from the database with everything under it, at any depth (its task threads, forks, side chats and hidden threads), then removes their containers, cancels the runs of the hidden learn and explain threads, deletes their forked session files and removes the MCP config files of all of them, and broadcasts `channel.deleted` for the thread and each thread under it. MCP config files are kept if `keep_mcp_configs` is set for the parent channel's project. A worktree thread's git worktree and branch stay on disk; remove them with [`DELETE /api/worktrees`](#delete-apiworktrees).
 
 **Errors:** `409` if the thread is locked (toggle via [`PATCH /api/channels/{id}/lock`](#patch-apichannelsidlock)). `501` if thread deletion is not configured.
 
@@ -602,7 +602,7 @@ Send a message to a channel. When an orchestrator is configured, routes through 
 | `content`       | string | yes      | Message text |
 | `from_channel_id` | string | no     | Channel the message is sent from, for an owner token. Any other token's own channel replaces it. When it isn't `channel_id`, the message gets [origin tags](#message-tags). |
 | `mode`          | string | no       | Agent mode hint (e.g. `"plan"`) |
-| `delivery`      | string | no       | How the message meets an active run. `"queue"` (default) waits behind it. `"add"` writes the message into the turn the channel's [live session](chat.md#live-sessions) runs, which answers it in that turn. The row is stored first, untriggered and carrying the uuid its line is written with, so it shows in the [queue](#get-apichannelsidqueued) as `"adding": true` until the agent takes it in: then it is marked processed and moved to the end of the timeline ([`message.taken`](events.md#messagetaken)). If the session ends or restarts before that, or the daemon restarts, the row becomes an ordinary queued message ([`messages.requeued`](events.md#messagesrequeued)). With no live session, no turn running, a channel parked on an ask or plan card, or `mode` set, an added message is queued instead. `"steer"` cancels the active run and inserts this message with `priority = MaxQueuedPriority(channel_id) + 1` so it claims next ahead of any queued rows; queued rows are preserved (not deleted). `"chosen"` takes the [composer's send mode](chat.md#send-mode-queue-add-steer) from the global config's `desktop.send_mode`, with `"steer"` read as `"add"` and `"queue"` when it is unset or the config can't be read; the `send_message` MCP tool sends it for any channel but the agent's own. Used by the chat UI's send modes and its "Deny with prompt" gate flow. |
+| `delivery`      | string | no       | How the message meets an active run. `"queue"` (default) waits behind it. `"add"` writes the message into the turn the channel's [live session](chat.md#live-sessions) runs, which answers it in that turn. The row is stored first, untriggered and carrying the uuid its line is written with, so it shows in the [queue](#get-apichannelsidqueued) as `"adding": true` until the agent takes it in: then it is marked processed and moved to the end of the timeline ([`message.taken`](events.md#messagetaken)). A message a person typed, sent with no agent token and no `from_channel_id`, may get a quick reply from Claude Code while it waits ([`message.quick_reply`](events.md#messagequick_reply)). If the session ends or restarts before that, or the daemon restarts, the row becomes an ordinary queued message ([`messages.requeued`](events.md#messagesrequeued)). With no live session, no turn running, a channel parked on an ask or plan card, or `mode` set, an added message is queued instead. `"steer"` cancels the active run and inserts this message with `priority = MaxQueuedPriority(channel_id) + 1` so it claims next ahead of any queued rows; queued rows are preserved (not deleted). `"chosen"` takes the [composer's send mode](chat.md#send-mode-queue-add-steer) from the global config's `desktop.send_mode`, with `"steer"` read as `"add"` and `"queue"` when it is unset or the config can't be read; the `send_message` MCP tool sends it for any channel but the agent's own. Used by the chat UI's send modes and its "Deny with prompt" gate flow. |
 | `interrupt`     | bool   | no       | Older name for `"delivery": "steer"`, still accepted. With `delivery` set to `"queue"`, `"add"` or `"chosen"` it is a `400`. |
 | `delay_seconds` | int    | no       | When `> 0`, holds the message back for that many seconds. The row is inserted with `not_before = now + delay_seconds` (unix seconds); `ClaimNextPending` skips it until then and a background poller drains the channel once it comes due. Takes precedence over `delivery` (steering or adding would be pointless if the message runs later). Set by the [`queue_message`](mcpserver.md) MCP tool. |
 
@@ -638,7 +638,7 @@ The agent reads them as `[from channel "<name>", channel_id: <id>, message_id: <
 
 ### `DELETE /api/messages/{id}`
 
-Remove a waiting user message from a channel's queue before the orchestrator dispatches it.
+Remove a waiting user message from a channel's queue before the orchestrator dispatches it. A message waiting for a [quick reply](events.md#messagequick_reply) from the live session's running turn no longer gets one.
 
 **Path Parameters:**
 
@@ -947,7 +947,7 @@ Return the canonical queue of unprocessed user messages for a channel — every 
 }
 ```
 
-The in-flight message is **included** in the response, marked `"is_running": true` (omitted on the others). Clients use the [`agent.status`](events.md#agentstatus) event's `msg_id` to distinguish "processing" from "queued", and `is_running` until that event arrives. A scheduled task running in the thread claims no row, so every message sent meanwhile stays "queued" until it finishes. Higher `priority` values sort first; `priority` is omitted when zero. Rows queued with a delay carry `not_before` (unix seconds); the chat UI renders a live countdown chip until it elapses. `not_before` is omitted when zero (immediate). A row [added to the running turn](#post-apimessages) of the channel's live session carries `"adding": true` until the agent takes it in; it can't be deleted, steered, edited, held or reordered, and the claim never picks it up. A row being edited in some window carries `edit_hold_until` (unix seconds) until the edit is saved, cancelled, or its lease lapses; it and everything behind it won't start meanwhile (see [`POST /api/channels/{id}/queued/{msg_id}/hold`](#post-apichannelsidqueuedmsg_idhold)).
+The in-flight message is **included** in the response, marked `"is_running": true` (omitted on the others). Clients use the [`agent.status`](events.md#agentstatus) event's `msg_id` to distinguish "processing" from "queued", and `is_running` until that event arrives. A scheduled task running in the thread claims no row, so every message sent meanwhile stays "queued" until it finishes. Higher `priority` values sort first; `priority` is omitted when zero. Rows queued with a delay carry `not_before` (unix seconds); the chat UI renders a live countdown chip until it elapses. `not_before` is omitted when zero (immediate). A row [added to the running turn](#post-apimessages) of the channel's live session carries `"adding": true` until the agent takes it in; it can't be deleted or reordered, and the claim never picks it up, but it can be steered, held and [edited](#put-apichannelsidqueuedmsg_id). It also carries `quick_reply` once Claude Code gave it one, and `quick_reply_at`, when it arrived; the message keeps it in the timeline after it is taken in. A message a person typed that waits behind the live session's running turn gets one too, as described under [`message.quick_reply`](events.md#messagequick_reply). A row being edited in some window carries `edit_hold_until` (unix seconds) until the edit is saved, cancelled, or its lease lapses; it and everything behind it won't start meanwhile (see [`POST /api/channels/{id}/queued/{msg_id}/hold`](#post-apichannelsidqueuedmsg_idhold)).
 
 **Errors:** `501` if message listing is not configured. `500` on database error.
 
@@ -976,7 +976,7 @@ Ordering matters and is handled server-side: the row is promoted **before** the 
 
 ### `POST /api/channels/{id}/queued/{msg_id}/hold`
 
-Hold a queued user message so it can be edited: until the hold expires or is released, the drain won't start it — nor anything queued behind it, so queue order is kept (see [Edit holds](orchestrator.md#edit-holds)). Calling it again renews the hold; the chat app renews every 2 minutes while the edit is open.
+Hold a queued user message so it can be edited: until the hold expires or is released, the drain won't start it — nor anything queued behind it, so queue order is kept (see [Edit holds](orchestrator.md#edit-holds)). A message added to the running turn (`"adding": true`) can be held too; the hold doesn't keep the turn from taking it in. Calling it again renews the hold; the chat app renews every 2 minutes while the edit is open.
 
 **Path Parameters:**
 
@@ -1019,7 +1019,9 @@ Replace a queued user message's content and clear its edit hold in one write, th
 
 **Response:** `204 No Content`.
 
-The write only matches a row that is still waiting (`is_running = 0 AND is_processed = 0`), and it serializes with the orchestrator's claim on SQLite's single writer. If a run claimed the row first — typically after the hold lapsed — the response is `409` and the edit is not applied; the run uses the original text.
+The write only matches a row that is still waiting (`is_running = 0 AND is_processed = 0`), and it serializes with the orchestrator's claim on SQLite's single writer. If a run claimed the row first — typically after the hold lapsed — the response is `409` and the edit is not applied; the run uses the original text. The edit drops the row's `quick_reply` and `quick_reply_at`, which answered the old text; while the channel's live session runs a turn, Loop asks it for a new one.
+
+A message [added to the running turn](#post-apimessages) (`"adding": true`) is in Claude Code's input already, so it can't be changed in place. Loop takes it back from the turn with the `cancel_async_message` control request, then writes the new text into the turn under a new uuid, which asks for a new quick reply. If the turn took the message in first, Claude Code refuses the cancel and the response is `409`. If the message can't be written into the turn again, it is queued as an ordinary message.
 
 **Errors:** `400` on an invalid body or blank `content`. `409` if the row is no longer waiting. `501` if the store is not configured. `500` on database error.
 

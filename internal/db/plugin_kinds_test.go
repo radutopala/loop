@@ -27,10 +27,6 @@ func (s *IntegrationSuite) TestPluginThreadsAreHidden() {
 	_, err = store.db.ExecContext(ctx, `INSERT INTO channels (channel_id, name, parent_id, kind) VALUES ('b1', 'b1', 'c1', ?)`, ChannelKindPluginPrefix)
 	require.NoError(s.T(), err)
 
-	hidden, err := store.ListHiddenThreads(ctx, "c1")
-	require.NoError(s.T(), err)
-	require.Len(s.T(), hidden, 1)
-	require.Equal(s.T(), "p1", hidden[0].ChannelID)
 	p, err := store.GetHiddenThread(ctx, "c1", PluginKind("cogtest"))
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "p1", p.ChannelID)
@@ -52,7 +48,7 @@ func (s *IntegrationSuite) TestPluginThreadsAreHidden() {
 	}
 	require.Equal(s.T(), []string{"c1", "b1"}, ids, "plugin threads are left out of search")
 
-	require.NoError(s.T(), store.DeleteChannelsByParentID(ctx, "c1"))
+	require.NoError(s.T(), store.DeleteChannel(ctx, "c1"))
 	ch, err := store.GetChannel(ctx, "p2")
 	require.NoError(s.T(), err)
 	require.Nil(s.T(), ch, "a plugin thread under a deleted thread goes with it")

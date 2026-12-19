@@ -169,6 +169,10 @@ The hold, the save (`PUT …/queued/{msg_id}`, which writes the content and clea
 
 The hold is a lease (5 minutes, renewed by the app every 2 minutes), so an app that closes or sleeps mid-edit can't stall the channel for good. When it lapses nothing clears the column, but the claim now accepts the row, and the delay poller above also watches for lapsed holds so an idle channel wakes up and drains.
 
+A message added to the running turn has no claim to race: the live session's turn takes it in. Its hold only lets the edit open. Saving it can't change the row in place, so `EditAddedMessage` asks Claude Code to drop the line (`cancel_async_message` on its uuid), and only when it says it did, replaces the row's content and uuid in one write and writes the new text into the turn again. When Claude Code says no, the turn took the message in first, and the API answers `409`.
+
+A message a person typed that is queued while the live session runs a turn asks that turn for a quick reply (`AskHeldQuickReply`), when its Claude Code lists `quick_reply_held_v1`. The orchestrator keeps, per channel, the held messages waiting for one, each under a uuid of its own, and sends the whole list with a `set_message_waiting` control request (`{"waiting": true, "messages": [{"uuid", "text"}]}`) each time it changes. Before sending it drops the messages that left the queue, were added to the turn, started, got their reply, or were edited since. Claude Code answers each uuid once, and stops on one a later list leaves out, so deleting a queued message (`SyncHeldQuickReplies`) stops its reply. A `quick_reply` for a listed uuid is stored only if the row still has the text it answers. Saving an edit lists the message again under a new uuid, which asks again. The turn's end empties Claude Code's list, and the orchestrator's with the next send.
+
 ## Agent Request Preparation
 
 `prepareAgentRequest` builds the `agent.AgentRequest`:
@@ -393,14 +397,14 @@ When the bot is added to a channel (Slack `MemberJoinedChannel` event), `HandleC
 
 ### Channel Delete
 
-`HandleChannelDelete` cleans up when a channel or thread is deleted:
+`HandleChannelDelete` cleans up when a channel or thread is deleted, the same way for both:
 
-- **Thread deletion** -- Remove the thread's MCP config file, delete the thread from the database.
-- **Channel deletion** -- List all child threads, remove their MCP config files, delete child threads from the database, remove the channel's own MCP config file, delete the channel from the database.
+- Remove the MCP config files of the channel or thread and of every channel under it, at any depth (`ListChannelDescendants`), each in its own dir, unless `keep_mcp_configs` is set.
+- Delete it from the database with everything under it (`DeleteChannel` deletes the whole subtree, found with a recursive query over `parent_id`, in one transaction), so a worktree thread's task threads and forks don't outlive it.
 
 MCP config cleanup is best-effort; failures are logged as warnings.
 
-Either way the live sessions of channels that no longer exist are then stopped (`SweepLiveSessions`, reason `deleted`): the deleted channel's or thread's own, and its threads' and side chats'.
+Then the live sessions of channels that no longer exist are then stopped (`SweepLiveSessions`, reason `deleted`): the deleted channel's or thread's own, and its threads' and side chats'.
 
 ## Scheduled Task Execution
 

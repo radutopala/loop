@@ -194,6 +194,27 @@ func (m *MockStore) TakeAddedMessage(ctx context.Context, channelID, uuid string
 	return args.String(0), args.Error(1)
 }
 
+func (m *MockStore) SetQuickReply(ctx context.Context, channelID, uuid, text string, at time.Time) (string, error) {
+	args := m.Called(ctx, channelID, uuid, text, at)
+	return args.String(0), args.Error(1)
+}
+
+func (m *MockStore) GetAddedMessage(ctx context.Context, channelID, msgID string) (*db.Message, error) {
+	args := m.Called(ctx, channelID, msgID)
+	msg, _ := args.Get(0).(*db.Message)
+	return msg, args.Error(1)
+}
+
+func (m *MockStore) ReplaceAddedMessage(ctx context.Context, channelID, uuid, newUUID, content string) (bool, error) {
+	args := m.Called(ctx, channelID, uuid, newUUID, content)
+	return args.Bool(0), args.Error(1)
+}
+
+func (m *MockStore) SetHeldQuickReply(ctx context.Context, channelID, msgID, content, text string, at time.Time) (bool, error) {
+	args := m.Called(ctx, channelID, msgID, content, text, at)
+	return args.Bool(0), args.Error(1)
+}
+
 func (m *MockStore) RequeueAddedMessages(ctx context.Context, channelID, uuid string) (int64, error) {
 	args := m.Called(ctx, channelID, uuid)
 	return args.Get(0).(int64), args.Error(1)
@@ -353,8 +374,10 @@ func (m *MockStore) DeleteChannel(ctx context.Context, channelID string) error {
 	return m.Called(ctx, channelID).Error(0)
 }
 
-func (m *MockStore) DeleteChannelsByParentID(ctx context.Context, parentID string) error {
-	return m.Called(ctx, parentID).Error(0)
+func (m *MockStore) ListChannelDescendants(ctx context.Context, channelID string) ([]*db.Channel, error) {
+	args := m.Called(ctx, channelID)
+	chs, _ := args.Get(0).([]*db.Channel)
+	return chs, args.Error(1)
 }
 
 func (m *MockStore) ListChannelIDsByParentID(ctx context.Context, parentID string) ([]string, error) {
@@ -530,11 +553,6 @@ func (m *MockStore) GetHiddenThread(ctx context.Context, parentID, kind string) 
 		return nil, args.Error(1)
 	}
 	return args.Get(0).(*db.Channel), args.Error(1)
-}
-
-func (m *MockStore) ListHiddenThreads(ctx context.Context, parentID string) ([]*db.Channel, error) {
-	args := m.Called(ctx, parentID)
-	return args.Get(0).([]*db.Channel), args.Error(1)
 }
 
 func (m *MockStore) ListPluginThreads(ctx context.Context, pluginID string) ([]*db.Channel, error) {

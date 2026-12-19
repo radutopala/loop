@@ -26,8 +26,8 @@ func (m *MockLiveRunner) StartLive(ctx context.Context, req *agent.AgentRequest,
 	return m.Called(ctx, req, hooks).Error(0)
 }
 
-func (m *MockLiveRunner) AddToLiveTurn(channelID, uuid, prompt string) error {
-	return m.Called(channelID, uuid, prompt).Error(0)
+func (m *MockLiveRunner) AddToLiveTurn(channelID, uuid, prompt string, quickReply bool) error {
+	return m.Called(channelID, uuid, prompt, quickReply).Error(0)
 }
 
 func (m *MockLiveRunner) StopLive(channelID, reason string) error {
@@ -56,6 +56,11 @@ func (m *MockLiveRunner) SendLiveControl(ctx context.Context, channelID string, 
 	args := m.Called(ctx, channelID, request)
 	body, _ := args.Get(0).(json.RawMessage)
 	return body, args.Error(1)
+}
+
+func (m *MockLiveRunner) CancelLiveAdd(ctx context.Context, channelID, uuid string) (bool, error) {
+	args := m.Called(ctx, channelID, uuid)
+	return args.Bool(0), args.Error(1)
 }
 
 func (m *MockLiveRunner) HoldLive(channelID, holder string, on bool) {
@@ -140,45 +145,21 @@ func (s *OrchestratorSuite) TestSweepLiveSessions() {
 	lr.AssertNumberOfCalls(s.T(), "StopLive", 1)
 }
 
-// Deleting a thread or a channel ends the live sessions of channels gone
+// Deleting a channel or thread ends the live sessions of channels gone
 // with it.
 func (s *OrchestratorSuite) TestHandleChannelDeleteSweepsLiveSessions() {
-	tests := []struct {
-		name     string
-		isThread bool
-		setup    func()
-	}{
-		{
-			name: "thread", isThread: true,
-			setup: func() {
-				s.store.On("DeleteChannel", s.ctx, "gone").Return(nil)
-			},
-		},
-		{
-			name: "channel",
-			setup: func() {
-				s.store.On("DeleteChannelsByParentID", s.ctx, "gone").Return(nil)
-				s.store.On("DeleteChannel", s.ctx, "gone").Return(nil)
-			},
-		},
-	}
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			s.SetupTest()
-			lr, _ := s.withLive()
-			s.orch.removeMCPConfig = func(string, string) error { return nil }
-			// Found while being deleted, gone when swept.
-			s.store.On("GetChannel", s.ctx, "gone").Return(&db.Channel{ChannelID: "gone"}, nil).Once()
-			s.store.On("ListChannelIDsByParentID", s.ctx, "gone").Return([]string{}, nil).Maybe()
-			s.store.On("GetChannel", s.ctx, "gone").Return(nil, nil)
-			tt.setup()
-			lr.On("LiveChannels").Return([]string{"gone"})
-			lr.On("StopLive", "gone", "deleted").Return(nil).Once()
+	lr, _ := s.withLive()
+	s.orch.removeMCPConfig = func(string, string) error { return nil }
+	// Found while being deleted, gone when swept.
+	s.store.On("GetChannel", s.ctx, "gone").Return(&db.Channel{ChannelID: "gone"}, nil).Once()
+	s.store.On("ListChannelDescendants", s.ctx, "gone").Return([]*db.Channel(nil), nil)
+	s.store.On("GetChannel", s.ctx, "gone").Return(nil, nil)
+	s.store.On("DeleteChannel", s.ctx, "gone").Return(nil)
+	lr.On("LiveChannels").Return([]string{"gone"})
+	lr.On("StopLive", "gone", "deleted").Return(nil).Once()
 
-			s.orch.HandleChannelDelete(s.ctx, "gone", tt.isThread)
-			lr.AssertExpectations(s.T())
-		})
-	}
+	s.orch.HandleChannelDelete(s.ctx, "gone", true)
+	lr.AssertExpectations(s.T())
 }
 
 func (s *OrchestratorSuite) TestLiveSession() {
@@ -997,8 +978,13 @@ func (s *OrchestratorSuite) TestHandleMessageAddToTurn() {
 		requeueErr error
 		callsAdd   bool
 		wantAdded  bool
+		content    string
+		fromPerson bool
+		wantQuick  bool
 	}{
 		{name: "added to the running turn", live: true, callsAdd: true, wantAdded: true},
+		{name: "a person's message asks for a quick reply", live: true, callsAdd: true, wantAdded: true, fromPerson: true, wantQuick: true},
+		{name: "a person's slash command asks for none", live: true, callsAdd: true, wantAdded: true, fromPerson: true, content: " /compact"},
 		{name: "no live runner queues", live: false},
 		{name: "planned channel queues", live: true, planned: true},
 		{name: "plan mode queues", live: true, mode: "plan"},
@@ -1008,13 +994,17 @@ func (s *OrchestratorSuite) TestHandleMessageAddToTurn() {
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			s.SetupTest()
+			content := tc.content
+			if content == "" {
+				content = "more"
+			}
 			var lr *MockLiveRunner
 			if tc.live {
 				lr, _ = s.withLive()
 			}
 			var addUUID string
 			if tc.callsAdd {
-				lr.On("AddToLiveTurn", "ch-1", mock.Anything, "more").Run(func(args mock.Arguments) {
+				lr.On("AddToLiveTurn", "ch-1", mock.Anything, content, tc.wantQuick).Run(func(args mock.Arguments) {
 					addUUID = args.String(1)
 				}).Return(tc.addErr).Once()
 			}
@@ -1027,7 +1017,7 @@ func (s *OrchestratorSuite) TestHandleMessageAddToTurn() {
 			eb := new(MockEventBroadcaster)
 			s.orch.SetEventBroadcaster(eb)
 			eb.On("BroadcastMessageCreated", "ch-1", mock.MatchedBy(func(d events.MessageEventData) bool {
-				return !d.IsProcessed && d.Content == "more"
+				return !d.IsProcessed && d.Content == content
 			})).Once()
 
 			var inserted *db.Message
@@ -1040,8 +1030,8 @@ func (s *OrchestratorSuite) TestHandleMessageAddToTurn() {
 			s.orch.drainSpawn = func(func()) { drained = true }
 
 			s.orch.HandleMessage(s.ctx, &bot.IncomingMessage{
-				ChannelID: "ch-1", AuthorID: "user1", Content: "more", MessageID: "m1",
-				Platform: types.PlatformLocal, IsDM: true, Mode: tc.mode, AddToTurn: true,
+				ChannelID: "ch-1", AuthorID: "user1", Content: content, MessageID: "m1",
+				Platform: types.PlatformLocal, IsDM: true, Mode: tc.mode, AddToTurn: true, FromPerson: tc.fromPerson,
 			})
 
 			require.Equal(s.T(), !tc.wantAdded, drained)
@@ -1071,7 +1061,7 @@ func (s *OrchestratorSuite) TestHandleMessageAddToTurn() {
 
 func (s *OrchestratorSuite) TestHandleMessageAddToTurnOriginLabel() {
 	lr, _ := s.withLive()
-	lr.On("AddToLiveTurn", "ch-1", mock.Anything, "[from channel_id: ch-2; if it needs an answer, send it with send_message to this channel_id] more").Return(nil).Once()
+	lr.On("AddToLiveTurn", "ch-1", mock.Anything, "[from channel_id: ch-2; if it needs an answer, send it with send_message to this channel_id] more", false).Return(nil).Once()
 	s.store.On("IsChannelActive", s.ctx, "ch-1").Return(true, nil)
 	s.store.On("GetChannel", s.ctx, "ch-1").Return(&db.Channel{ID: 1, ChannelID: "ch-1", Active: true, Platform: types.PlatformLocal}, nil)
 	s.store.On("InsertMessage", s.ctx, mock.Anything).Return(nil).Once()
@@ -1111,6 +1101,41 @@ func (s *OrchestratorSuite) TestTakeAddedMessage() {
 			}
 
 			s.orch.liveHooks("ch-1").AddTaken("u-1")
+
+			ev.AssertExpectations(s.T())
+			s.store.AssertExpectations(s.T())
+		})
+	}
+}
+
+func (s *OrchestratorSuite) TestQuickReply() {
+	quickAt := time.Date(2026, 12, 19, 20, 40, 5, 0, time.UTC)
+	tests := []struct {
+		name      string
+		msgID     string
+		err       error
+		events    bool
+		broadcast bool
+	}{
+		{name: "stored broadcasts", msgID: "m1", events: true, broadcast: true},
+		{name: "stored without events", msgID: "m1"},
+		{name: "no message is quiet", events: true},
+		{name: "store error is logged", err: errors.New("db down"), events: true},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.orch.timeNow = func() time.Time { return quickAt.In(time.FixedZone("EET", 2*3600)) }
+			s.store.On("SetQuickReply", mock.Anything, "ch-1", "u-1", "on it", quickAt).Return(tc.msgID, tc.err).Once()
+			ev := new(MockEventBroadcaster)
+			if tc.events {
+				s.orch.SetEventBroadcaster(ev)
+			}
+			if tc.broadcast {
+				ev.On("BroadcastMessageQuickReply", "ch-1", events.MessageQuickReplyData{MsgID: tc.msgID, Text: "on it", At: quickAt}).Once()
+			}
+
+			s.orch.liveHooks("ch-1").QuickReply("u-1", "on it")
 
 			ev.AssertExpectations(s.T())
 			s.store.AssertExpectations(s.T())

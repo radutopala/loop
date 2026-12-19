@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/csv"
 	"errors"
@@ -83,6 +84,10 @@ type CSV struct {
 	open      func(name string) (io.ReadCloser, error)
 	guard     func(driverConn any) error
 	afterFunc func(d time.Duration, f func()) (stop func() bool)
+	// name starts its copies' in-memory database names. SQLite's memdb names
+	// are shared by the whole process, so it is random, not the engine's
+	// address, which a later engine can be given.
+	name string
 
 	mu      sync.Mutex
 	entries map[string]*csvCopy
@@ -102,6 +107,7 @@ func NewCSV() *CSV {
 		afterFunc: func(d time.Duration, f func()) func() bool {
 			return time.AfterFunc(d, f).Stop
 		},
+		name:    rand.Text(),
 		entries: map[string]*csvCopy{},
 	}
 }
@@ -300,7 +306,7 @@ func (c *CSV) read(ctx context.Context, cp *csvCopy) error {
 	if err != nil {
 		return err
 	}
-	db, err := sql.Open(c.driver, fmt.Sprintf("file:/loop-csv-%p-%d?vfs=memdb", c, cp.id))
+	db, err := sql.Open(c.driver, fmt.Sprintf("file:/loop-csv-%s-%d?vfs=memdb", c.name, cp.id))
 	if err != nil {
 		return err
 	}

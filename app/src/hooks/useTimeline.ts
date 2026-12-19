@@ -35,6 +35,8 @@ interface UseTimelineResult {
   // end of the live tail: the agent read it there, after its current step.
   takeMessage: (msgId: string) => void;
   updateMessageContent: (msgId: string, content: string) => void;
+  // Shows Claude Code's quick reply to a message added to the running turn.
+  setQuickReply: (msgId: string, text: string, at: string) => void;
   // Refetch the head of the timeline + drop the live tail (called on run completion).
   refetchHead: () => void;
 }
@@ -252,19 +254,28 @@ export function useTimeline(channelId: string | null, cache: TimelineCache = las
     [nextLiveId],
   );
 
-  const updateMessageContent = useCallback((msgId: string, content: string) => {
+  // patchMessage sets fields on the message msgId, wherever it is.
+  const patchMessage = useCallback((msgId: string, patch: Partial<Message>) => {
     const apply = (list: TimelineItem[]): TimelineItem[] => {
       let changed = false;
       const next = list.map((it) => {
-        if (it.kind !== "message" || it.data.msg_id !== msgId || it.data.content === content) return it;
+        if (it.kind !== "message" || it.data.msg_id !== msgId) return it;
+        if (Object.entries(patch).every(([k, v]) => it.data[k as keyof Message] === v)) return it;
         changed = true;
-        return { ...it, data: { ...it.data, content } };
+        return { ...it, data: { ...it.data, ...patch } };
       });
       return changed ? next : list;
     };
     setItems(apply);
     setLiveTail(apply);
   }, []);
+
+  // An edit drops the quick reply, which answered the old text.
+  const updateMessageContent = useCallback((msgId: string, content: string) => patchMessage(msgId, { content, quick_reply: undefined, quick_reply_at: undefined }), [patchMessage]);
+
+  // setQuickReply shows Claude Code's quick reply, arrived at at, under the
+  // message msgId.
+  const setQuickReply = useCallback((msgId: string, text: string, at: string) => patchMessage(msgId, { quick_reply: text, quick_reply_at: at }), [patchMessage]);
 
   const refetchHead = useCallback(() => {
     if (!channelId) return;
@@ -349,6 +360,7 @@ export function useTimeline(channelId: string | null, cache: TimelineCache = las
     removeMessage,
     takeMessage,
     updateMessageContent,
+    setQuickReply,
     refetchHead,
   };
 }

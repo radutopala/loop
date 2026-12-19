@@ -104,11 +104,18 @@ type AskResolver interface {
 	AskedChannelMode(channelID string) string
 }
 
-// QueueResumer restarts a channel's drain. Editing a queued message holds the
-// queue at that row; ResumeChannel lets it move again once the edit is saved
-// or abandoned.
-type QueueResumer interface {
+// QueuedEditor backs editing a queued message. Editing holds the queue at
+// that row; ResumeChannel lets it move again once the edit is saved or
+// abandoned. EditAddedMessage saves an edit of a message added to the
+// running turn, which the store can't change in place, and reports false
+// when the turn already took it in. AskHeldQuickReply asks the running turn
+// for a quick reply to the saved text of a message held behind it, and
+// SyncHeldQuickReplies stops the replies to held messages deleted since.
+type QueuedEditor interface {
 	ResumeChannel(ctx context.Context, channelID string)
+	EditAddedMessage(ctx context.Context, channelID, msgID, content string) (bool, error)
+	AskHeldQuickReply(channelID, msgID, content string)
+	SyncHeldQuickReplies(channelID string)
 }
 
 // serverSystem abstracts OS operations needed by Server.
@@ -215,7 +222,7 @@ type Server struct {
 	planResolver            PlanResolver
 	sessionSwitcher         SessionSwitcher
 	forker                  SessionForker // copies a session to a new id for forks, side chats and new threads
-	queueResumer            QueueResumer
+	queuedEditor            QueuedEditor
 	askResolver             AskResolver
 	containerStats          ContainerStatsFetcher
 	interactionHandler      InteractionHandler
@@ -301,10 +308,12 @@ func (s *Server) SetPlanResolver(pr PlanResolver) {
 	s.planResolver = pr
 }
 
-// SetQueueResumer configures the drain kick used after a queued-message edit
-// ends (/api/channels/{id}/queued/{msg_id} and its /hold).
-func (s *Server) SetQueueResumer(qr QueueResumer) {
-	s.queueResumer = qr
+// SetQueuedEditor configures what saves an edit of a message added to the
+// running turn, asks for a held message's quick reply, and kicks the drain
+// after a queued-message edit ends (/api/channels/{id}/queued/{msg_id} and
+// its /hold).
+func (s *Server) SetQueuedEditor(qe QueuedEditor) {
+	s.queuedEditor = qe
 }
 
 // SetAskResolver configures the ask-pause resolver used by

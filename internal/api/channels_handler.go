@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -397,31 +396,9 @@ func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The threads and hidden (learn and explain) threads go with the
-	// channel; note them, and the dirs holding their MCP configs, while they
-	// still exist. The channel's own hidden threads are among its threads;
-	// the threads' hidden threads are a level further down.
-	threadIDs, err := s.store.ListChannelIDsByParentID(r.Context(), channelID)
-	if err != nil {
-		s.logger.Warn("channel cleanup: listing threads", "channel_id", channelID, "error", err)
-	}
-	threads := s.lookupThreads(r.Context(), threadIDs)
-	var hidden []*db.Channel
-	var parentIDs []string
-	for _, t := range threads {
-		if db.IsHiddenKind(t.Kind) {
-			hidden = append(hidden, t)
-		} else {
-			parentIDs = append(parentIDs, t.ChannelID)
-		}
-	}
-	threadHidden := s.hiddenThreads(r.Context(), parentIDs...)
-
-	// Delete child threads first.
-	if err := s.store.DeleteChannelsByParentID(r.Context(), channelID); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
+	// Everything under the channel goes with it; note it, and the dirs
+	// holding its MCP configs, while it still exists.
+	threads, hidden := s.subtree(r.Context(), channelID)
 
 	if err := s.store.DeleteChannel(r.Context(), channelID); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -431,50 +408,33 @@ func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
 	// The channel's and its threads' containers go with them; the hidden
 	// threads' are removed as they're stopped.
 	s.cleanupChannelContainers(r.Context(), channelID)
-	for _, id := range threadIDs {
-		if !slices.ContainsFunc(hidden, func(h *db.Channel) bool { return h.ChannelID == id }) {
-			s.cleanupChannelContainers(r.Context(), id)
-		}
+	for _, t := range threads {
+		s.cleanupChannelContainers(r.Context(), t.ChannelID)
 	}
-	s.stopHiddenThreads(r.Context(), append(hidden, threadHidden...))
+	s.stopHiddenThreads(r.Context(), hidden)
 	s.sweepLive(r.Context())
-	s.removeMCPConfigs(ch, append(append([]*db.Channel{ch}, threads...), threadHidden...))
+	s.removeMCPConfigs(ch, append(append([]*db.Channel{ch}, threads...), hidden...))
 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// lookupThreads returns the threads with the given ids, which go with
-// their channel. A lookup error only loses a thread's MCP config to remove,
+// subtree returns the channels under channelID, at any depth, which go
+// when it's deleted: the hidden (learn, explain, plugin) threads, whose
+// runs are stopped, and the rest. A lookup error only loses their cleanup,
 // so it's logged, not returned.
-func (s *Server) lookupThreads(ctx context.Context, threadIDs []string) []*db.Channel {
-	var threads []*db.Channel
-	for _, id := range threadIDs {
-		t, err := s.store.GetChannel(ctx, id)
-		if err != nil {
-			s.logger.Warn("channel cleanup: looking up thread", "thread_id", id, "error", err)
-			continue
-		}
-		if t != nil {
-			threads = append(threads, t)
+func (s *Server) subtree(ctx context.Context, channelID string) (threads, hidden []*db.Channel) {
+	chs, err := s.store.ListChannelDescendants(ctx, channelID)
+	if err != nil {
+		s.logger.Warn("channel cleanup: listing threads", "channel_id", channelID, "error", err)
+	}
+	for _, c := range chs {
+		if db.IsHiddenKind(c.Kind) {
+			hidden = append(hidden, c)
+		} else {
+			threads = append(threads, c)
 		}
 	}
-	return threads
-}
-
-// hiddenThreads returns the hidden (learn and explain) threads of the given
-// channels, which go when those are deleted. A lookup error only loses a
-// thread to stop, so it's logged, not returned.
-func (s *Server) hiddenThreads(ctx context.Context, channelIDs ...string) []*db.Channel {
-	var hidden []*db.Channel
-	for _, id := range channelIDs {
-		hs, err := s.store.ListHiddenThreads(ctx, id)
-		if err != nil {
-			s.logger.Warn("channel cleanup: looking up hidden threads", "channel_id", id, "error", err)
-			continue
-		}
-		hidden = append(hidden, hs...)
-	}
-	return hidden
+	return threads, hidden
 }
 
 // stopHiddenThreads cancels deleted hidden threads' runs, deletes their

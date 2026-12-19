@@ -25,6 +25,7 @@ import {
   TriggerQuote,
 } from "./bubbles";
 import { ChannelContext } from "./chatShared";
+import { formatMessageTimestamp } from "./timestamps";
 
 vi.mock("../../api/channels", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/channels")>()),
@@ -335,6 +336,21 @@ describe("MessageBubble", () => {
   ])("shows the queue state %o", (props, text) => {
     render(<MessageBubble message={msg()} {...props} />);
     expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  it("shows a quick reply under a person's message only", () => {
+    const { rerender } = render(<MessageBubble message={msg({ quick_reply: "on **it**" })} />);
+    expect(screen.getByTestId("quick-reply").textContent).toBe("Quick replyon it");
+    expect(screen.getByTestId("quick-reply-tag").textContent).toBe("Quick reply");
+    // No arrival time, as on a reply stored before Loop kept one: none shown.
+    expect(screen.queryByTestId("quick-reply-time")).toBeNull();
+    const at = "2026-12-19T20:40:05Z";
+    rerender(<MessageBubble message={msg({ quick_reply: "on it", quick_reply_at: at })} />);
+    expect(screen.getByTestId("quick-reply-time").textContent).toBe(formatMessageTimestamp(at, new Date()));
+    rerender(<MessageBubble message={msg({ is_bot: true, quick_reply: "on it" })} />);
+    expect(screen.queryByTestId("quick-reply")).toBeNull();
+    rerender(<MessageBubble message={msg()} />);
+    expect(screen.queryByTestId("quick-reply")).toBeNull();
   });
 
   it("marks a message from the PR watcher", () => {

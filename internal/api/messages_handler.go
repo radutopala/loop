@@ -109,6 +109,9 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 
 	tags := s.originTags(r.Context(), req.FromChannelID, req.ChannelID)
 	ctx := bot.WithMessageTags(r.Context(), tags)
+	if p, ok := apiauth.PrincipalFrom(ctx); tags == nil && (!ok || p.Kind == apiauth.KindOwner) {
+		ctx = bot.WithFromPerson(ctx)
+	}
 
 	// The orchestrator drops a message for a channel it can't find, so the
 	// sender has to hear about it here.
@@ -254,6 +257,9 @@ func (s *Server) handleDeleteQueuedMessage(w http.ResponseWriter, r *http.Reques
 	if s.eventsHub != nil {
 		s.eventsHub.BroadcastMessageDeleted(channelID, events.MessageDeletedData{MsgID: msgID})
 	}
+	if s.queuedEditor != nil {
+		s.queuedEditor.SyncHeldQuickReplies(channelID)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -337,10 +343,15 @@ type messageResponse struct {
 	IsRunning bool `json:"is_running,omitempty"`
 	// Adding is set on a queued row written into the running turn of the
 	// channel's live session, still waiting for the agent to take it in.
-	Adding       bool      `json:"adding,omitempty"`
-	Priority     int       `json:"priority,omitempty"`
-	TriggerMsgID string    `json:"trigger_msg_id,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
+	Adding bool `json:"adding,omitempty"`
+	// QuickReply is the short answer Claude Code gave the row while it
+	// waited to be taken into the running turn.
+	QuickReply string `json:"quick_reply,omitempty"`
+	// QuickReplyAt is when the quick reply arrived.
+	QuickReplyAt *time.Time `json:"quick_reply_at,omitempty"`
+	Priority     int        `json:"priority,omitempty"`
+	TriggerMsgID string     `json:"trigger_msg_id,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
 	// Tags are the message's key/value facts, such as the channel it was sent from.
 	Tags map[string]string `json:"tags,omitempty"`
 	// NotBefore is the unix-seconds timestamp a delayed message becomes eligible
@@ -376,6 +387,8 @@ func toMessageResponse(m *db.Message) messageResponse {
 		Tags:          m.Tags,
 		IsRunning:     m.IsRunning,
 		Adding:        m.AddUUID != "",
+		QuickReply:    m.QuickReply,
+		QuickReplyAt:  m.QuickReplyAt,
 		Priority:      m.Priority,
 		TriggerMsgID:  m.TriggerMsgID,
 		CreatedAt:     m.CreatedAt,

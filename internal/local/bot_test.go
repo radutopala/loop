@@ -612,18 +612,25 @@ func (s *BotSuite) TestHandleIncomingMessageDelayed() {
 }
 
 func (s *BotSuite) TestHandleIncomingMessageAdded() {
-	var received *bot.IncomingMessage
-	s.bot.OnMessage(func(_ context.Context, msg *bot.IncomingMessage) {
-		received = msg
-	})
+	for _, person := range []bool{false, true} {
+		var received *bot.IncomingMessage
+		s.bot.OnMessage(func(_ context.Context, msg *bot.IncomingMessage) {
+			received = msg
+		})
+		ctx := context.Background()
+		if person {
+			ctx = bot.WithFromPerson(ctx)
+		}
 
-	s.bot.HandleIncomingMessageAdded(context.Background(), "ch-1", "user-1", "and this", "")
+		s.bot.HandleIncomingMessageAdded(ctx, "ch-1", "user-1", "and this", "")
 
-	require.NotNil(s.T(), received)
-	require.Equal(s.T(), "and this", received.Content)
-	require.True(s.T(), received.AddToTurn)
-	require.Zero(s.T(), received.Priority)
-	require.Empty(s.T(), received.MessageID)
+		require.NotNil(s.T(), received)
+		require.Equal(s.T(), "and this", received.Content)
+		require.True(s.T(), received.AddToTurn)
+		require.Equal(s.T(), person, received.FromPerson)
+		require.Zero(s.T(), received.Priority)
+		require.Empty(s.T(), received.MessageID)
+	}
 }
 
 // --- HandleThreadCreated ---

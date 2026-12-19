@@ -21,6 +21,7 @@ const (
 	EventMessageDeleted            = "message.deleted"
 	EventMessageUpdated            = "message.updated"
 	EventMessageTaken              = "message.taken"
+	EventMessageQuickReply         = "message.quick_reply"
 	EventMessagesRequeued          = "messages.requeued"
 	EventAgentStatus               = "agent.status"
 	EventToolUse                   = "tool.use"
@@ -224,6 +225,16 @@ func (h *EventsHub) BroadcastMessagesProcessed(channelID string, data events.Mes
 func (h *EventsHub) BroadcastMessageTaken(channelID string, data events.MessageTakenData) {
 	h.Broadcast(Event{
 		Type:      EventMessageTaken,
+		ChannelID: channelID,
+		Data:      data,
+	})
+}
+
+// BroadcastMessageQuickReply sends a message.quick_reply event with Claude
+// Code's quick reply to a message added to the running turn.
+func (h *EventsHub) BroadcastMessageQuickReply(channelID string, data events.MessageQuickReplyData) {
+	h.Broadcast(Event{
+		Type:      EventMessageQuickReply,
 		ChannelID: channelID,
 		Data:      data,
 	})

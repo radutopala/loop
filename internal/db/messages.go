@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 func (s *SQLiteStore) InsertMessage(ctx context.Context, msg *Message) error {
@@ -219,7 +220,7 @@ func (s *SQLiteStore) TakeAddedMessage(ctx context.Context, channelID, uuid stri
 	var msgID string
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			`UPDATE messages SET is_processed = 1, add_uuid = '',
+			`UPDATE messages SET is_processed = 1, taken_uuid = add_uuid, add_uuid = '',
 			   chain_position = (SELECT MAX(chain_position) FROM messages WHERE channel_id = ?) + 1,
 			   trigger_msg_id = COALESCE((SELECT trigger_msg_id FROM messages WHERE channel_id = ? AND trigger_msg_id != ''
 			     ORDER BY chain_position DESC, id DESC LIMIT 1), '')
@@ -232,6 +233,24 @@ func (s *SQLiteStore) TakeAddedMessage(ctx context.Context, channelID, uuid stri
 		}
 		return err
 	})
+	return msgID, err
+}
+
+// SetQuickReply stores text, arrived at at, as the quick reply to
+// channelID's message written to its live session under uuid, waiting or
+// already taken in, and returns the message's msg_id, or "" when no message has that uuid. A later
+// reply replaces an earlier one.
+func (s *SQLiteStore) SetQuickReply(ctx context.Context, channelID, uuid, text string, at time.Time) (string, error) {
+	var msgID string
+	err := s.db.QueryRowContext(ctx,
+		`UPDATE messages SET quick_reply = ?, quick_reply_at = ?
+		 WHERE channel_id = ? AND ? != '' AND (add_uuid = ? OR taken_uuid = ?) AND kind = 'message'
+		 RETURNING msg_id`,
+		text, at, channelID, uuid, uuid, uuid,
+	).Scan(&msgID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
 	return msgID, err
 }
 
@@ -330,31 +349,69 @@ func (s *SQLiteStore) SteerQueuedMessage(ctx context.Context, channelID, msgID s
 	return n > 0, nil
 }
 
-// queuedUserRow matches a waiting user message that no run has started yet
-// and that isn't already written into a running turn — the only rows an edit
-// may touch.
-const queuedUserRow = `channel_id = ? AND msg_id = ? AND is_bot = 0 AND is_processed = 0 AND is_running = 0 AND kind = 'message' AND add_uuid = ''`
+// waitingUserRow matches a waiting user message that no run has started yet,
+// whether queued or written into a running turn and not yet taken in.
+const waitingUserRow = `channel_id = ? AND msg_id = ? AND is_bot = 0 AND is_processed = 0 AND is_running = 0 AND kind = 'message'`
+
+// queuedUserRow matches a waiting user message that isn't written into a
+// running turn — the only rows an edit may change in place.
+const queuedUserRow = waitingUserRow + ` AND add_uuid = ''`
 
 // HoldQueuedMessage takes (or renews) an edit hold on a waiting user message
 // until the unix-seconds time until. Returns false when the row is no longer
 // waiting — a run already claimed it, it finished, or it never existed — so
 // the caller knows the edit came too late. The claim and this update both go
-// through the single writer, so exactly one of them wins.
+// through the single writer, so exactly one of them wins. A message added to
+// the running turn can be held too: the hold keeps it from starting only if
+// it is requeued, but it lets the edit open.
 func (s *SQLiteStore) HoldQueuedMessage(ctx context.Context, channelID, msgID string, until int64) (bool, error) {
-	return s.execAffected(ctx, `UPDATE messages SET edit_hold_until = ? WHERE `+queuedUserRow, until, channelID, msgID)
+	return s.execAffected(ctx, `UPDATE messages SET edit_hold_until = ? WHERE `+waitingUserRow, until, channelID, msgID)
 }
 
 // ReleaseQueuedHold drops the edit hold on a waiting user message, leaving
 // its content unchanged. Returns false when no waiting row matched.
 func (s *SQLiteStore) ReleaseQueuedHold(ctx context.Context, channelID, msgID string) (bool, error) {
-	return s.execAffected(ctx, `UPDATE messages SET edit_hold_until = 0 WHERE `+queuedUserRow, channelID, msgID)
+	return s.execAffected(ctx, `UPDATE messages SET edit_hold_until = 0 WHERE `+waitingUserRow, channelID, msgID)
 }
 
-// UpdateQueuedMessage replaces the content of a waiting user message and
-// drops its edit hold. Returns false when the row is no longer waiting, in
-// which case nothing was changed.
+// UpdateQueuedMessage replaces the content of a waiting user message, drops
+// its edit hold and its quick reply, which answered the old text. Returns
+// false when the row is no longer waiting, or is added to the running turn,
+// in which case nothing was changed.
 func (s *SQLiteStore) UpdateQueuedMessage(ctx context.Context, channelID, msgID, content string) (bool, error) {
-	return s.execAffected(ctx, `UPDATE messages SET content = ?, edit_hold_until = 0 WHERE `+queuedUserRow, content, channelID, msgID)
+	return s.execAffected(ctx, `UPDATE messages SET content = ?, edit_hold_until = 0, quick_reply = '', quick_reply_at = NULL WHERE `+queuedUserRow, content, channelID, msgID)
+}
+
+// GetAddedMessage returns channelID's message msgID while it is added to
+// the running turn and not yet taken in, or nil when it isn't.
+func (s *SQLiteStore) GetAddedMessage(ctx context.Context, channelID, msgID string) (*Message, error) {
+	return s.queryMessage(ctx,
+		`SELECT `+messageColumns+` FROM messages WHERE `+waitingUserRow+` AND add_uuid != ''`,
+		channelID, msgID,
+	)
+}
+
+// ReplaceAddedMessage gives the message added to channelID's running turn
+// under uuid new content and the uuid newUUID it is written again under,
+// and drops its edit hold and its quick reply. Returns false when no waiting
+// added message has uuid.
+func (s *SQLiteStore) ReplaceAddedMessage(ctx context.Context, channelID, uuid, newUUID, content string) (bool, error) {
+	return s.execAffected(ctx,
+		`UPDATE messages SET content = ?, add_uuid = ?, edit_hold_until = 0, quick_reply = '', quick_reply_at = NULL
+		 WHERE channel_id = ? AND add_uuid = ? AND add_uuid != '' AND is_processed = 0 AND kind = 'message'`,
+		content, newUUID, channelID, uuid,
+	)
+}
+
+// SetHeldQuickReply stores text, arrived at at, as the quick reply to
+// channelID's user message msgID, a message the queue holds, if its content is still
+// content, the text the reply answers. Returns whether it stored it.
+func (s *SQLiteStore) SetHeldQuickReply(ctx context.Context, channelID, msgID, content, text string, at time.Time) (bool, error) {
+	return s.execAffected(ctx,
+		`UPDATE messages SET quick_reply = ?, quick_reply_at = ?
+		 WHERE channel_id = ? AND msg_id = ? AND content = ? AND is_bot = 0 AND kind = 'message'`,
+		text, at, channelID, msgID, content,
+	)
 }
 
 // execAffected runs a write and reports whether it touched any row.

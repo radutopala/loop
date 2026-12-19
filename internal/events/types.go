@@ -24,6 +24,7 @@ type Broadcaster interface {
 	BroadcastMessagesProcessed(channelID string, data MessagesProcessedData)
 	BroadcastMessageDeleted(channelID string, data MessageDeletedData)
 	BroadcastMessageTaken(channelID string, data MessageTakenData)
+	BroadcastMessageQuickReply(channelID string, data MessageQuickReplyData)
 	BroadcastMessagesRequeued(channelID string)
 	BroadcastChannelCreated(parentChannelID, channelID string)
 	BroadcastChannelDeleted(channelID string)
@@ -130,6 +131,15 @@ type MessagesProcessedData struct {
 // it doesn't end a turn.
 type MessageTakenData struct {
 	MsgID string `json:"msg_id"`
+}
+
+// MessageQuickReplyData is the payload for message.quick_reply events:
+// Claude Code's short answer to a message added to the running turn, given
+// while the message waited. A later one replaces an earlier one.
+type MessageQuickReplyData struct {
+	MsgID string    `json:"msg_id"`
+	Text  string    `json:"text"`
+	At    time.Time `json:"at"`
 }
 
 // MessageDeletedData is the payload for message.deleted events.

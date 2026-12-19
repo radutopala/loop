@@ -23,6 +23,7 @@ import (
 
 	"github.com/radutopala/loop/internal/apiauth"
 	"github.com/radutopala/loop/internal/db"
+	"github.com/radutopala/loop/internal/events"
 	"github.com/radutopala/loop/internal/types"
 )
 
@@ -84,6 +85,7 @@ func registerBackendSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^the current channel has a finished turn "([^"]*)" replying "([^"]*)"$`, tc.seedExplainTurn)
 	ctx.Step(`^the current channel has "([^"]*)" added to its running turn$`, tc.seedAddedMessage)
 	ctx.Step(`^the agent takes in the added message$`, tc.takeAddedMessage)
+	ctx.Step(`^Claude Code gives the added message the quick reply "([^"]*)"$`, tc.quickReplyToAddedMessage)
 	ctx.Step(`^the current channel has a finished turn "([^"]*)" replying "([^"]*)" in session "([^"]*)"$`, tc.seedTurnInSession)
 	ctx.Step(`^the current channel is on session "([^"]*)", whose transcript holds its turns and then "([^"]*)" replying "([^"]*)"$`, tc.writeSessionTranscript)
 	ctx.Step(`^the current channel's fork is on a session of its own, cut at the last seeded reply$`, tc.assertForkCutAtReply)
@@ -1745,6 +1747,30 @@ func (tc *TestContext) takeAddedMessage() error {
 		return fmt.Errorf("no message added under %s", tc.AddedUUID)
 	}
 	return tc.injectEventWithData("message.taken", "the channel", &godog.DocString{Content: `{"msg_id":"` + msgID + `"}`})
+}
+
+// quickReplyToAddedMessage does what the live session's quick_reply line
+// for the seeded added message does: stores text as its quick reply and
+// tells the chat.
+func (tc *TestContext) quickReplyToAddedMessage(text string) error {
+	sqlDB, err := openDaemonDB()
+	if err != nil {
+		return err
+	}
+	defer sqlDB.Close()
+	at := time.Now().UTC()
+	msgID, err := db.NewSQLiteStoreFromDB(sqlDB).SetQuickReply(context.Background(), tc.ChannelID, tc.AddedUUID, text, at)
+	if err != nil {
+		return err
+	}
+	if msgID == "" {
+		return fmt.Errorf("no message added under %s", tc.AddedUUID)
+	}
+	data, err := json.Marshal(events.MessageQuickReplyData{MsgID: msgID, Text: text, At: at})
+	if err != nil {
+		return err
+	}
+	return tc.injectEventWithData("message.quick_reply", "the channel", &godog.DocString{Content: string(data)})
 }
 
 func (tc *TestContext) seedExplainTurn(prompt, reply string) error {

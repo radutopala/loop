@@ -158,6 +158,12 @@ type LiveHooks struct {
 	// AddTaken gets the uuid of a message added to the running turn (see
 	// AddToLiveTurn) once the process has taken it in.
 	AddTaken func(uuid string)
+	// QuickReply gets the short answer Claude Code gives a person's message
+	// added to the running turn (see AddToLiveTurn) while the message waits
+	// for the turn to take it in, with the uuid the message was written
+	// under. A later one for the same message replaces it. Set, it makes the
+	// session ask the process whether it gives quick replies at all.
+	QuickReply func(uuid, text string)
 	// Suggestion gets the next prompt the process predicts after a turn,
 	// as OnSuggestion does; it comes after the turn's result, so no turn
 	// is running to take it.
@@ -176,6 +182,9 @@ type LiveInfo struct {
 	Background string `json:"background,omitempty"`
 	// BackgroundTasks are those tasks.
 	BackgroundTasks []BackgroundTask `json:"background_tasks,omitempty"`
+	// HeldQuickReplies is set when the process gives quick replies to the
+	// messages held behind its running turn (set_message_waiting).
+	HeldQuickReplies bool `json:"-"`
 }
 
 // BackgroundTask is a task a claude process runs in the background: a shell

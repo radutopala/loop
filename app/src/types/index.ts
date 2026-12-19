@@ -114,6 +114,11 @@ export interface Message {
   // Set by /api/channels/{id}/queued on a row added to the running turn of a
   // live session, until the agent takes it in.
   adding?: boolean;
+  // Claude Code's short answer to a message added to the running turn, given
+  // while the message waited for the turn to take it in.
+  quick_reply?: string;
+  // When the quick reply arrived (RFC 3339).
+  quick_reply_at?: string;
   // Unix-seconds end of the edit hold while the user edits this queued row;
   // until then neither it nor anything queued behind it starts.
   edit_hold_until?: number;
@@ -182,6 +187,12 @@ export interface MessageUpdatedData {
 
 export interface MessageTakenData {
   msg_id: string;
+}
+
+export interface MessageQuickReplyData {
+  msg_id: string;
+  text: string;
+  at: string;
 }
 
 export interface MessagesProcessedData {

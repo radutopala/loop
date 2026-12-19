@@ -112,6 +112,7 @@ type Orchestrator struct {
 	pluginRuns        sync.Map              // map[runID]*PluginRun — plugin runs queued or going on (see StartPluginRun)
 	activePluginRuns  sync.Map              // map[threadID]ActivePluginRun — the plugin run going on in each plugin thread
 	promptEdits       sync.Map              // map[runID]*promptEditRun — edits by voice waiting for their run (see PromptEdit)
+	heldReplies       sync.Map              // map[channelID]*heldReplies — messages held behind a live turn, waiting for a quick reply (see AskHeldQuickReply)
 	pluginBudgetMu    sync.Mutex            // makes counting a plugin's daily runs and queuing one a single step
 	pluginNotifier    PluginRunNotifier     // tells a plugin its run ended; nil skips it
 	pluginRunStore    PluginRunStore        // keeps plugin runs across restarts; nil keeps them in memory only
@@ -643,60 +644,31 @@ func (o *Orchestrator) resolveChannelName(ctx context.Context, channelID string,
 	return name
 }
 
-// HandleChannelDelete removes a deleted channel or thread from the database.
-// For channels (not threads), it also removes all child threads.
-// MCP config files are cleaned up on a best-effort basis unless keep_mcp_configs is set.
-func (o *Orchestrator) HandleChannelDelete(ctx context.Context, channelID string, isThread bool) {
-	keepMCPConfigs := o.currentConfig().KeepMCPConfigs
-	if isThread {
-		ch, err := o.store.GetChannel(ctx, channelID)
-		if err != nil {
-			o.logger.Error("looking up thread for MCP cleanup", "error", err, "thread_id", channelID)
-		}
-		if ch != nil && !keepMCPConfigs {
-			if err := o.removeMCPConfig(ch.DirPath, channelID); err != nil {
-				o.logger.Warn("removing MCP config for thread", "error", err, "thread_id", channelID)
-			}
-		}
-		if err := o.store.DeleteChannel(ctx, channelID); err != nil {
-			o.logger.Error("deleting thread from db", "error", err, "thread_id", channelID)
-			return
-		}
-		o.logger.Info("deleted thread from db", "thread_id", channelID)
-		o.SweepLiveSessions(ctx)
-		return
-	}
-
-	// Look up channel for MCP cleanup.
+// HandleChannelDelete removes a deleted channel or thread from the
+// database with everything under it: its threads, their task threads and
+// forks, and their hidden threads. Their MCP config files are cleaned up on
+// a best-effort basis unless keep_mcp_configs is set.
+func (o *Orchestrator) HandleChannelDelete(ctx context.Context, channelID string, _ bool) {
 	ch, err := o.store.GetChannel(ctx, channelID)
 	if err != nil {
 		o.logger.Error("looking up channel for MCP cleanup", "error", err, "channel_id", channelID)
 	}
-	if ch != nil && !keepMCPConfigs {
-		// Clean up MCP configs for child threads.
-		childIDs, err := o.store.ListChannelIDsByParentID(ctx, channelID)
+	if ch != nil && !o.currentConfig().KeepMCPConfigs {
+		descendants, err := o.store.ListChannelDescendants(ctx, channelID)
 		if err != nil {
-			o.logger.Warn("listing child threads for MCP cleanup", "error", err, "channel_id", channelID)
+			o.logger.Warn("listing threads for MCP cleanup", "error", err, "channel_id", channelID)
 		}
-		for _, childID := range childIDs {
-			if err := o.removeMCPConfig(ch.DirPath, childID); err != nil {
-				o.logger.Warn("removing MCP config for child thread", "error", err, "thread_id", childID)
+		for _, c := range append([]*db.Channel{ch}, descendants...) {
+			if err := o.removeMCPConfig(c.DirPath, c.ChannelID); err != nil {
+				o.logger.Warn("removing MCP config", "error", err, "channel_id", c.ChannelID)
 			}
 		}
-		// Clean up MCP config for the channel itself.
-		if err := o.removeMCPConfig(ch.DirPath, channelID); err != nil {
-			o.logger.Warn("removing MCP config for channel", "error", err, "channel_id", channelID)
-		}
-	}
-
-	if err := o.store.DeleteChannelsByParentID(ctx, channelID); err != nil {
-		o.logger.Error("deleting child threads from db", "error", err, "channel_id", channelID)
 	}
 	if err := o.store.DeleteChannel(ctx, channelID); err != nil {
 		o.logger.Error("deleting channel from db", "error", err, "channel_id", channelID)
 		return
 	}
-	o.logger.Info("deleted channel and child threads from db", "channel_id", channelID)
+	o.logger.Info("deleted channel and its threads from db", "channel_id", channelID)
 	o.SweepLiveSessions(ctx)
 }
 

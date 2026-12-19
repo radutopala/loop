@@ -40,10 +40,11 @@ type LiveRunner interface {
 	StopLive(channelID, reason string) error
 	StopLiveTask(channelID, taskID string) error
 	InterruptLive(channelID string) error
-	AddToLiveTurn(channelID, uuid, prompt string) error
+	AddToLiveTurn(channelID, uuid, prompt string, quickReply bool) error
 	LiveInfo(channelID string) (agent.LiveInfo, bool)
 	LiveChannels() []string
 	SendLiveControl(ctx context.Context, channelID string, request json.RawMessage) (json.RawMessage, error)
+	CancelLiveAdd(ctx context.Context, channelID, uuid string) (bool, error)
 	HoldLive(channelID, holder string, on bool)
 	LiveHolds() map[string][]string
 }
@@ -329,7 +330,8 @@ func (o *Orchestrator) liveHooks(channelID string) agent.LiveHooks {
 				o.events.BroadcastPromptSuggestion(channelID, events.PromptSuggestionEventData{Suggestion: text})
 			}
 		},
-		AddTaken: func(uuid string) { o.takeAddedMessage(channelID, uuid) },
+		AddTaken:   func(uuid string) { o.takeAddedMessage(channelID, uuid) },
+		QuickReply: func(uuid, text string) { o.quickReply(channelID, uuid, text) },
 		Prompt: func(text string) {
 			msgID := storeUserPrompt(context.Background(), o.store, o.events, channelID, liveAuthorID, "remote", text)
 			// The turn it starts answers it.

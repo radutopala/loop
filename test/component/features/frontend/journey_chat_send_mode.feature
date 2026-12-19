@@ -55,16 +55,73 @@ Feature: Composer send modes
     And I wait for "textarea" to be visible
     And I inject an agent.status running event
     And I wait for "[data-testid='queued-toggle']" to be visible
+    And the element "[data-testid='queued-toggle']" should contain text "1 adding"
+    And the element "[data-testid='queued-toggle']" should not contain text "queued"
     And I click on "[data-testid='queued-toggle']"
     And I wait for "[data-testid='queued-adding']" to be visible
     Then the element "[data-testid='queued-row'][data-adding='true']" should contain text "read this mid-turn"
-    And the element "[data-testid='queued-edit']" should not exist
+    And I wait for "[data-testid='queued-row'][data-adding='true'] [data-testid='queued-edit']" to be visible
     And the page should contain text "adding…"
 
     When the agent takes in the added message
     Then I wait up to "5s" for "[data-testid='queued-toggle']" to disappear
     And I wait up to "5s" for text "adding…" to disappear
     And the page should contain text "read this mid-turn"
+
+  @add-to-turn
+  Scenario: Editing an added message ends when the agent takes it in first
+    Given I set up a test channel via API for git repo "bdd-send-adding-edit"
+    And the current channel has "read this mid-turn" added to its running turn
+    And I open the app in a browser
+    And I wait for text "bdd-send-adding-edit" to appear
+    When I click on "bdd-send-adding-edit" in the sidebar
+    And I wait for "textarea" to be visible
+    And I inject an agent.status running event
+    And I wait for "[data-testid='queued-toggle']" to be visible
+    And I click on "[data-testid='queued-toggle']"
+    And I wait for "[data-testid='queued-edit']" to be visible
+    When I click on "[data-testid='queued-edit']"
+    Then I wait for "[data-testid='queued-edit-banner']" to be visible
+    And the field "textarea" should hold "read this mid-turn"
+
+    When I clear and type "read this instead" into "textarea"
+    And the agent takes in the added message
+    Then I wait for "[data-testid='queued-edit-notice']" to be visible
+    And the element "[data-testid='queued-edit-notice']" should contain text "left the queue"
+    And the field "textarea" should hold "read this instead"
+
+  @add-to-turn
+  Scenario: A quick reply to an added message shows under it with its time, also after a reload
+    Given I set up a test channel via API for git repo "bdd-send-quick-reply"
+    And the current channel has "how far along are you?" added to its running turn
+    And I open the app in a browser
+    And I wait for text "bdd-send-quick-reply" to appear
+    When I click on "bdd-send-quick-reply" in the sidebar
+    And I wait for "textarea" to be visible
+    And I inject an agent.status running event
+    And I wait for text "adding…" to appear
+    Then the element "[data-testid='quick-reply']" should not exist
+
+    When Claude Code gives the added message the quick reply "Halfway, tests are next."
+    Then I wait for "[data-testid='quick-reply']" to be visible
+    And the element "[data-testid='quick-reply']" should contain text "Quick reply"
+    And the element "[data-testid='quick-reply']" should contain text "Halfway, tests are next."
+    And I wait for "[data-testid='quick-reply-time']" to be visible
+
+    # A later quick reply, after the agent took the message in, replaces it.
+    When the agent takes in the added message
+    And I wait up to "5s" for text "adding…" to disappear
+    And Claude Code gives the added message the quick reply "Almost done."
+    Then I wait for text "Almost done." to appear
+    And the element "[data-testid='quick-reply']" should not contain text "Halfway"
+
+    When I open the app in a browser
+    And I wait for text "bdd-send-quick-reply" to appear
+    And I click on "bdd-send-quick-reply" in the sidebar
+    And I wait for "[data-testid='quick-reply']" to be visible
+    Then the element "[data-testid='quick-reply']" should contain text "Almost done."
+    # The time it arrived is kept with it.
+    And I wait for "[data-testid='quick-reply-time']" to be visible
 
   @add-to-turn
   Scenario: A message added to the running turn can be steered until taken in

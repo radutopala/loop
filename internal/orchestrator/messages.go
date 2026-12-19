@@ -137,7 +137,10 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, msg *bot.IncomingMessa
 		o.logger.Error("inserting message", "error", err, "channel_id", msg.ChannelID)
 		return
 	}
-	added := addUUID != "" && o.addToRunningTurn(ctx, msg.ChannelID, addUUID, bot.WithOriginLabel(msg.Content, msg.Tags))
+	// Claude Code gives a quick reply only to what a person typed, and to
+	// no slash command.
+	quickReply := msg.FromPerson && wantsQuickReply(msg.Content)
+	added := addUUID != "" && o.addToRunningTurn(ctx, msg.ChannelID, addUUID, bot.WithOriginLabel(msg.Content, msg.Tags), quickReply)
 
 	if o.events != nil {
 		o.events.BroadcastMessageCreated(msg.ChannelID, events.MessageEventData{
@@ -165,6 +168,11 @@ func (o *Orchestrator) HandleMessage(ctx context.Context, msg *bot.IncomingMessa
 		return
 	}
 
+	// Held behind the running turn, it gets its quick reply from that turn.
+	if quickReply {
+		o.AskHeldQuickReply(msg.ChannelID, msgID, msg.Content)
+	}
+
 	// Spawn the drain asynchronously so HandleMessage returns once the row
 	// has been persisted. Callers (HTTP interrupt path, bot adapters) rely
 	// on insert-then-return ordering — e.g. the interrupt flow inserts X
@@ -184,8 +192,11 @@ func (o *Orchestrator) canAddToTurn(channelID string) bool {
 // addToRunningTurn writes content, stored under addUUID, into the turn
 // channelID's live session runs and reports whether it did. When it can't,
 // the row is requeued as an ordinary triggered message.
-func (o *Orchestrator) addToRunningTurn(ctx context.Context, channelID, addUUID, content string) bool {
-	err := o.live.AddToLiveTurn(channelID, addUUID, content)
+//
+// With quickReply the live session asks Claude Code for a quick reply to it
+// (see quickReply).
+func (o *Orchestrator) addToRunningTurn(ctx context.Context, channelID, addUUID, content string, quickReply bool) bool {
+	err := o.live.AddToLiveTurn(channelID, addUUID, content, quickReply)
 	if err == nil {
 		return true
 	}
@@ -206,6 +217,24 @@ func (o *Orchestrator) takeAddedMessage(channelID, addUUID string) {
 	}
 	if msgID != "" && o.events != nil {
 		o.events.BroadcastMessageTaken(channelID, events.MessageTakenData{MsgID: msgID})
+	}
+}
+
+// quickReply stores text as the quick reply to the message added to
+// channelID's running turn under addUUID, or held behind it (see
+// AskHeldQuickReply), and tells the app.
+func (o *Orchestrator) quickReply(channelID, addUUID, text string) {
+	if o.heldQuickReply(channelID, addUUID, text) {
+		return
+	}
+	at := o.timeNow().UTC()
+	msgID, err := o.store.SetQuickReply(context.Background(), channelID, addUUID, text, at)
+	if err != nil {
+		o.logger.Error("storing a quick reply", "error", err, "channel_id", channelID)
+		return
+	}
+	if msgID != "" && o.events != nil {
+		o.events.BroadcastMessageQuickReply(channelID, events.MessageQuickReplyData{MsgID: msgID, Text: text, At: at})
 	}
 }
 

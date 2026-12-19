@@ -222,7 +222,8 @@ export const MessageBubble = memo(function MessageBubble({
   const styles = buildMessageStyles(colors);
   const isUser = !message.is_bot;
   // Compared against the current day, which re-renders the bubble at midnight.
-  const time = formatMessageTimestamp(message.created_at, new Date(useCurrentDay()));
+  const currentDay = useCurrentDay();
+  const time = formatMessageTimestamp(message.created_at, new Date(currentDay));
   const origin = messageOrigin(message.tags);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [hovered, setHovered] = useState(false);
@@ -314,16 +315,7 @@ export const MessageBubble = memo(function MessageBubble({
         {!isUser && <CopyButton text={message.content} visible={hovered} style={{ position: "absolute", top: 2, right: 0 }} />}
         {!isUser && (
           <div style={styles.header}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
-              <rect x="4" y="6" width="16" height="14" rx="3" stroke={colors.textLight} strokeWidth="1.5" />
-              <circle cx="9" cy="12" r="2" fill={colors.textLight} />
-              <circle cx="15" cy="12" r="2" fill={colors.textLight} />
-              <line x1="12" y1="2" x2="12" y2="6" stroke={colors.textLight} strokeWidth="1.5" strokeLinecap="round" />
-              <circle cx="12" cy="2" r="1.5" fill={colors.textLight} />
-              <line x1="1" y1="11" x2="4" y2="11" stroke={colors.textLight} strokeWidth="1.5" strokeLinecap="round" />
-              <line x1="20" y1="11" x2="23" y2="11" stroke={colors.textLight} strokeWidth="1.5" strokeLinecap="round" />
-              <line x1="9" y1="17" x2="15" y2="17" stroke={colors.textLight} strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
+            <BotIcon />
             <span style={styles.time}>{time}</span>
             <MessageDbId id={message.id} channelId={message.channel_id} />
           </div>
@@ -400,9 +392,57 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         )}
       </div>
+      {/* Claude Code's short answer while the message waited for the
+          running turn to take it in. The turn reads the message with it.
+          It reads as the agent's, but stays with the message it answers:
+          it has no place in the session, and an edit of the message drops it. */}
+      {isUser && message.quick_reply && (
+        <div data-testid="quick-reply" style={{ alignSelf: "flex-start", width: "100%", marginTop: 8, padding: "4px 0" }}>
+          <div style={styles.header}>
+            <BotIcon />
+            <span
+              data-testid="quick-reply-tag"
+              style={{
+                fontSize: 10,
+                color: colors.active,
+                border: `1px solid ${colors.active}`,
+                borderRadius: 4,
+                padding: "1px 6px",
+                fontWeight: 500,
+                letterSpacing: 0.3,
+              }}
+            >
+              Quick reply
+            </span>
+            {message.quick_reply_at && (
+              <span data-testid="quick-reply-time" style={styles.time}>
+                {formatMessageTimestamp(message.quick_reply_at, new Date(currentDay))}
+              </span>
+            )}
+          </div>
+          <MarkdownContent content={message.quick_reply} />
+        </div>
+      )}
     </div>
   );
 });
+
+// BotIcon marks what the agent says: its replies, and its quick replies.
+function BotIcon() {
+  const { colors } = useTheme();
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
+      <rect x="4" y="6" width="16" height="14" rx="3" stroke={colors.textLight} strokeWidth="1.5" />
+      <circle cx="9" cy="12" r="2" fill={colors.textLight} />
+      <circle cx="15" cy="12" r="2" fill={colors.textLight} />
+      <line x1="12" y1="2" x2="12" y2="6" stroke={colors.textLight} strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="12" cy="2" r="1.5" fill={colors.textLight} />
+      <line x1="1" y1="11" x2="4" y2="11" stroke={colors.textLight} strokeWidth="1.5" strokeLinecap="round" />
+      <line x1="20" y1="11" x2="23" y2="11" stroke={colors.textLight} strokeWidth="1.5" strokeLinecap="round" />
+      <line x1="9" y1="17" x2="15" y2="17" stroke={colors.textLight} strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 // MessageDbId shows the message's row id in the database next to its time;
 // clicking it copies a link to the message. A live message the backend didn't

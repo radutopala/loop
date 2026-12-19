@@ -41,7 +41,6 @@ func (s *IntegrationSuite) TestSideChatLifecycle() {
 	require.Len(s.T(), found, 1, "side chats are left out of search")
 	require.Equal(s.T(), "c1", found[0].ChannelID)
 
-	require.NoError(s.T(), store.DeleteChannelsByParentID(ctx, "c1"))
 	require.NoError(s.T(), store.DeleteChannel(ctx, "c1"))
 	for _, id := range []string{"t1", "s1", "s2", "s3"} {
 		ch, err := store.GetChannel(ctx, id)

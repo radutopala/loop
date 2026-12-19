@@ -233,9 +233,11 @@ func (s *ServerSuite) TestCreateChannelError() {
 
 // --- DeleteThread tests ---
 
+// TestDeleteThreadSuccess: a thread goes with its task threads and forks,
+// and the app windows hear of each.
 func (s *ServerSuite) TestDeleteThreadSuccess() {
 	s.store.On("GetChannel", mock.Anything, "thread-1").Return((*db.Channel)(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "thread-1").Return([]*db.Channel(nil), nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "thread-1").Return([]*db.Channel{{ChannelID: "task-1", ParentID: "thread-1"}}, nil)
 	s.threads.On("DeleteThread", mock.Anything, "thread-1").Return(nil)
 	hub := NewEventsHub(testLogger())
 	var events []Event
@@ -246,15 +248,17 @@ func (s *ServerSuite) TestDeleteThreadSuccess() {
 
 	require.Equal(s.T(), http.StatusNoContent, rec.Code)
 	s.threads.AssertExpectations(s.T())
-	// The app windows drop it from their sidebars.
-	require.Len(s.T(), events, 1)
-	require.Equal(s.T(), EventChannelDeleted, events[0].Type)
-	require.Equal(s.T(), "thread-1", events[0].ChannelID)
+	// The app windows drop them from their sidebars.
+	require.Len(s.T(), events, 2)
+	for i, id := range []string{"thread-1", "task-1"} {
+		require.Equal(s.T(), EventChannelDeleted, events[i].Type)
+		require.Equal(s.T(), id, events[i].ChannelID)
+	}
 }
 
 func (s *ServerSuite) TestDeleteThreadClearsItsParks() {
 	s.store.On("GetChannel", mock.Anything, "thread-1").Return((*db.Channel)(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "thread-1").Return([]*db.Channel(nil), nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "thread-1").Return([]*db.Channel(nil), nil)
 	s.threads.On("DeleteThread", mock.Anything, "thread-1").Return(nil)
 	asks := new(MockAskResolver)
 	asks.On("ClearAskedChannel", "thread-1").Return()
@@ -273,7 +277,7 @@ func (s *ServerSuite) TestDeleteThreadClearsItsParks() {
 
 func (s *ServerSuite) TestDeleteThreadError() {
 	s.store.On("GetChannel", mock.Anything, "thread-1").Return((*db.Channel)(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "thread-1").Return([]*db.Channel{{ChannelID: "learn-1"}}, nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "thread-1").Return([]*db.Channel{{ChannelID: "learn-1"}}, nil)
 	s.threads.On("DeleteThread", mock.Anything, "thread-1").
 		Return(errors.New("delete failed"))
 
@@ -300,9 +304,7 @@ func (s *ServerSuite) TestDeleteChannelNotConfigured() {
 func (s *ServerSuite) TestDeleteChannelSuccess() {
 	s.store.On("GetChannel", mock.Anything, "ch-1").
 		Return(&db.Channel{ChannelID: "ch-1", Name: "test"}, nil)
-	s.store.On("ListChannelIDsByParentID", mock.Anything, "ch-1").Return([]string(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "ch-1").Return([]*db.Channel(nil), nil)
-	s.store.On("DeleteChannelsByParentID", mock.Anything, "ch-1").Return(nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "ch-1").Return([]*db.Channel(nil), nil)
 	s.store.On("DeleteChannel", mock.Anything, "ch-1").Return(nil)
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/channels/ch-1", nil)
@@ -319,10 +321,7 @@ func (s *ServerSuite) TestDeleteChannelSuccess() {
 func (s *ServerSuite) TestDeleteChannelCleansUpContainers() {
 	s.store.On("GetChannel", mock.Anything, "ch-1").
 		Return(&db.Channel{ChannelID: "ch-1", Name: "test"}, nil)
-	s.store.On("ListChannelIDsByParentID", mock.Anything, "ch-1").Return([]string{"t-1"}, nil)
-	s.store.On("GetChannel", mock.Anything, "t-1").Return(&db.Channel{ChannelID: "t-1", ParentID: "ch-1"}, nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "t-1").Return([]*db.Channel(nil), nil)
-	s.store.On("DeleteChannelsByParentID", mock.Anything, "ch-1").Return(nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "ch-1").Return([]*db.Channel{{ChannelID: "t-1", ParentID: "ch-1"}}, nil)
 	s.store.On("DeleteChannel", mock.Anything, "ch-1").Return(nil)
 
 	reg := &mockContainerManager{
@@ -371,7 +370,7 @@ func (s *ServerSuite) TestDeleteChannelCleansUpContainers() {
 // keep-alive, and one already pending keeps its timer.
 func (s *ServerSuite) TestDeleteThreadMarksContainers() {
 	s.store.On("GetChannel", mock.Anything, "thread-1").Return((*db.Channel)(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "thread-1").Return([]*db.Channel(nil), nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "thread-1").Return([]*db.Channel(nil), nil)
 	s.threads.On("DeleteThread", mock.Anything, "thread-1").Return(nil)
 	reg := &mockContainerManager{byChannel: []*container.ContainerInfo{
 		{ContainerID: "shell-t1", ChannelID: "thread-1", Type: container.ContainerTypeShell},
@@ -399,7 +398,7 @@ func (s *ServerSuite) TestDeleteThreadMarksContainers() {
 // container that fails to go: it's logged, and the thread is still deleted.
 func (s *ServerSuite) TestDeleteThreadHiddenContainerRemoveError() {
 	s.store.On("GetChannel", mock.Anything, "thread-1").Return((*db.Channel)(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "thread-1").Return([]*db.Channel{{ChannelID: "learn-1", Kind: db.ChannelKindLearn}}, nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "thread-1").Return([]*db.Channel{{ChannelID: "learn-1", Kind: db.ChannelKindLearn}}, nil)
 	s.threads.On("DeleteThread", mock.Anything, "thread-1").Return(nil)
 	reg := &mockContainerManager{byChannel: []*container.ContainerInfo{
 		{ContainerID: "agent-l1", ChannelID: "learn-1", Type: container.ContainerTypeAgent},
@@ -417,9 +416,7 @@ func (s *ServerSuite) TestDeleteThreadHiddenContainerRemoveError() {
 func (s *ServerSuite) TestDeleteChannelChromeRemoveError() {
 	s.store.On("GetChannel", mock.Anything, "ch-1").
 		Return(&db.Channel{ChannelID: "ch-1", Name: "test"}, nil)
-	s.store.On("ListChannelIDsByParentID", mock.Anything, "ch-1").Return([]string(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "ch-1").Return([]*db.Channel(nil), nil)
-	s.store.On("DeleteChannelsByParentID", mock.Anything, "ch-1").Return(nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "ch-1").Return([]*db.Channel(nil), nil)
 	s.store.On("DeleteChannel", mock.Anything, "ch-1").Return(nil)
 
 	reg := &mockContainerManager{byChannel: []*container.ContainerInfo{}}
@@ -462,21 +459,6 @@ func (s *ServerSuite) TestDeleteChannelGetError() {
 	require.Equal(s.T(), http.StatusInternalServerError, w.Code)
 }
 
-func (s *ServerSuite) TestDeleteChannelChildrenError() {
-	s.store.On("GetChannel", mock.Anything, "ch-err").
-		Return(&db.Channel{ChannelID: "ch-err"}, nil)
-	s.store.On("ListChannelIDsByParentID", mock.Anything, "ch-err").Return([]string(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "ch-err").Return([]*db.Channel(nil), nil)
-	s.store.On("DeleteChannelsByParentID", mock.Anything, "ch-err").
-		Return(errors.New("db error"))
-
-	req := httptest.NewRequest(http.MethodDelete, "/api/channels/ch-err", nil)
-	w := httptest.NewRecorder()
-	s.mux.ServeHTTP(w, req)
-
-	require.Equal(s.T(), http.StatusInternalServerError, w.Code)
-}
-
 func (s *ServerSuite) TestDeleteChannelLockedReturnsConflict() {
 	s.store.On("GetChannel", mock.Anything, "ch-locked").
 		Return(&db.Channel{ChannelID: "ch-locked", Locked: true}, nil)
@@ -487,14 +469,13 @@ func (s *ServerSuite) TestDeleteChannelLockedReturnsConflict() {
 
 	require.Equal(s.T(), http.StatusConflict, w.Code)
 	require.Contains(s.T(), w.Body.String(), "locked")
-	// Must not progress to children or self deletion.
-	s.store.AssertNotCalled(s.T(), "DeleteChannelsByParentID", mock.Anything, "ch-locked")
+	// Must not progress to deletion.
 	s.store.AssertNotCalled(s.T(), "DeleteChannel", mock.Anything, "ch-locked")
 }
 
 func (s *ServerSuite) TestDeleteThreadLockedReturnsConflict() {
 	s.store.On("GetChannel", mock.Anything, "thread-locked").Return((*db.Channel)(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "thread-locked").Return([]*db.Channel(nil), nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "thread-locked").Return([]*db.Channel(nil), nil)
 	s.threads.On("DeleteThread", mock.Anything, "thread-locked").Return(ErrChannelLocked)
 
 	rec := s.testRequest("DELETE", "/api/threads/thread-locked", "")
@@ -508,7 +489,7 @@ func (s *ServerSuite) TestDeleteThreadLockedReturnsConflict() {
 // lose their containers.
 func (s *ServerSuite) TestDeleteThreadStopsHiddenThreads() {
 	s.store.On("GetChannel", mock.Anything, "thread-1").Return((*db.Channel)(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "thread-1").Return([]*db.Channel{
+	s.store.On("ListChannelDescendants", mock.Anything, "thread-1").Return([]*db.Channel{
 		{ChannelID: "learn-1", Kind: db.ChannelKindLearn},
 		{ChannelID: "explain-1", Kind: db.ChannelKindExplain},
 	}, nil)
@@ -611,7 +592,7 @@ func (s *ServerSuite) TestDeleteThreadRemovesMCPConfigs() {
 			if tc.learn != nil {
 				hidden = append(hidden, tc.learn)
 			}
-			s.store.On("ListHiddenThreads", mock.Anything, "t-1").Return(hidden, nil)
+			s.store.On("ListChannelDescendants", mock.Anything, "t-1").Return(hidden, nil)
 			s.threads.On("DeleteThread", mock.Anything, "t-1").Return(nil)
 
 			rec := s.testRequest("DELETE", "/api/threads/t-1", "")
@@ -781,9 +762,7 @@ func (s *ServerSuite) TestSetChannelLockedNotConfigured() {
 func (s *ServerSuite) TestDeleteChannelDeleteError() {
 	s.store.On("GetChannel", mock.Anything, "ch-err").
 		Return(&db.Channel{ChannelID: "ch-err"}, nil)
-	s.store.On("ListChannelIDsByParentID", mock.Anything, "ch-err").Return([]string(nil), nil)
-	s.store.On("ListHiddenThreads", mock.Anything, "ch-err").Return([]*db.Channel(nil), nil)
-	s.store.On("DeleteChannelsByParentID", mock.Anything, "ch-err").Return(nil)
+	s.store.On("ListChannelDescendants", mock.Anything, "ch-err").Return([]*db.Channel(nil), nil)
 	s.store.On("DeleteChannel", mock.Anything, "ch-err").
 		Return(errors.New("db error"))
 
@@ -1448,59 +1427,41 @@ func (s *ServerSuite) TestGitBranchEmptyDir() {
 }
 
 // TestDeleteChannelCleansUpThreads covers what goes with a deleted channel:
-// the channel's own learn thread (one of its threads) and its threads' learn
-// threads are stopped and their containers removed, and every one's MCP
-// config file is removed once.
+// everything under it at any depth. Its hidden threads (its own learn
+// thread and its threads') are stopped and their containers removed, its
+// other threads' containers (a task thread's under a worktree thread
+// included) are marked for removal, and every one's MCP config file is
+// removed once.
 func (s *ServerSuite) TestDeleteChannelCleansUpThreads() {
-	learnC := &db.Channel{ChannelID: "learn-c", ParentID: "ch-1", DirPath: "/p", Kind: db.ChannelKindLearn}
+	descendants := []*db.Channel{
+		{ChannelID: "t-1", ParentID: "ch-1", DirPath: "/wt"},
+		{ChannelID: "learn-c", ParentID: "ch-1", DirPath: "/p", Kind: db.ChannelKindLearn},
+		{ChannelID: "task-1", ParentID: "t-1", DirPath: "/wt"},
+		{ChannelID: "learn-t", ParentID: "task-1", DirPath: "/wt", Kind: db.ChannelKindLearn},
+	}
+	all := [][2]string{{"/p", "ch-1"}, {"/wt", "t-1"}, {"/wt", "task-1"}, {"/p", "learn-c"}, {"/wt", "learn-t"}}
 	tests := []struct {
 		name         string
-		threads      map[string]*db.Channel // looked-up threads; a missing id is gone meanwhile
 		listErr      error
-		threadErr    error // looking up t-1
-		learnErr     error // looking up t-1's learn thread
 		noCanceller  bool
 		keep         bool
 		removeErr    error
 		wantStops    []string
+		wantMarked   []string
 		wantMCPFiles [][2]string
 	}{
 		{
-			name:      "channel, threads and learn threads",
-			threads:   map[string]*db.Channel{"t-1": {ChannelID: "t-1", DirPath: "/wt"}, "learn-c": learnC},
-			wantStops: []string{"learn-c", "learn-t"},
-			wantMCPFiles: [][2]string{
-				{"/p", "ch-1"}, {"/wt", "t-1"}, {"/p", "learn-c"}, {"/wt", "learn-t"},
-			},
+			name:         "channel, threads at every depth and hidden threads",
+			wantStops:    []string{"learn-c", "learn-t"},
+			wantMarked:   []string{"t-1", "task-1"},
+			wantMCPFiles: all,
 		},
 		{
-			name:      "a failed removal is logged",
-			threads:   map[string]*db.Channel{"t-1": {ChannelID: "t-1", DirPath: "/wt"}, "learn-c": learnC},
-			removeErr: errors.New("permission denied"),
-			wantStops: []string{"learn-c", "learn-t"},
-			wantMCPFiles: [][2]string{
-				{"/p", "ch-1"}, {"/wt", "t-1"}, {"/p", "learn-c"}, {"/wt", "learn-t"},
-			},
-		},
-		{
-			name:         "a thread lookup error skips the thread",
-			threads:      map[string]*db.Channel{"learn-c": learnC},
-			threadErr:    errors.New("db error"),
-			wantStops:    []string{"learn-c"},
-			wantMCPFiles: [][2]string{{"/p", "ch-1"}, {"/p", "learn-c"}},
-		},
-		{
-			name:         "a thread gone meanwhile is skipped",
-			threads:      map[string]*db.Channel{"learn-c": learnC},
-			wantStops:    []string{"learn-c"},
-			wantMCPFiles: [][2]string{{"/p", "ch-1"}, {"/p", "learn-c"}},
-		},
-		{
-			name:         "a learn lookup error skips the learn thread",
-			threads:      map[string]*db.Channel{"t-1": {ChannelID: "t-1", DirPath: "/wt"}, "learn-c": learnC},
-			learnErr:     errors.New("db error"),
-			wantStops:    []string{"learn-c"},
-			wantMCPFiles: [][2]string{{"/p", "ch-1"}, {"/wt", "t-1"}, {"/p", "learn-c"}},
+			name:         "a failed removal is logged",
+			removeErr:    errors.New("permission denied"),
+			wantStops:    []string{"learn-c", "learn-t"},
+			wantMarked:   []string{"t-1", "task-1"},
+			wantMCPFiles: all,
 		},
 		{
 			name:         "thread listing fails",
@@ -1509,10 +1470,10 @@ func (s *ServerSuite) TestDeleteChannelCleansUpThreads() {
 		},
 		{
 			name:        "no run canceller, keep_mcp_configs",
-			threads:     map[string]*db.Channel{"t-1": {ChannelID: "t-1", DirPath: "/wt"}, "learn-c": learnC},
 			noCanceller: true,
 			keep:        true,
 			wantStops:   []string{"learn-c", "learn-t"},
+			wantMarked:  []string{"t-1", "task-1"},
 		},
 	}
 	for _, tc := range tests {
@@ -1529,18 +1490,12 @@ func (s *ServerSuite) TestDeleteChannelCleansUpThreads() {
 				removed = append(removed, [2]string{dir, id})
 				return tc.removeErr
 			}
-			var threadIDs []string
+			var under []*db.Channel
 			if tc.listErr == nil {
-				// As the store lists them: the channel's learn thread's
-				// parent is the channel.
-				threadIDs = []string{"t-1", "learn-c"}
+				under = descendants
 			}
 			s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1", DirPath: "/p"}, nil)
-			s.store.On("ListChannelIDsByParentID", mock.Anything, "ch-1").Return(threadIDs, tc.listErr)
-			s.store.On("GetChannel", mock.Anything, "t-1").Return(tc.threads["t-1"], tc.threadErr)
-			s.store.On("GetChannel", mock.Anything, "learn-c").Return(tc.threads["learn-c"], nil)
-			s.store.On("ListHiddenThreads", mock.Anything, "t-1").Return([]*db.Channel{{ChannelID: "learn-t", DirPath: "/wt", Kind: db.ChannelKindLearn}}, tc.learnErr)
-			s.store.On("DeleteChannelsByParentID", mock.Anything, "ch-1").Return(nil)
+			s.store.On("ListChannelDescendants", mock.Anything, "ch-1").Return(under, tc.listErr)
 			s.store.On("DeleteChannel", mock.Anything, "ch-1").Return(nil)
 			canceller := new(MockRunCanceller)
 			if !tc.noCanceller {
@@ -1554,6 +1509,10 @@ func (s *ServerSuite) TestDeleteChannelCleansUpThreads() {
 				reg.byChannel = append(reg.byChannel, &container.ContainerInfo{ContainerID: "agent-" + id, ChannelID: id, Type: container.ContainerTypeAgent})
 				reg.On("RemoveContainer", mock.Anything, "agent-"+id).Return(nil)
 			}
+			for _, id := range tc.wantMarked {
+				reg.byChannel = append(reg.byChannel, &container.ContainerInfo{ContainerID: "shell-" + id, ChannelID: id, Type: container.ContainerTypeShell})
+				reg.On("ScheduleRemove", "shell-"+id, mock.Anything).Return()
+			}
 			s.srv.containerRegistry = reg
 
 			rec := s.testRequest("DELETE", "/api/channels/ch-1", "")
@@ -1561,8 +1520,6 @@ func (s *ServerSuite) TestDeleteChannelCleansUpThreads() {
 			require.Equal(s.T(), http.StatusNoContent, rec.Code)
 			require.Equal(s.T(), tc.wantMCPFiles, removed)
 			canceller.AssertExpectations(s.T())
-			s.store.AssertNotCalled(s.T(), "ListHiddenThreads", mock.Anything, "ch-1")
-			s.store.AssertNotCalled(s.T(), "ListHiddenThreads", mock.Anything, "learn-c")
 			reg.AssertExpectations(s.T())
 		})
 	}

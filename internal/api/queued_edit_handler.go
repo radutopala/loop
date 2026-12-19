@@ -72,7 +72,9 @@ func (s *Server) handleReleaseQueuedHold(w http.ResponseWriter, r *http.Request)
 // handleUpdateQueuedMessage saves an edit: it replaces the queued message's
 // content, lifts the hold, tells open views about the new text, and restarts
 // the drain. The write only matches a row no run has claimed, so an edit can
-// never change a prompt the agent already received.
+// never change a prompt the agent already received. A message added to the
+// running turn is taken back from the turn and added again; one held behind
+// it gets a fresh quick reply.
 func (s *Server) handleUpdateQueuedMessage(w http.ResponseWriter, r *http.Request) {
 	if !requireConfigured(w, s.store, "queued message editing not configured") {
 		return
@@ -91,6 +93,13 @@ func (s *Server) handleUpdateQueuedMessage(w http.ResponseWriter, r *http.Reques
 	channelID := r.PathValue("id")
 	msgID := r.PathValue("msg_id")
 	updated, err := s.store.UpdateQueuedMessage(r.Context(), channelID, msgID, req.Content)
+	switch {
+	case err != nil:
+	case updated && s.queuedEditor != nil:
+		s.queuedEditor.AskHeldQuickReply(channelID, msgID, req.Content)
+	case !updated && s.queuedEditor != nil:
+		updated, err = s.queuedEditor.EditAddedMessage(r.Context(), channelID, msgID, req.Content)
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -106,9 +115,9 @@ func (s *Server) handleUpdateQueuedMessage(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// resumeQueue kicks the channel's drain when a resumer is configured.
+// resumeQueue kicks the channel's drain when a queued editor is configured.
 func (s *Server) resumeQueue(r *http.Request, channelID string) {
-	if s.queueResumer != nil {
-		s.queueResumer.ResumeChannel(r.Context(), channelID)
+	if s.queuedEditor != nil {
+		s.queuedEditor.ResumeChannel(r.Context(), channelID)
 	}
 }

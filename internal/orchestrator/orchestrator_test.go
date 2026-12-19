@@ -190,6 +190,10 @@ func (m *MockEventBroadcaster) BroadcastMessageTaken(channelID string, data even
 	m.Called(channelID, data)
 }
 
+func (m *MockEventBroadcaster) BroadcastMessageQuickReply(channelID string, data events.MessageQuickReplyData) {
+	m.Called(channelID, data)
+}
+
 func (m *MockEventBroadcaster) BroadcastMessagesRequeued(channelID string) {
 	m.Called(channelID)
 }
@@ -503,159 +507,65 @@ func (s *OrchestratorSuite) TestStopWithErrors() {
 // --- HandleChannelDelete tests ---
 
 func (s *OrchestratorSuite) TestHandleChannelDelete() {
+	errDB := errors.New("db error")
+	ch := &db.Channel{ChannelID: "ch-1", DirPath: "/work"}
+	under := []*db.Channel{
+		{ChannelID: "wt-1", DirPath: "/wt", ParentID: "ch-1"},
+		{ChannelID: "task-1", DirPath: "/wt", ParentID: "wt-1"},
+	}
 	tests := []struct {
-		name      string
-		channelID string
-		isThread  bool
-		setupMock func()
-		setupFunc func()
+		name        string
+		lookup      *db.Channel
+		lookupErr   error
+		descendants []*db.Channel
+		listErr     error
+		removeErr   error
+		keep        bool
+		deleteErr   error
+		wantRemoved []string
 	}{
 		{
-			name: "thread success", channelID: "thread-1", isThread: true,
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "thread-1").
-					Return(&db.Channel{ChannelID: "thread-1", DirPath: "/work", ParentID: "ch-1"}, nil)
-				s.store.On("DeleteChannel", s.ctx, "thread-1").Return(nil)
-			},
+			name: "removes its and its descendants' MCP configs", lookup: ch, descendants: under,
+			wantRemoved: []string{"/work:ch-1", "/wt:wt-1", "/wt:task-1"},
 		},
 		{
-			name: "thread MCP config error logs warning", channelID: "thread-1", isThread: true,
-			setupFunc: func() {
-				s.orch.removeMCPConfig = func(string, string) error { return errors.New("rm error") }
-			},
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "thread-1").
-					Return(&db.Channel{ChannelID: "thread-1", DirPath: "/work", ParentID: "ch-1"}, nil)
-				s.store.On("DeleteChannel", s.ctx, "thread-1").Return(nil)
-			},
+			name: "a failed removal is logged", lookup: ch, descendants: under, removeErr: errors.New("rm error"),
+			wantRemoved: []string{"/work:ch-1", "/wt:wt-1", "/wt:task-1"},
 		},
-		{
-			name: "thread lookup error still deletes", channelID: "thread-1", isThread: true,
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "thread-1").Return(nil, errors.New("db error"))
-				s.store.On("DeleteChannel", s.ctx, "thread-1").Return(nil)
-			},
-		},
-		{
-			name: "thread delete error", channelID: "thread-1", isThread: true,
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "thread-1").Return(nil, nil)
-				s.store.On("DeleteChannel", s.ctx, "thread-1").Return(errors.New("db error"))
-			},
-		},
-		{
-			name: "channel success", channelID: "ch-1", isThread: false,
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "ch-1").
-					Return(&db.Channel{ChannelID: "ch-1", DirPath: "/work"}, nil)
-				s.store.On("ListChannelIDsByParentID", s.ctx, "ch-1").
-					Return([]string{"t1", "t2"}, nil)
-				s.store.On("DeleteChannelsByParentID", s.ctx, "ch-1").Return(nil)
-				s.store.On("DeleteChannel", s.ctx, "ch-1").Return(nil)
-			},
-		},
-		{
-			name: "channel MCP config error logs warning", channelID: "ch-1", isThread: false,
-			setupFunc: func() {
-				s.orch.removeMCPConfig = func(string, string) error { return errors.New("rm error") }
-			},
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "ch-1").
-					Return(&db.Channel{ChannelID: "ch-1", DirPath: "/work"}, nil)
-				s.store.On("ListChannelIDsByParentID", s.ctx, "ch-1").
-					Return([]string{"t1"}, nil)
-				s.store.On("DeleteChannelsByParentID", s.ctx, "ch-1").Return(nil)
-				s.store.On("DeleteChannel", s.ctx, "ch-1").Return(nil)
-			},
-		},
-		{
-			name: "channel lookup error still deletes", channelID: "ch-1", isThread: false,
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "ch-1").Return(nil, errors.New("db error"))
-				s.store.On("DeleteChannelsByParentID", s.ctx, "ch-1").Return(nil)
-				s.store.On("DeleteChannel", s.ctx, "ch-1").Return(nil)
-			},
-		},
-		{
-			name: "channel list children error", channelID: "ch-1", isThread: false,
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "ch-1").
-					Return(&db.Channel{ChannelID: "ch-1", DirPath: "/work"}, nil)
-				s.store.On("ListChannelIDsByParentID", s.ctx, "ch-1").
-					Return(nil, errors.New("db error"))
-				s.store.On("DeleteChannelsByParentID", s.ctx, "ch-1").Return(nil)
-				s.store.On("DeleteChannel", s.ctx, "ch-1").Return(nil)
-			},
-		},
-		{
-			name: "channel children error", channelID: "ch-1", isThread: false,
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "ch-1").
-					Return(&db.Channel{ChannelID: "ch-1", DirPath: "/work"}, nil)
-				s.store.On("ListChannelIDsByParentID", s.ctx, "ch-1").
-					Return([]string{}, nil)
-				s.store.On("DeleteChannelsByParentID", s.ctx, "ch-1").Return(errors.New("db error"))
-				s.store.On("DeleteChannel", s.ctx, "ch-1").Return(nil)
-			},
-		},
-		{
-			name: "channel delete error", channelID: "ch-1", isThread: false,
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "ch-1").
-					Return(&db.Channel{ChannelID: "ch-1", DirPath: "/work"}, nil)
-				s.store.On("ListChannelIDsByParentID", s.ctx, "ch-1").
-					Return([]string{}, nil)
-				s.store.On("DeleteChannelsByParentID", s.ctx, "ch-1").Return(nil)
-				s.store.On("DeleteChannel", s.ctx, "ch-1").Return(errors.New("db error"))
-			},
-		},
-		{
-			name: "thread KeepMCPConfigs skips removal", channelID: "thread-1", isThread: true,
-			setupFunc: func() {
-				cfgKeep := s.orch.cfg.Load()
-				cfgKeep.KeepMCPConfigs = true
-				s.orch.cfg.Store(cfgKeep)
-				s.orch.removeMCPConfig = func(string, string) error {
-					s.Fail("removeMCPConfig should not be called when KeepMCPConfigs is true")
-					return nil
-				}
-			},
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "thread-1").
-					Return(&db.Channel{ChannelID: "thread-1", DirPath: "/work", ParentID: "ch-1"}, nil)
-				s.store.On("DeleteChannel", s.ctx, "thread-1").Return(nil)
-			},
-		},
-		{
-			name: "channel KeepMCPConfigs skips removal", channelID: "ch-1", isThread: false,
-			setupFunc: func() {
-				cfgKeep := s.orch.cfg.Load()
-				cfgKeep.KeepMCPConfigs = true
-				s.orch.cfg.Store(cfgKeep)
-				s.orch.removeMCPConfig = func(string, string) error {
-					s.Fail("removeMCPConfig should not be called when KeepMCPConfigs is true")
-					return nil
-				}
-			},
-			setupMock: func() {
-				s.store.On("GetChannel", s.ctx, "ch-1").
-					Return(&db.Channel{ChannelID: "ch-1", DirPath: "/work"}, nil)
-				s.store.On("DeleteChannelsByParentID", s.ctx, "ch-1").Return(nil)
-				s.store.On("DeleteChannel", s.ctx, "ch-1").Return(nil)
-			},
-		},
+		{name: "a lookup error still deletes", lookupErr: errDB},
+		{name: "a listing error removes its own config", lookup: ch, listErr: errDB, wantRemoved: []string{"/work:ch-1"}},
+		{name: "keep_mcp_configs skips removal", lookup: ch, keep: true},
+		{name: "a delete error", lookup: ch, deleteErr: errDB, wantRemoved: []string{"/work:ch-1"}},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			s.SetupTest()
-			if tc.setupFunc != nil {
-				tc.setupFunc()
+			if tc.keep {
+				cfg := s.orch.cfg.Load()
+				cfg.KeepMCPConfigs = true
+				s.orch.cfg.Store(cfg)
 			}
-			tc.setupMock()
-			s.orch.HandleChannelDelete(s.ctx, tc.channelID, tc.isThread)
+			var removed []string
+			s.orch.removeMCPConfig = func(dir, id string) error {
+				removed = append(removed, dir+":"+id)
+				return tc.removeErr
+			}
+			s.store.On("GetChannel", s.ctx, "ch-1").Return(tc.lookup, tc.lookupErr)
+			if tc.lookup != nil && !tc.keep {
+				s.store.On("ListChannelDescendants", s.ctx, "ch-1").Return(tc.descendants, tc.listErr)
+			}
+			s.store.On("DeleteChannel", s.ctx, "ch-1").Return(tc.deleteErr)
+			s.orch.HandleChannelDelete(s.ctx, "ch-1", false)
+			require.Equal(s.T(), tc.wantRemoved, removed)
 			s.store.AssertExpectations(s.T())
 		})
 	}
+}
+
+// TestDefaultRemoveMCPConfig: the default removal is bot.RemoveMCPConfig,
+// for which a channel without a dir has nothing to remove.
+func (s *OrchestratorSuite) TestDefaultRemoveMCPConfig() {
+	require.NoError(s.T(), defaultRemoveMCPConfig("", "ch-1"))
 }
 
 // --- IAmTheOwner tests ---

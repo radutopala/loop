@@ -75,7 +75,7 @@ func (s *IntegrationSuite) TestPRLookup() {
 		require.NoError(s.T(), store.SavePRLookup(ctx, id, "main", ""))
 	}
 	require.NoError(s.T(), store.DeleteChannel(ctx, "ch-1"))
-	require.NoError(s.T(), store.DeleteChannelsByParentID(ctx, "ch-3"))
+	require.NoError(s.T(), store.DeleteChannel(ctx, "th-3"))
 	require.ElementsMatch(s.T(), []string{"ch-2", "ch-3"}, slices.Collect(maps.Keys(list())))
 	var n int
 	require.NoError(s.T(), store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pr_state`).Scan(&n))

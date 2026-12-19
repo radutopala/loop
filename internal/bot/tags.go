@@ -15,6 +15,19 @@ const (
 
 type messageTagsKey struct{}
 
+type fromPersonKey struct{}
+
+// WithFromPerson returns ctx marking an incoming message as typed by a
+// person, not sent by an agent or from another channel.
+func WithFromPerson(ctx context.Context) context.Context {
+	return context.WithValue(ctx, fromPersonKey{}, true)
+}
+
+// FromPerson reports whether ctx marks its message as a person's own.
+func FromPerson(ctx context.Context) bool {
+	return ctx.Value(fromPersonKey{}) != nil
+}
+
 // WithMessageTags returns ctx carrying the tags to store on an incoming
 // message.
 func WithMessageTags(ctx context.Context, tags map[string]string) context.Context {

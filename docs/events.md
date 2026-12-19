@@ -206,6 +206,28 @@ The agent took in a message added to the turn its [live session](chat.md#live-se
 
 ---
 
+### `message.quick_reply`
+
+Claude Code gave a short quick reply to a message added to the running turn, while the message waited for the turn to take it in. Loop asks for one only for a message a person typed (no agent token and no `from_channel_id`), and not a slash command, and only when the live session's Claude Code lists `quick_reply_v1` in its capabilities. A message a person typed that is queued while the live session runs a turn gets one too, when Claude Code also lists `quick_reply_held_v1`: Loop sends that session a `set_message_waiting` control request listing every such message still waiting unanswered, each with a uuid and its text, and Claude Code answers each `quick_reply` by that uuid. The answer is stored only if the message still has that text. Saving an edit of a waiting message drops its reply and lists it again under a new uuid; deleting it sends the list without it, which stops its reply. The turn's end empties the list. Saving an edit of a message added to the turn drops its reply and asks again. The reply is stored with the message, with when it arrived (`quick_reply` and `quick_reply_at` on the timeline and queue rows); a later one replaces both. The turn reads the message as usual. The FE shows it under the message's bubble, like an agent message tagged as a quick reply, with its arrival time.
+
+**Payload schema:**
+
+```json
+{
+  "msg_id": "ask-1a2b3c4d5e6f7a8b",
+  "text": "Will do once this step is done.",
+  "at": "2026-12-19T20:40:05Z"
+}
+```
+
+| Field    | Type   | Description |
+|----------|--------|-------------|
+| `msg_id` | string | Message ID of the added message |
+| `text`   | string | The quick reply |
+| `at`     | string | When it arrived (RFC 3339) |
+
+---
+
 ### `messages.requeued`
 
 The channel's live session ended or was restarted before the agent took in one or more messages added to its turn. Those rows were turned into ordinary queued messages, which the channel now runs as turns of their own. No payload; the FE re-fetches the queue.
@@ -214,7 +236,7 @@ The channel's live session ended or was restarted before the agent took in one o
 
 ### `message.updated`
 
-A queued user message's text was edited via `PUT /api/channels/{id}/queued/{msg_id}` before it started. Emitted only when the edit was applied.
+A queued user message's text was edited via `PUT /api/channels/{id}/queued/{msg_id}` before it started, or before the running turn took it in. Emitted only when the edit was applied. The edit drops the message's quick reply; the FE clears it from the bubble.
 
 **Payload schema:**
 
@@ -1311,6 +1333,7 @@ A plugin's [composer switch](plugins.md#composer-switches) changed in a chat: th
 | `BroadcastMessageDeleted` | `message.deleted` | `MessageDeletedData` | Channel |
 | `BroadcastMessageUpdated` | `message.updated` | `MessageUpdatedData` | Channel |
 | `BroadcastMessageTaken` | `message.taken` | `MessageTakenData` | Channel |
+| `BroadcastMessageQuickReply` | `message.quick_reply` | `MessageQuickReplyData` | Channel |
 | `BroadcastMessagesRequeued` | `messages.requeued` | — | Channel |
 | `BroadcastAgentStatus` | `agent.status` | `AgentStatusEventData` | Global |
 | `BroadcastToolUse` | `tool.use` | `ToolUseEventData` | Channel |

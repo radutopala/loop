@@ -808,6 +808,13 @@ var migrations = []migration{
 	sqlMigration(`UPDATE channels SET session_id = '' WHERE fork_pending = 1`),
 	sqlMigration(`ALTER TABLE channels DROP COLUMN fork_pending`),
 	sqlMigration(`ALTER TABLE channels DROP COLUMN fork_resume_at`),
+	// A message added to a running turn keeps the uuid it was written under
+	// once taken in, and holds the short answer Claude Code gives it while it
+	// waits (quick_reply).
+	sqlMigration(`ALTER TABLE messages ADD COLUMN taken_uuid TEXT NOT NULL DEFAULT ''`),
+	sqlMigration(`ALTER TABLE messages ADD COLUMN quick_reply TEXT NOT NULL DEFAULT ''`),
+	// When the quick reply arrived, NULL while there is none.
+	sqlMigration(`ALTER TABLE messages ADD COLUMN quick_reply_at TIMESTAMP`),
 }
 
 // migrateScheduledTasksAddManualType rebuilds scheduled_tasks to widen the

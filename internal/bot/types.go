@@ -68,6 +68,9 @@ type IncomingMessage struct {
 	// channel's live session runs, which answers it in that turn. With no
 	// turn running, the message is queued as usual.
 	AddToTurn bool
+	// FromPerson is set when a person typed the message, as opposed to an
+	// agent or another channel sending it.
+	FromPerson bool
 	// CardID is set when the message is a click on an ask or plan card's
 	// button. It names the card, so a click on a card that is no longer
 	// open is dropped instead of answering a newer one.

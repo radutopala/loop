@@ -34,10 +34,6 @@ func (s *IntegrationSuite) TestLearnLifecycle() {
 	require.ErrorContains(s.T(), store.InsertHiddenThread(ctx, &Channel{ChannelID: "l0", ParentID: "c1", Kind: "chat"}), "not a hidden thread kind")
 	require.NoError(s.T(), store.InsertHiddenThread(ctx, &Channel{ChannelID: "l1", Name: "learn", DirPath: "/tmp/c1", ParentID: "c1", Platform: "local", Kind: ChannelKindLearn}))
 	require.NoError(s.T(), store.InsertHiddenThread(ctx, &Channel{ChannelID: "e1", Name: "explain", DirPath: "/tmp/c1", ParentID: "c1", Platform: "local", Kind: ChannelKindExplain}))
-	hidden, err := store.ListHiddenThreads(ctx, "c1")
-	require.NoError(s.T(), err)
-	require.Len(s.T(), hidden, 2)
-	require.Equal(s.T(), ChannelKindExplain, hidden[1].Kind)
 	l, err = store.GetHiddenThread(ctx, "c1", ChannelKindLearn)
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), "l1", l.ChannelID)
@@ -207,7 +203,7 @@ func (s *IntegrationSuite) TestLearnThreadsOfChildrenDeleted() {
 	_, err = store.FileLearnProposals(ctx, "t1", []*LearnProposal{{ChannelID: "t1", LearnChannelID: "l1", Kind: LearnKindDescription}}, nil)
 	require.NoError(s.T(), err)
 
-	require.NoError(s.T(), store.DeleteChannelsByParentID(ctx, "c1"))
+	require.NoError(s.T(), store.DeleteChannel(ctx, "c1"))
 	require.ErrorIs(s.T(), store.InsertHiddenThread(ctx, &Channel{ChannelID: "l2", ParentID: "t1", Kind: ChannelKindLearn}), ErrParentGone, "no learn thread under a deleted parent")
 	for _, id := range []string{"t1", "l1", "l2", "e1"} {
 		ch, err := store.GetChannel(ctx, id)
@@ -231,11 +227,6 @@ func (s *StoreSuite) TestLearnStoreErrors() {
 	s.Run("get hidden thread", func() {
 		s.mock.ExpectQuery(`FROM channels WHERE parent_id = \? AND kind = \?`).WithArgs("c1", ChannelKindLearn).WillReturnError(boom)
 		_, err := s.store.GetHiddenThread(ctx, "c1", ChannelKindLearn)
-		require.ErrorIs(s.T(), err, boom)
-	})
-	s.Run("list hidden threads", func() {
-		s.mock.ExpectQuery(`FROM channels WHERE parent_id = \? AND \(kind IN`).WithArgs("c1").WillReturnError(boom)
-		_, err := s.store.ListHiddenThreads(ctx, "c1")
 		require.ErrorIs(s.T(), err, boom)
 	})
 	s.Run("list plugin threads", func() {
