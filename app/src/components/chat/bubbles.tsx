@@ -420,7 +420,9 @@ export const MessageBubble = memo(function MessageBubble({
               </span>
             )}
           </div>
-          <MarkdownContent content={message.quick_reply} />
+          <div data-testid="quick-reply-content" style={styles.content}>
+            <MarkdownContent content={message.quick_reply} />
+          </div>
         </div>
       )}
     </div>

@@ -342,6 +342,10 @@ describe("MessageBubble", () => {
     const { rerender } = render(<MessageBubble message={msg({ quick_reply: "on **it**" })} />);
     expect(screen.getByTestId("quick-reply").textContent).toBe("Quick replyon it");
     expect(screen.getByTestId("quick-reply-tag").textContent).toBe("Quick reply");
+    // Set like the agent's replies, not in the larger size the person's bubble sits in.
+    const content = screen.getByTestId("quick-reply-content");
+    expect(content.style.fontSize).toBe("14px");
+    expect(content.style.lineHeight).toBe("1.6");
     // No arrival time, as on a reply stored before Loop kept one: none shown.
     expect(screen.queryByTestId("quick-reply-time")).toBeNull();
     const at = "2026-12-19T20:40:05Z";
