@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/chromedp/chromedp v0.15.1
 	github.com/stretchr/testify v1.12.1
-	github.com/tailscale/hujson v0.0.0-20261208193648-91791f591629
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	gopkg.in/yaml.v3 v3.0.1
 )
 
