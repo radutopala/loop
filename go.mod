@@ -35,7 +35,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/stretchr/testify v1.12.1
-	github.com/tailscale/hujson v0.0.0-20261208193648-91791f591629
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	gopkg.in/yaml.v3 v3.0.1
