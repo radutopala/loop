@@ -44,7 +44,9 @@ jobs:
             # Give the runners a minute to come free.
             sleep 60
             echo "Retry $i of $RETRIES"
-            gh run rerun "$RUN_ID" --failed
+            # Refused when someone re-ran it by hand during that minute: the
+            # next round waits for their attempt.
+            gh run rerun "$RUN_ID" --failed || echo "Couldn't re-run it"
             sleep 15
           done
           gh run watch "$RUN_ID" --interval 60 --exit-status > /dev/null
