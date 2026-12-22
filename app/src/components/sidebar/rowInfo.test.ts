@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PRInfo } from "../../api/git";
 import type { PRStatus } from "../../api/pr";
+import type { ScheduledTask } from "../../api/tasks";
 import type { Channel } from "../../types";
 import { rowInfoLines } from "./rowInfo";
 
@@ -103,6 +104,71 @@ describe("rowInfoLines", () => {
     ["a running agent on a locked channel", { agent_running: true, locked: true }, [{ key: "status", value: "agent running · locked" }]],
   ])("shows %s", (_, overrides, want) => {
     expect(rowInfoLines({ ...base, ...overrides })).toEqual(want);
+  });
+});
+
+describe("rowInfoLines for a task's thread", () => {
+  const now = new Date("2026-12-22T10:00:00Z");
+  const nextAt = "2026-12-22T19:20:00Z";
+  const when = new Date(nextAt).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const task = { id: 164, type: "cron", enabled: true, running: false, next_run_at: nextAt } as ScheduledTask;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each<[string, Partial<ScheduledTask>, ReturnType<typeof rowInfoLines>]>([
+    [
+      "its next run, after the tags and before the path",
+      {},
+      [
+        { key: "tags", value: "a" },
+        { key: "next", value: "in 9h 20m", detail: `(${when})` },
+        { key: "path", value: "/p" },
+      ],
+    ],
+    [
+      "that it's running, with the run after",
+      { running: true },
+      [
+        { key: "tags", value: "a" },
+        { key: "next", value: "running now", detail: `(next ${when})` },
+        { key: "path", value: "/p" },
+      ],
+    ],
+    [
+      "no next run for a turned-off task",
+      { enabled: false },
+      [
+        { key: "tags", value: "a" },
+        { key: "next", value: "none", detail: "(task turned off)" },
+        { key: "path", value: "/p" },
+      ],
+    ],
+    [
+      "no line for a manual task",
+      { type: "manual" },
+      [
+        { key: "tags", value: "a" },
+        { key: "path", value: "/p" },
+      ],
+    ],
+    [
+      "no time for a run time it can't read",
+      { next_run_at: "" },
+      [
+        { key: "tags", value: "a" },
+        { key: "next", value: "-" },
+        { key: "path", value: "/p" },
+      ],
+    ],
+  ])("shows %s", (_, overrides, want) => {
+    expect(rowInfoLines({ ...base, dir_path: "/p", tags: ["a"] }, null, null, { ...task, ...overrides })).toEqual(want);
   });
 });
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { API, type FetchMock, fail, json, sent, stubFetch } from "../test/hooks-c-api-fetch";
-import { createTask, deleteTask, fetchAllTasks, fetchTaskRuns, fetchTasks, runTaskNow, updateTask } from "./tasks";
+import { createTask, deleteTask, fetchAllTasks, fetchTask, fetchTaskRuns, fetchTasks, runTaskNow, updateTask } from "./tasks";
 
 let fetchMock: FetchMock;
 
@@ -18,6 +18,12 @@ describe("tasks", () => {
     fetchMock.mockResolvedValue(json([{ id: 1 }]));
     await expect(fetchTasks("c 1")).resolves.toEqual([{ id: 1 }]);
     expect(sent(fetchMock).url).toBe(`${API}/api/tasks?channel_id=c%201`);
+  });
+
+  it("fetches one task", async () => {
+    fetchMock.mockResolvedValue(json({ id: 3 }));
+    await expect(fetchTask(3)).resolves.toEqual({ id: 3 });
+    expect(sent(fetchMock).url).toBe(`${API}/api/tasks/3`);
   });
 
   it("lists every local task", async () => {
@@ -70,6 +76,7 @@ describe("tasks", () => {
 
   it.each([
     ["fetchTasks", () => fetchTasks("c1"), "Failed to fetch tasks: boom"],
+    ["fetchTask", () => fetchTask(1), "Failed to fetch task: boom"],
     ["fetchAllTasks", () => fetchAllTasks(), "Failed to fetch tasks: boom"],
     ["createTask", () => createTask({ channel_id: "c", schedule: "", type: "once", prompt: "" }), "Failed to create task: boom"],
     ["updateTask", () => updateTask(1, {}), "Failed to update task: boom"],

@@ -42,6 +42,12 @@ export async function fetchTasks(channelId: string): Promise<ScheduledTask[]> {
   return res.json();
 }
 
+export async function fetchTask(taskId: number): Promise<ScheduledTask> {
+  const res = await apiFetch(`${getApiUrl()}/api/tasks/${taskId}`);
+  if (!res.ok) throw new Error(`Failed to fetch task: ${res.statusText}`);
+  return res.json();
+}
+
 export async function fetchAllTasks(): Promise<ScheduledTask[]> {
   const res = await apiFetch(`${getApiUrl()}/api/tasks?platform=local`);
   if (!res.ok) throw new Error(`Failed to fetch tasks: ${res.statusText}`);

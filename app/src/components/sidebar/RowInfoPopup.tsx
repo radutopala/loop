@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, type RefObject } from "react";
 import { useChannelPR, useChannelPRStatus } from "../../hooks/useChannelPR";
+import { useTask } from "../../hooks/useTask";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import type { Channel } from "../../types";
@@ -8,7 +9,7 @@ import { InfoPopup, infoBorder } from "./InfoPopup";
 import { type RowInfoLine, rowInfoLines } from "./rowInfo";
 import { sessionName } from "./sessions";
 
-const PR_LOOKUP_DELAY_MS = 250;
+const LOOKUP_DELAY_MS = 250;
 
 interface RowInfoPopupProps {
   channel: Channel;
@@ -20,17 +21,19 @@ interface RowInfoPopupProps {
 
 /**
  * RowInfoPopup shows a sidebar row's full name, description, ticket, tags,
- * directory, git state, PR and agent settings beside it as soon as the pointer is
- * on the row. A click, drag or scroll hides it until the pointer comes back.
+ * its task's next run, directory, git state, PR and agent settings beside it
+ * as soon as the pointer is on the row. A click, drag or scroll hides it until the pointer comes back.
  */
 export function RowInfoPopup({ channel, anchorRef, hovered }: RowInfoPopupProps) {
   const { colors } = useTheme();
   // Looked up only once the pointer rests on the row: each lookup can run gh for
   // seconds, and crossing the sidebar on the way to a chat passes many rows.
-  const { pr, refreshing } = useChannelPR(channel.id, channel.branch, channel.saved_pr, hovered, PR_LOOKUP_DELAY_MS);
+  const { pr, refreshing } = useChannelPR(channel.id, channel.branch, channel.saved_pr, hovered, LOOKUP_DELAY_MS);
   // The watcher's status, only for a row with a PR/MR pill to explain.
   const status = useChannelPRStatus(channel.id, hovered && (!!channel.pr_attention || (channel.unresolved_threads ?? 0) > 0));
-  const lines = rowInfoLines(channel, pr, status);
+  // A task's thread shows when the task runs next, read fresh on each hover.
+  const task = useTask(channel.task_id, hovered, LOOKUP_DELAY_MS);
+  const lines = rowInfoLines(channel, pr, status, task);
   const description = channel.description?.trim();
 
   const border = infoBorder(colors);
@@ -98,6 +101,12 @@ const ICONS: Record<RowInfoLine["key"], ReactNode> = {
     <>
       <path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z" />
       <circle cx="7" cy="7" r="1.5" />
+    </>
+  ),
+  next: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
     </>
   ),
   path: <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z" />,
