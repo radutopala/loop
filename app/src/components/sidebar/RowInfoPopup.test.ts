@@ -4,16 +4,19 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchPR, type PRInfo } from "../../api/git";
 import { getPRStatus } from "../../api/pr";
+import { fetchTask, type ScheduledTask } from "../../api/tasks";
 import type { Channel } from "../../types";
 import { RowInfoPopup } from "./RowInfoPopup";
 
 vi.mock("../../api/git", () => ({ fetchPR: vi.fn() }));
 vi.mock("../../api/pr", () => ({ getPRStatus: vi.fn() }));
+vi.mock("../../api/tasks", () => ({ fetchTask: vi.fn() }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const lookup = vi.mocked(fetchPR);
 const statusLookup = vi.mocked(getPRStatus);
+const taskLookup = vi.mocked(fetchTask);
 const channel = { id: "row", name: "row", branch: "feature" } as Channel;
 
 describe("RowInfoPopup's PR lookup", () => {
@@ -32,6 +35,7 @@ describe("RowInfoPopup's PR lookup", () => {
     lookup.mockReset();
     statusLookup.mockReset();
     statusLookup.mockResolvedValue(null);
+    taskLookup.mockReset();
     lookup.mockResolvedValue({ present: true, pr: { number: 42, state: "OPEN" } as PRInfo });
     root = createRoot(document.body.appendChild(document.createElement("div")));
   });
@@ -134,5 +138,52 @@ describe("RowInfoPopup's PR lookup", () => {
     hover(true, { ...channel, unresolved_threads: 1 } as Channel);
     await wait(0);
     expect(statusLookup).toHaveBeenCalledWith("row");
+  });
+
+  describe("for a task's thread", () => {
+    const thread = { ...channel, task_id: 164 } as Channel;
+    const task = { id: 164, type: "cron", enabled: true, running: true, next_run_at: "2026-12-23T09:00:00Z" } as ScheduledTask;
+
+    it("shows when the task runs next, read once the pointer has rested", async () => {
+      taskLookup.mockResolvedValue(task);
+      hover(true, thread);
+      expect(shown("next")).toBeUndefined();
+      await wait(249);
+      expect(taskLookup).not.toHaveBeenCalled();
+      await wait(1);
+      expect(taskLookup).toHaveBeenCalledWith(164);
+      expect(shown("next")).toBe("running now");
+      expect(testId("sidebar-row-info-next-detail")?.textContent).toMatch(/^ \(next .+\)$/);
+    });
+
+    it("reads nothing for a thread without a task", async () => {
+      hover(true);
+      await wait(250);
+      expect(taskLookup).not.toHaveBeenCalled();
+      expect(shown("next")).toBeUndefined();
+    });
+
+    it("shows no next run when the lookup fails", async () => {
+      taskLookup.mockRejectedValue(new Error("gone"));
+      hover(true, thread);
+      await wait(250);
+      expect(shown("next")).toBeUndefined();
+      expect(shown("branch")).toBe("feature");
+    });
+
+    it("drops a task that arrives after the pointer left, and reads it again on the next hover", async () => {
+      let answer = (_: ScheduledTask) => {};
+      taskLookup.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      hover(true, thread);
+      await wait(250);
+      hover(false, thread);
+      await act(async () => answer(task));
+      taskLookup.mockResolvedValue({ ...task, running: false, enabled: false });
+      hover(true, thread);
+      expect(shown("next")).toBeUndefined();
+      await wait(250);
+      expect(taskLookup).toHaveBeenCalledTimes(2);
+      expect(shown("next")).toBe("none");
+    });
   });
 });
