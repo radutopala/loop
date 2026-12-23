@@ -137,3 +137,40 @@ func (s *ProfileIntegrationSuite) TestImportedCookieSurvivesContainerRemoval() {
 	require.Contains(s.T(), s.cookieRoundTrip(`document.cookie`), "loopimported=from-host-browser")
 	s.tearDownSidecar()
 }
+
+// TestCloseBrowserAfterFirstTabClosed covers a client whose own tab is gone:
+// Chrome must still be asked to quit, and still write the profile out.
+func (s *ProfileIntegrationSuite) TestCloseBrowserAfterFirstTabClosed() {
+	ctx := context.Background()
+	require.NoError(s.T(), s.provider.EnsureBrowser(ctx, s.channelID, ""))
+
+	client := dialCDP(s.T(), s.provider.GetCDPEndpoint(s.channelID))
+	require.NoError(s.T(), client.SetCookies(ctx, []Cookie{{
+		Domain:  "127.0.0.1",
+		Name:    "looptabclosed",
+		Value:   "kept",
+		Path:    "/",
+		Expires: time.Now().Add(time.Hour).Unix(),
+	}}))
+	_, err := client.NewTab(ctx, "about:blank")
+	require.NoError(s.T(), err)
+	require.NoError(s.T(), client.CloseTab(ctx, client.TargetID()))
+	time.Sleep(500 * time.Millisecond)
+
+	done := make(chan error, 1)
+	go func() { done <- client.CloseBrowser(ctx) }()
+	select {
+	case err := <-done:
+		require.NoError(s.T(), err)
+	case <-time.After(15 * time.Second):
+		require.Fail(s.T(), "CloseBrowser did not return")
+	}
+	client.Close()
+
+	containerID, _ := s.provider.StopBrowser(ctx, s.channelID)
+	require.NotEmpty(s.T(), containerID)
+	require.NoError(s.T(), s.api.ContainerRemove(ctx, containerID, containertypes.RemoveOptions{Force: true}))
+
+	require.Contains(s.T(), s.cookieRoundTrip(`document.cookie`), "looptabclosed=kept")
+	s.tearDownSidecar()
+}
