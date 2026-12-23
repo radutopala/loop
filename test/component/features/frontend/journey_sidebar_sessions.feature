@@ -194,3 +194,22 @@ Feature: Recent sessions in the sidebar
     Then I wait up to "5s" for text "bdd-search-fields" to disappear
     When I clear and type "main" into "input[placeholder='Search...']"
     Then I wait for text "bdd-search-fields" to appear
+
+  @sidebar-search-id
+  Scenario: The search finds a channel and a thread by ID
+    Given I set up a test channel via API for git repo "bdd-search-id"
+    And I create a thread "search-id-thread" under the current channel via API
+    And I open the app in a browser
+    And I wait for text "search-id-thread" to appear
+
+    When I type "zz-no-match" into "input[placeholder='Search...']"
+    Then I wait up to "5s" for text "bdd-search-id" to disappear
+    When I clear and type "{channel_id}" into "input[placeholder='Search...']"
+    Then I wait for text "bdd-search-id" to appear
+
+    When I clear and type "zz-no-match" into "input[placeholder='Search...']"
+    Then I wait up to "5s" for text "bdd-search-id" to disappear
+    When I clear and type "{thread_id}" into "input[placeholder='Search...']"
+    Then I wait for text "search-id-thread" to appear
+    # Under the channel it's in.
+    And the page should contain text "bdd-search-id"

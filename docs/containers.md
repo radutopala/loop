@@ -370,6 +370,8 @@ A channel's [live session](chat.md#live-sessions) runs in an agent container lik
 
 ## Container Registry
 
+The desktop app's **Containers** panel (sidebar footer) lists the registry's containers. Each card names the channel, thread, worktree thread or task thread the container belongs to, with its sidebar icon and the channel it's in; click the name to open it. A side chat's or a hidden thread's container opens the session it belongs to.
+
 The `ContainerRegistry` is a centralized, in-memory registry that tracks all Docker containers (agent, shell, chrome) throughout their lifecycle. It serves as the single source of truth for container state and is the entry point for all container lookups.
 
 ### Lifecycle States

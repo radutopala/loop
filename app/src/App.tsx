@@ -1000,6 +1000,11 @@ function AppInner() {
                 onToggleSidebar={() => setSidebarOpen((v) => !v)}
                 onOpenPalette={() => setPaletteOpen(true)}
                 onClose={() => closePanel("containers")}
+                channels={channels}
+                onSelectChannel={(id) => {
+                  closePanel("containers");
+                  handleSelect(id);
+                }}
               />
             )}
             {tasksOpen && (
@@ -1039,6 +1044,11 @@ function AppInner() {
                 onToggleSidebar={() => setSidebarOpen((v) => !v)}
                 onOpenPalette={() => setPaletteOpen(true)}
                 onClose={() => closePanel("containers")}
+                channels={channels}
+                onSelectChannel={(id) => {
+                  closePanel("containers");
+                  handleSelect(id);
+                }}
               />
             ) : tasksOpen ? (
               <GlobalTasksPanel

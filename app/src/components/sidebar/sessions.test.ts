@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Channel } from "../../types";
-import { activeSessions, isSearching, isTaskThread, matchesSearch, parseSearch, RECENT_WINDOW_MS, recentSessions, relativeTime, sessionContext, sessionName } from "./sessions";
+import { activeSessions, isSearching, isTaskThread, matchesId, matchesSearch, parseSearch, RECENT_WINDOW_MS, recentSessions, relativeTime, sessionContext, sessionName } from "./sessions";
 
 function ch(id: string, over: Partial<Channel> = {}): Channel {
   return {
@@ -100,6 +100,18 @@ describe("matchesSearch", () => {
     ["tag:ap", false],
   ])("with tags, %j matches: %s", (query, want) => {
     expect(matchesSearch({ ...thread, tags: ["api", "web"] }, query)).toBe(want);
+  });
+
+  it.each([
+    ["0123456789ab", true],
+    ["012345", true],
+    ["01234", false],
+    ["6789ab", false],
+    ["0123456789abc", false],
+  ])("matches an ID by at least its first 6 characters: %j", (query, want) => {
+    const session = ch("0123456789AB", { name: "web" });
+    expect(matchesId(session, query)).toBe(want);
+    expect(matchesSearch(session, query)).toBe(want);
   });
 
   it("needs the tags on a session without any", () => {

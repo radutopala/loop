@@ -20,7 +20,7 @@ import { RenameThreadDialog } from "./RenameThreadDialog";
 import { type SectionKey, SectionTabs, SessionSections } from "./SessionSections";
 import { SidebarFooter } from "./SidebarFooter";
 import { SidebarHeader } from "./SidebarHeader";
-import { activeSessions, isSearching, isTaskThread, matchesSearch, parseSearch, recentSessions, sessionContext } from "./sessions";
+import { activeSessions, isSearching, isTaskThread, matchesId, matchesSearch, parseSearch, recentSessions, sessionContext } from "./sessions";
 import { SIDEBAR_MIN_WIDTH, savedSidebarWidth } from "./sidebarWidth";
 import { TagsDialog } from "./TagsDialog";
 import { TicketDialog } from "./TicketDialog";
@@ -451,9 +451,16 @@ export function Sidebar({
   const byId = new Map(channels.map((c) => [c.id, c]));
   const isRunning = (id: string) => !!byId.get(id)?.agent_running || !!byId.get(id)?.review_running || !!isRunningMapRef?.current?.has(id);
   const pillsFor = (id: string): PillKind[] => pills.filter((p) => pillsRef?.current?.get(p.kind)?.has(id)).map((p) => p.kind);
+  // A session searched by its ID shows even as a hidden task thread, along
+  // with the threads it's in.
+  const foundById = new Set<string>();
+  for (const c of channels) {
+    if (!matchesId(c, query)) continue;
+    for (let at: Channel | undefined = c; at && !foundById.has(at.id); at = byId.get(at.parent_id)) foundById.add(at.id);
+  }
   // Hidden task threads take their sub-threads with them; one that's running
   // or waiting on you stays. Each tab has its own filter.
-  const hidden = (c: Channel, section: SectionKey) => hideTasks[section] && isTaskThread(c) && !isRunning(c.id) && pillsFor(c.id).length === 0;
+  const hidden = (c: Channel, section: SectionKey) => hideTasks[section] && isTaskThread(c) && !foundById.has(c.id) && !isRunning(c.id) && pillsFor(c.id).length === 0;
   const lit = (id: string) => pillsFor(id).length > 0;
   // Only a pill that holds an agent or review puts a session on top of Recent.
   const held = (id: string) => pills.some((p) => p.blocking && pillsRef?.current?.get(p.kind)?.has(id));

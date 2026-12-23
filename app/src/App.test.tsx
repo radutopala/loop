@@ -985,8 +985,13 @@ describe("panels", () => {
     expect(sidebar().collapsed).toBe(true);
   });
 
-  it("selects a channel from the tasks and workflows panels", async () => {
+  it("selects a channel from the containers, tasks and workflows panels", async () => {
     await renderWithDm();
+    act(() => sidebar().onOpenContainers());
+    expect(props(ContainersPanel).channels).toEqual(sidebar().channels);
+    act(() => props(ContainersPanel).onSelectChannel("wt"));
+    expect(screen.queryByTestId("containers")).toBeNull();
+    expect(workspace().channelId).toBe("wt");
     act(() => sidebar().onOpenTasks());
     act(() => props(GlobalTasksPanel).onSelectChannel("proj"));
     expect(screen.queryByTestId("tasks")).toBeNull();
@@ -1018,6 +1023,10 @@ describe("panels", () => {
       act(() => props(component).onClose());
       expect(screen.queryByTestId(testId)).toBeNull();
     }
+    act(() => sidebar().onOpenContainers());
+    act(() => props(ContainersPanel).onSelectChannel("proj"));
+    expect(workspace().channelId).toBe("proj");
+    act(() => sidebar().onSelect(null));
     act(() => sidebar().onOpenTasks());
     act(() => props(GlobalTasksPanel).onSelectChannel("proj"));
     expect(workspace().channelId).toBe("proj");
