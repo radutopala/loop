@@ -1,6 +1,6 @@
 # The browser image's base: Chromium and what it needs, which chrome.Dockerfile
 # starts FROM as loop-chrome-base. CI publishes it to GHCR for amd64 and arm64
-# with each release and weekly, tagged by this file's hash, and Loop pulls the
+# weekly, tagged by this file's hash, and Loop pulls the
 # tag that matches its own copy. When that pull fails, or this file was edited
 # so no published tag matches, Loop builds it here instead.
 FROM alpine:latest

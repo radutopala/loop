@@ -227,8 +227,10 @@ with a different loop version — so upgrading loop also pulls in the current
 Chromium instead of freezing whatever Alpine shipped on the day of first install.
 
 Chromium comes from a [base image](containers.md#the-base-images) that CI builds
-fresh with every release and weekly. A rebuild pulls it, then adds your CA, if
-any, and the entrypoint. When the pull fails, Loop builds the base itself from
+fresh weekly. A release keeps the last one, unless it's more than 8 days old or
+`chrome-base.Dockerfile` changed, so an update only downloads Chromium when there
+is a newer image. A rebuild pulls it, then adds your CA, if any, and the
+entrypoint. When the pull fails, Loop builds the base itself from
 `chrome-base.Dockerfile` with `docker build --pull --no-cache`. Both flags are
 required: `apk add --no-cache` only keeps apk's index out of the layer, and Alpine
 ships Chromium patches into the branch repo without always republishing its own

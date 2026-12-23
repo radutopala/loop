@@ -9,7 +9,8 @@ name: Base images
 #
 # The agent's toolchain is published on its own too. A release puts its loop on
 # the last one instead of building another, so an update only downloads the
-# layer that changed.
+# layer that changed. The browser's image has no loop in it, so a release keeps
+# the last one as it is.
 on:
   workflow_call:
     inputs:
@@ -43,12 +44,17 @@ jobs:
   # the tags Loop pulls.
   plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     outputs:
       ref: ${{ steps.plan.outputs.ref }}
       version: ${{ steps.plan.outputs.version }}
       hash: ${{ steps.hash.outputs.agent }}
       chrome_hash: ${{ steps.hash.outputs.chrome }}
       publish: ${{ inputs.tag != '' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
+      keep_chrome: ${{ steps.chrome.outputs.keep }}
+      images: ${{ steps.images.outputs.images }}
     steps:
       - name: Pick the release
         id: plan
@@ -80,6 +86,53 @@ jobs:
           CHROME=$(sha256sum chrome-base.Dockerfile | cut -c1-12)
           echo "agent=$AGENT" >> "$GITHUB_OUTPUT"
           echo "chrome=$CHROME" >> "$GITHUB_OUTPUT"
+      - name: Log in to GitHub Container Registry
+        if: inputs.tag != '' || github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The same rules as for the toolchain below: signed by this workflow, for
+      # the same Dockerfile, and not older than the weekly run leaves it.
+      - name: Look for a published Chromium to keep
+        id: chrome
+        if: inputs.tag != '' || github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HASH: ${{ steps.hash.outputs.chrome }}
+          IMAGE: ghcr.io/radutopala/loop/chrome-base
+        run: |
+          keep() {
+            DIGEST=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${IMAGE}:df-${HASH}") || return 1
+            gh attestation verify "oci://${IMAGE}@${DIGEST}" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
+              --cert-identity-regex "^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/base-images\.yaml@refs/(heads/main|tags/v[0-9.]+)$" || return 1
+            CREATED=$(docker buildx imagetools inspect --format '{{json .Image}}' "${IMAGE}@${DIGEST}" | jq -er '[.[].created] | min') || return 1
+            if [ "$(date -d "$CREATED" +%s)" -lt "$(date -d '8 days ago' +%s)" ]; then
+              echo "Chromium's image is from $CREATED, which is too old"
+              return 1
+            fi
+          }
+          if keep; then
+            echo "keep=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Building Chromium's image instead"
+          fi
+      # The agent's gets the release's own tag, and the one without a version
+      # that development builds pull.
+      - name: List the images to publish
+        id: images
+        env:
+          AGENT: ${{ steps.hash.outputs.agent }}
+          CHROME: ${{ steps.hash.outputs.chrome }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          KEEP_CHROME: ${{ steps.chrome.outputs.keep }}
+        run: |
+          IMAGES=$(jq -cn '[
+            {image: "ghcr.io/radutopala/loop/agent-base", tag: "df-\(env.AGENT)-\(env.VERSION)", extra_tag: "df-\(env.AGENT)"},
+            (if env.KEEP_CHROME == "true" then empty else {image: "ghcr.io/radutopala/loop/chrome-base", tag: "df-\(env.CHROME)"} end)
+          ]')
+          echo "images=$IMAGES" >> "$GITHUB_OUTPUT"
 
   # Builds natively on each architecture.
   agent:
@@ -184,9 +237,10 @@ jobs:
           docker tag loop-agent-base:latest "${IMAGE}:df-${HASH}-${VERSION}-${ARCH}"
           docker push "${IMAGE}:df-${HASH}-${VERSION}-${ARCH}"
 
-  # Always a fresh build: its point is the current Chromium.
+  # Always a fresh build when it runs: its point is the current Chromium.
   chrome:
     needs: plan
+    if: needs.plan.outputs.keep_chrome != 'true'
     strategy:
       matrix:
         include:
@@ -227,20 +281,16 @@ jobs:
           docker push "${IMAGE}:df-${HASH}-${ARCH}"
 
   # Joins the per-arch images into one multi-arch image and signs where it was
-  # built. The agent's gets the release's own tag, and the one without a
-  # version that development builds pull.
+  # built. Chromium's job is skipped when its published image is kept.
   publish:
     needs: [plan, agent, chrome]
-    if: needs.plan.outputs.publish == 'true'
+    if: >-
+      !cancelled() && needs.plan.outputs.publish == 'true' && needs.agent.result == 'success' &&
+      (needs.chrome.result == 'success' || needs.plan.outputs.keep_chrome == 'true')
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - image: ghcr.io/radutopala/loop/agent-base
-            tag: df-${{ needs.plan.outputs.hash }}-${{ needs.plan.outputs.version }}
-            extra_tag: df-${{ needs.plan.outputs.hash }}
-          - image: ghcr.io/radutopala/loop/chrome-base
-            tag: df-${{ needs.plan.outputs.chrome_hash }}
+        include: ${{ fromJSON(needs.plan.outputs.images) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
