@@ -2212,6 +2212,7 @@ Serve a file's raw bytes by path. The editor's HTML preview uses this as the `<b
 
 **Behavior notes:**
 - Responses carry `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox allow-scripts`, so a page opened directly from this route runs in an opaque origin and can't call the API with the app's origin.
+- Responses carry `Cache-Control: no-cache` and an `ETag` from the file's modification time and size, so a browser checks for a newer file before showing its copy.
 - Path validation matches the other file routes: absolute paths, `..` traversal and symlink escapes are rejected.
 
 **Errors:** `400` if the root index or path is invalid, or the path is a directory. `404` if file not found.

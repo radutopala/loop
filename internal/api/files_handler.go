@@ -746,6 +746,11 @@ func (s *Server) handleRawFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts")
+	// Without these the browser may show an old copy of a file that has changed
+	// since. The ETag tells apart two writes within the same second, which
+	// Last-Modified can't.
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, info.ModTime().UnixNano(), info.Size()))
 	http.ServeContent(w, r, filepath.Base(absPath), info.ModTime(), f)
 }
 

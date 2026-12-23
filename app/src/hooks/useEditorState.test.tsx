@@ -118,6 +118,8 @@ describe("useEditorState", () => {
       return 1;
     });
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Media URLs are versioned from the time the pane opened.
+    vi.spyOn(Date, "now").mockReturnValue(0);
     vi.mocked(fetchRoots).mockResolvedValue(ROOTS);
     vi.mocked(fetchFiles).mockResolvedValue([]);
     vi.mocked(fetchFileContent).mockResolvedValue({ content: "disk", binary: false });
@@ -1898,8 +1900,36 @@ describe("useEditorState", () => {
       expect(buildFileUrl).not.toHaveBeenCalled();
       act(() => watchSocket().receive(fileChange("b.png")));
       await flush();
-      expect(buildFileUrl).toHaveBeenCalledWith(CH, "b.png", 0, 1);
-      expect(result.current.imageURL).toBe("url:0:b.png?t=1");
+      expect(buildFileUrl).toHaveBeenCalledWith(CH, "b.png", 0, 2);
+      expect(result.current.imageURL).toBe("url:0:b.png?t=2");
+    });
+
+    it("loads a media file changed in the background afresh when its tab is shown", async () => {
+      const { result } = await mount();
+      act(() => result.current.promoteFile("0:doc.pdf"));
+      await flush();
+      expect(result.current.imageURL).toBe("url:0:doc.pdf?t=0");
+      act(() => result.current.promoteFile("0:b.png"));
+      act(() => watchSocket().receive(fileChange("doc.pdf")));
+      act(() => result.current.switchToTab("0:doc.pdf"));
+      await flush();
+      expect(result.current.imageURL).toBe("url:0:doc.pdf?t=1");
+    });
+
+    it("doesn't reuse an earlier pane's media URLs when reopened", async () => {
+      const first = await mount();
+      act(() => first.result.current.promoteFile("0:doc.pdf"));
+      await flush();
+      act(() => watchSocket().receive(fileChange("doc.pdf")));
+      await flush();
+      expect(first.result.current.imageURL).toBe("url:0:doc.pdf?t=1");
+      first.unmount();
+
+      vi.mocked(Date.now).mockReturnValue(5000);
+      const { result } = await mount();
+      act(() => result.current.switchToTab("0:doc.pdf"));
+      await flush();
+      expect(result.current.imageURL).toBe("url:0:doc.pdf?t=5000");
     });
 
     it("re-reads the open file on focus", async () => {

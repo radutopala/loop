@@ -2010,6 +2010,41 @@ func (s *ServerSuite) TestRawFile_ServesByPath() {
 	}
 }
 
+// A browser holding a copy must ask again, and get the new bytes even when the
+// rewrite kept the size and landed within the same second.
+func (s *ServerSuite) TestRawFile_RevalidatesAfterRewrite() {
+	tmpDir := s.T().TempDir()
+	file := filepath.Join(tmpDir, "doc.pdf")
+	mtime := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	write := func(data string, at time.Time) {
+		require.NoError(s.T(), os.WriteFile(file, []byte(data), 0o644))
+		require.NoError(s.T(), os.Chtimes(file, at, at))
+	}
+	s.store.On("GetChannel", mock.Anything, "ch-1").
+		Return(&db.Channel{ChannelID: "ch-1", DirPath: tmpDir}, nil)
+	get := func(etag string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "/api/channels/ch-1/raw/0/doc.pdf", nil)
+		req.RemoteAddr = "127.0.0.1:0"
+		req.Header.Set("If-None-Match", etag)
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	write("build-1", mtime)
+	first := get("")
+	require.Equal(s.T(), http.StatusOK, first.Code)
+	require.Equal(s.T(), "no-cache", first.Header().Get("Cache-Control"))
+	etag := first.Header().Get("ETag")
+	require.NotEmpty(s.T(), etag)
+	require.Equal(s.T(), http.StatusNotModified, get(etag).Code)
+
+	write("build-2", mtime.Add(time.Millisecond))
+	second := get(etag)
+	require.Equal(s.T(), http.StatusOK, second.Code)
+	require.Equal(s.T(), "build-2", second.Body.String())
+}
+
 func (s *ServerSuite) TestRawFile_RangeRequest() {
 	tmpDir := s.T().TempDir()
 	require.NoError(s.T(), os.WriteFile(filepath.Join(tmpDir, "a.txt"), []byte("0123456789"), 0o644))
