@@ -948,7 +948,12 @@ func (s *CDPSuite) TestSetDownloadDirError() {
 
 func (s *CDPSuite) TestCloseBrowser() {
 	var ran int
+	clientCtx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	s.client.ctx = clientCtx
 	s.setRunFn(func(ctx context.Context, actions ...chromedp.Action) error {
+		// A tab of its own: the client's may have been closed already.
+		require.NotSame(s.T(), chromedp.FromContext(s.client.ctx), chromedp.FromContext(ctx))
 		for _, a := range actions {
 			ran++
 			// No executor on this context, so the command errors out — running it
@@ -964,4 +969,15 @@ func (s *CDPSuite) TestCloseBrowser() {
 func (s *CDPSuite) TestCloseBrowserError() {
 	s.setRunFn(func(_ context.Context, _ ...chromedp.Action) error { return errors.New("connection gone") })
 	require.Error(s.T(), s.client.CloseBrowser(context.Background()))
+}
+
+func (s *CDPSuite) TestCloseBrowserTimesOut() {
+	s.client.commandTimeout = 10 * time.Millisecond
+	release := make(chan struct{})
+	defer close(release)
+	s.setRunFn(func(_ context.Context, _ ...chromedp.Action) error {
+		<-release
+		return nil
+	})
+	require.ErrorContains(s.T(), s.client.CloseBrowser(context.Background()), "timed out")
 }

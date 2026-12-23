@@ -614,10 +614,19 @@ func (c *CDPClient) Alive() bool {
 // neither: SIGTERM makes it exit without flushing. A sign-in performed seconds
 // before the sidecar is stopped would be lost, which is exactly what the
 // persistent profile exists to prevent.
+//
+// The request goes out from a blank tab opened for it. Sent on the client's own
+// tab it would never be answered once that tab had been closed, and chromedp
+// refuses to send it on the browser session. It is bounded, so a Chrome that
+// does not answer cannot keep its container from being stopped.
 func (c *CDPClient) CloseBrowser(ctx context.Context) error {
-	return c.runFn(c.ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		return cdpbrowser.Close().Do(ctx)
-	}))
+	return runBoundedFor(ctx, c.commandDeadline(), func() error {
+		tabCtx, cancel := chromedp.NewContext(c.ctx)
+		defer cancel()
+		return c.runFn(tabCtx, chromedp.ActionFunc(func(ctx context.Context) error {
+			return cdpbrowser.Close().Do(ctx)
+		}))
+	})
 }
 
 // SetDownloadDir has Chrome save downloads into dir, under the name the site
