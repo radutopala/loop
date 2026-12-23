@@ -22,12 +22,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go generate ./internal/readme/ && \
     go build -o /loop ./cmd/loop
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    go install github.com/radutopala/ticket/cmd/tk@latest
 
-# The toolchain comes from internal/container/image/base.Dockerfile, shared
-# with the release image: `make docker-build` pulls or builds it first.
+# The toolchain and tk come from internal/container/image/base.Dockerfile,
+# shared with the release image: `make docker-build` pulls or builds it first.
 FROM loop-agent-base:latest
 COPY internal/container/image/corporate-ca.pe[m] /usr/local/share/ca-certificates/corporate-ca.crt
 RUN update-ca-certificates
@@ -45,8 +42,8 @@ ARG CLAUDE_VERSION=latest
 LABEL loop.version="${LOOP_VERSION}" \
       loop.claude_version="${CLAUDE_VERSION}"
 RUN curl -fsSL https://claude.ai/install.sh | bash && cp -L ~/.local/bin/claude /usr/local/bin/claude && rm -rf ~/.local/share/claude ~/.local/bin/claude
+# Over the released one the base has.
 COPY --from=builder /loop /usr/local/bin/loop
-COPY --from=builder /go/bin/tk /usr/local/bin/tk
 COPY internal/container/image/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY internal/container/image/agent-bashrc /etc/loop/bashrc
 RUN chmod +x /usr/local/bin/entrypoint.sh

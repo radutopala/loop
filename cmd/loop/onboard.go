@@ -115,6 +115,9 @@ func (a *app) onboardGlobal(force bool, ownerID string) error {
 	if err := a.sys.WriteFile(filepath.Join(containerDir, "chrome.Dockerfile"), containerimage.ChromeDockerfile, 0644); err != nil {
 		return fmt.Errorf("writing chrome Dockerfile: %w", err)
 	}
+	if err := a.sys.WriteFile(filepath.Join(containerDir, "chrome-base.Dockerfile"), containerimage.ChromeBaseDockerfile, 0644); err != nil {
+		return fmt.Errorf("writing chrome base Dockerfile: %w", err)
+	}
 	if err := a.sys.WriteFile(filepath.Join(containerDir, "chrome-entrypoint.sh"), containerimage.ChromeEntrypoint, 0644); err != nil {
 		return fmt.Errorf("writing chrome entrypoint: %w", err)
 	}

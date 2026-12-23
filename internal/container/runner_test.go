@@ -85,6 +85,11 @@ func (m *MockDockerClient) ImagePull(ctx context.Context, image string, stall ti
 	return m.Called(ctx, image, stall).Error(0)
 }
 
+func (m *MockDockerClient) ImageDigest(ctx context.Context, image string) (string, error) {
+	args := m.Called(ctx, image)
+	return args.String(0), args.Error(1)
+}
+
 func (m *MockDockerClient) ImageTag(ctx context.Context, source, target string) error {
 	return m.Called(ctx, source, target).Error(0)
 }
@@ -97,6 +102,10 @@ func (m *MockDockerClient) ImageBuild(ctx context.Context, contextDir, tag strin
 func (m *MockDockerClient) ImageBuildFile(ctx context.Context, contextDir, dockerfile, tag string) error {
 	args := m.Called(ctx, contextDir, dockerfile, tag)
 	return args.Error(0)
+}
+
+func (m *MockDockerClient) ImageBuildBase(ctx context.Context, contextDir, version string, labels map[string]string) error {
+	return m.Called(ctx, contextDir, version, labels).Error(0)
 }
 
 func (m *MockDockerClient) ImageBuildFileLabels(ctx context.Context, contextDir, dockerfile, tag string, labels map[string]string) error {

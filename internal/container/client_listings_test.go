@@ -9,6 +9,8 @@ import (
 
 	containertypes "github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/registry"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -50,6 +52,21 @@ func (s *ClientSuite) TestImageListError() {
 	require.Nil(s.T(), ids)
 	require.Contains(s.T(), err.Error(), "list failed")
 	s.api.AssertExpectations(s.T())
+}
+
+func (s *ClientSuite) TestImageDigest() {
+	const digest = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	s.api.On("DistributionInspect", mock.Anything, "a:1", "").
+		Return(registry.DistributionInspect{Descriptor: ocispec.Descriptor{Digest: digest}}, nil)
+	s.api.On("DistributionInspect", mock.Anything, "b:2", "").
+		Return(registry.DistributionInspect{}, errors.New("denied"))
+
+	got, err := s.client.ImageDigest(context.Background(), "a:1")
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), digest, got)
+
+	_, err = s.client.ImageDigest(context.Background(), "b:2")
+	require.EqualError(s.T(), err, "getting the digest of b:2: denied")
 }
 
 func (s *ClientSuite) TestImagePull() {

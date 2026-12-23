@@ -280,12 +280,13 @@ func (s *MainSuite) TestOnboardGlobalWriteErrors() {
 		{"Dockerfile", 3, "writing container Dockerfile"},
 		{"base Dockerfile", 4, "writing base Dockerfile"},
 		{"chrome Dockerfile", 5, "writing chrome Dockerfile"},
-		{"chrome entrypoint", 6, "writing chrome entrypoint"},
-		{"entrypoint", 7, "writing container entrypoint"},
-		{"agent-bashrc", 8, "writing container agent-bashrc"},
-		{"setup script", 9, "writing container setup script"},
-		{"Slack manifest", 10, "writing Slack manifest"},
-		{"template", 11, "writing template"},
+		{"chrome base Dockerfile", 6, "writing chrome base Dockerfile"},
+		{"chrome entrypoint", 7, "writing chrome entrypoint"},
+		{"entrypoint", 8, "writing container entrypoint"},
+		{"agent-bashrc", 9, "writing container agent-bashrc"},
+		{"setup script", 10, "writing container setup script"},
+		{"Slack manifest", 11, "writing Slack manifest"},
+		{"template", 12, "writing template"},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {

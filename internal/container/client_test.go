@@ -18,6 +18,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/registry"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/pkg/stdcopy"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -82,6 +83,11 @@ func (m *mockDockerAPI) ImageRemove(ctx context.Context, imageID string, options
 func (m *mockDockerAPI) ImageInspectWithRaw(ctx context.Context, imageID string) (image.InspectResponse, []byte, error) {
 	args := m.Called(ctx, imageID)
 	return args.Get(0).(image.InspectResponse), args.Get(1).([]byte), args.Error(2)
+}
+
+func (m *mockDockerAPI) DistributionInspect(ctx context.Context, imageRef, encodedRegistryAuth string) (registry.DistributionInspect, error) {
+	args := m.Called(ctx, imageRef, encodedRegistryAuth)
+	return args.Get(0).(registry.DistributionInspect), args.Error(1)
 }
 
 func (m *mockDockerAPI) ImageTag(ctx context.Context, source, target string) error {
@@ -995,6 +1001,69 @@ func (s *ClientSuite) TestImageBuildFileFreshError() {
 	err := s.client.ImageBuildFileFresh(context.Background(), "/x", "chrome.Dockerfile", "t:latest", nil)
 	require.Error(s.T(), err)
 	require.Contains(s.T(), err.Error(), "build failed")
+}
+
+func (s *ClientSuite) TestIsReleaseVersion() {
+	tests := []struct {
+		version string
+		want    bool
+	}{
+		{"2.0.0", true},
+		{"v2026.9.5", true},
+		{"", false},
+		{"dev", false},
+		{"2.0.0-dirty", false},
+		{"2.0.0-g1234567", false},
+	}
+	for _, tt := range tests {
+		s.Run(tt.version, func() {
+			require.Equal(s.T(), tt.want, IsReleaseVersion(tt.version))
+		})
+	}
+}
+
+func (s *ClientSuite) TestImageBuildBase() {
+	labels := map[string]string{"a": "1"}
+	for _, buildErr := range []error{nil, errors.New("exit status 1")} {
+		s.client.dockerBuildBaseCmd = func(_ context.Context, contextDir, version string, got map[string]string) ([]byte, error) {
+			require.Equal(s.T(), "/ctx", contextDir)
+			require.Equal(s.T(), "1.2.3", version)
+			require.Equal(s.T(), labels, got)
+			return []byte("output"), buildErr
+		}
+		err := s.client.ImageBuildBase(context.Background(), "/ctx", "1.2.3", labels)
+		if buildErr == nil {
+			require.NoError(s.T(), err)
+		} else {
+			require.EqualError(s.T(), err, "building image: output: exit status 1")
+		}
+	}
+}
+
+func (s *ClientSuite) TestBuildBaseArgs() {
+	tests := []struct {
+		name    string
+		version string
+		want    []string
+	}{
+		{"a release", "1.2.3", []string{"--build-arg", "LOOP_VERSION=1.2.3"}},
+		{"the latest release", "", []string{"--no-cache-filter", "agent-base"}},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			args := buildBaseArgs("/ctx", tt.version, map[string]string{"b": "2", "a": "1"}, []string{"--build-arg", "HTTP_PROXY=http://proxy:3128"})
+			want := append([]string{"build", "--build-arg", "HTTP_PROXY=http://proxy:3128"}, tt.want...)
+			want = append(want, "-f", "/ctx/base.Dockerfile", "--label", "a=1", "--label", "b=2", "-t", BaseImageName, "/ctx")
+			require.Equal(s.T(), want, args)
+		})
+	}
+}
+
+func (s *ClientSuite) TestDefaultDockerBuildBaseCmd() {
+	// Cancelled context so the docker invocation exits immediately.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _ = s.client.defaultDockerBuildBaseCmd(ctx, "/nonexistent", "1.2.3", nil)
 }
 
 // --pull --no-cache is the whole point of the fresh build: without both, a

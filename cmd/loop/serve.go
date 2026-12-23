@@ -149,24 +149,36 @@ func transientImageError(err error) bool {
 	return false
 }
 
-// isReleaseVersion reports whether v looks like a tagged release rather than a
-// local or development build. Only release builds carry a version worth
-// comparing against an image label; dev builds would otherwise trigger a
-// rebuild on every start.
-func isReleaseVersion(v string) bool {
-	return v != "" && v != "dev" && !strings.Contains(v, "-g") && !strings.Contains(v, "-dirty")
+// imageVerifier returns the check for the published base images. Its cache is
+// in the loop directory, beside containerDir.
+func (a *app) imageVerifier(containerDir string) container.ImageVerifier {
+	return a.newImageVerifier(filepath.Join(filepath.Dir(containerDir), "sigstore"))
 }
 
 // buildChromeImage builds the browser sidecar image from the container/ files,
 // stamping it with the version that built it so a later start can tell whether
 // it has fallen behind. Shared by the startup check and the rebuild action, so
 // the two cannot label the same image differently.
-func (a *app) buildChromeImage(ctx context.Context, client container.DockerClient, containerDir, chromeImage string) error {
+//
+// Its base brings in the current Chromium. A chrome.Dockerfile that doesn't
+// start FROM the base is built fresh instead, for the same reason.
+func (a *app) buildChromeImage(ctx context.Context, client container.DockerClient, containerDir, baseSource, chromeImage string) error {
 	labels := map[string]string{"loop.built_at": time.Now().UTC().Format(time.RFC3339)}
-	if isReleaseVersion(a.version) {
+	if container.IsReleaseVersion(a.version) {
 		labels["loop.version"] = a.version
 	}
-	return client.ImageBuildFileFresh(ctx, containerDir, "chrome.Dockerfile", chromeImage, labels)
+	base := container.NewChromeBaseImage(client, a.sys, a.imageVerifier(containerDir), containerDir, baseSource, slog.Default())
+	used, err := base.Used()
+	if err != nil {
+		return err
+	}
+	if !used {
+		return client.ImageBuildFileFresh(ctx, containerDir, "chrome.Dockerfile", chromeImage, labels)
+	}
+	if err := base.Ensure(ctx); err != nil {
+		return err
+	}
+	return client.ImageBuildFileLabels(ctx, containerDir, "chrome.Dockerfile", chromeImage, labels)
 }
 
 // chromeRebuilder binds the sidecar build to the deps it needs, so the
@@ -176,12 +188,13 @@ type chromeRebuilder struct {
 	app          *app
 	client       container.DockerClient
 	containerDir string
+	baseSource   string
 	image        string
 }
 
 // rebuild matches the signature SetSidecarRebuilder wants.
 func (c chromeRebuilder) rebuild(ctx context.Context) error {
-	return c.app.buildChromeImage(ctx, c.client, c.containerDir, c.image)
+	return c.app.buildChromeImage(ctx, c.client, c.containerDir, c.baseSource, c.image)
 }
 
 func (a *app) defaultEnsureImage(ctx context.Context, client container.DockerClient, cfg *config.Config, setPhase func(string)) error {
@@ -195,7 +208,7 @@ func (a *app) defaultEnsureImage(ctx context.Context, client container.DockerCli
 		return fmt.Errorf("listing images: %w", err)
 	}
 	needsBuild := len(ids) == 0
-	if !needsBuild && isReleaseVersion(a.version) {
+	if !needsBuild && container.IsReleaseVersion(a.version) {
 		if labels, err := client.ImageInspectLabels(ctx, cfg.ContainerImage); err == nil && labels != nil {
 			if imgVersion := labels["loop.version"]; imgVersion != "" && imgVersion != a.version {
 				needsBuild = true
@@ -204,7 +217,7 @@ func (a *app) defaultEnsureImage(ctx context.Context, client container.DockerCli
 	}
 	built := false
 	if needsBuild {
-		if err := container.NewBaseImage(client, a.sys, containerDir, cfg.ContainerBaseImage, slog.Default()).Ensure(ctx); err != nil {
+		if err := container.NewBaseImage(client, a.sys, a.imageVerifier(containerDir), containerDir, cfg.ContainerBaseImage, a.version, slog.Default()).Ensure(ctx); err != nil {
 			return err
 		}
 		if err := client.ImageBuild(ctx, containerDir, cfg.ContainerImage); err != nil {
@@ -222,7 +235,7 @@ func (a *app) defaultEnsureImage(ctx context.Context, client container.DockerCli
 		return fmt.Errorf("listing chrome images: %w", err)
 	}
 	needsChromeBuild := len(chromeIDs) == 0
-	if !needsChromeBuild && isReleaseVersion(a.version) {
+	if !needsChromeBuild && container.IsReleaseVersion(a.version) {
 		if labels, err := client.ImageInspectLabels(ctx, cfg.Browser.ChromeImage); err == nil {
 			if labels["loop.version"] != a.version {
 				needsChromeBuild = true
@@ -233,7 +246,7 @@ func (a *app) defaultEnsureImage(ctx context.Context, client container.DockerCli
 		if setPhase != nil {
 			setPhase("browser")
 		}
-		if err := a.buildChromeImage(ctx, client, containerDir, cfg.Browser.ChromeImage); err != nil {
+		if err := a.buildChromeImage(ctx, client, containerDir, cfg.ChromeBaseImage, cfg.Browser.ChromeImage); err != nil {
 			return err
 		}
 		built = true
@@ -963,9 +976,9 @@ func (a *app) serve() error {
 	)
 	lifecycleMgr.SetContainerRegistry(containerReg)
 	lifecycleMgr.SetSidecarRebuilder(cfg.Browser.ChromeImage, chromeRebuilder{
-		app: a, client: dockerClient, containerDir: containerDir, image: cfg.Browser.ChromeImage,
+		app: a, client: dockerClient, containerDir: containerDir, baseSource: cfg.ChromeBaseImage, image: cfg.Browser.ChromeImage,
 	}.rebuild)
-	lifecycleMgr.SetBaseEnsurer(container.NewBaseImage(dockerClient, a.sys, containerDir, cfg.ContainerBaseImage, logger).Ensure)
+	lifecycleMgr.SetBaseEnsurer(container.NewBaseImage(dockerClient, a.sys, a.imageVerifier(containerDir), containerDir, cfg.ContainerBaseImage, a.version, logger).Ensure)
 	apiSrv.SetImageManager(lifecycleMgr)
 
 	// Child-image cascade: projects overriding container_image with a
@@ -1466,7 +1479,7 @@ func reclaimScope(store channelLister, cfg *config.Config, listChildProjects fun
 		if err != nil {
 			return container.ReclaimScope{}, err
 		}
-		keep := []string{cfg.ContainerImage, container.BaseImageName, cfg.Browser.ChromeImage, embeddings.OllamaImage}
+		keep := []string{cfg.ContainerImage, container.BaseImageName, cfg.Browser.ChromeImage, container.ChromeBaseImageName, embeddings.OllamaImage}
 		for _, p := range projects {
 			keep = append(keep, p.Image)
 		}

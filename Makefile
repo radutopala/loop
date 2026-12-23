@@ -40,8 +40,9 @@ test-integration: ## Run integration tests (requires tokens in ~/.loop/config.in
 	go test -v -tags integration -race -count=1 -timeout 10m ./internal/slack/ ./internal/discord/
 
 test-integration-browser: ## Run browser integration tests (requires Docker; builds loop-chrome if missing)
-	@docker image inspect loop-chrome:latest >/dev/null 2>&1 || \
-		docker build -t loop-chrome -f internal/container/image/chrome.Dockerfile internal/container/image/
+	@docker image inspect loop-chrome:latest >/dev/null 2>&1 || { \
+		scripts/base-images.sh chrome && \
+		docker build -t loop-chrome -f internal/container/image/chrome.Dockerfile internal/container/image/; }
 	go test -v -tags integration -race -count=1 -timeout 10m ./internal/browser/
 
 test-integration-plugin: ## Run plugin integration tests (requires Docker; builds the echo fixture plugin)
@@ -331,7 +332,7 @@ CLAUDE_VERSION := $(shell curl -sf https://storage.googleapis.com/claude-code-di
 HOST_GOMODCACHE := $(shell go env GOMODCACHE 2>/dev/null)/cache/download
 
 docker-build: ## Build the Docker container images (agent + chrome)
-	scripts/agent-base.sh
+	scripts/base-images.sh
 	docker build --build-arg LOOP_VERSION=$(VERSION) --build-arg CLAUDE_VERSION=$(CLAUDE_VERSION) --secret id=gitconfig,src=$(HOME)/.gitconfig $(if $(wildcard $(HOST_GOMODCACHE)),--build-context gomodcache=$(HOST_GOMODCACHE)) -t loop-agent -f container/Dockerfile .
 	docker build --label loop.version=$(VERSION) -t loop-chrome -f internal/container/image/chrome.Dockerfile internal/container/image/
 

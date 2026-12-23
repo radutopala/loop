@@ -226,12 +226,18 @@ from `chrome.Dockerfile` at daemon start and stamped with `loop.version` /
 with a different loop version — so upgrading loop also pulls in the current
 Chromium instead of freezing whatever Alpine shipped on the day of first install.
 
-The rebuild uses `docker build --pull --no-cache`. Both flags are required:
-`apk add --no-cache` only keeps apk's index out of the layer, and Alpine ships
-Chromium patches into the branch repo without always republishing the base image,
-so a cached or `--pull`-only build would silently re-tag the same old browser. The
-image is a single `RUN`, so this costs a package re-download on version change
-only, in the background. `make docker-build` is the manual escape hatch.
+Chromium comes from a [base image](containers.md#the-base-images) that CI builds
+fresh with every release and weekly. A rebuild pulls it, then adds your CA, if
+any, and the entrypoint. When the pull fails, Loop builds the base itself from
+`chrome-base.Dockerfile` with `docker build --pull --no-cache`. Both flags are
+required: `apk add --no-cache` only keeps apk's index out of the layer, and Alpine
+ships Chromium patches into the branch repo without always republishing its own
+image, so a cached or `--pull`-only build would silently re-tag the same old
+browser. A `chrome.Dockerfile` that doesn't start `FROM` the base is built with
+those flags too.
+
+To get the current Chromium without a new Loop version, run
+`docker rmi -f loop-chrome` and restart the daemon.
 
 Dev builds (`dev`, `-g…`, `-dirty` versions) never trigger the version check —
 the image is only built when it is missing.

@@ -107,7 +107,7 @@ func (s *HelpSuite) TestCommandHelpUsesColonPath() {
 		{
 			name: "inherited flags",
 			args: []string{"review", "run", "--help"},
-			want: []string{"Global Flags:\n      --verbose   Log more"},
+			want: []string{"Global Flags:\n      --verbose[=true|false]   Log more"},
 		},
 		{
 			name: "no description",

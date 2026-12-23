@@ -93,9 +93,11 @@ type DockerClient interface {
 	ContainerAttach(ctx context.Context, containerID string) (*AttachStream, error)
 	ImageList(ctx context.Context, image string) ([]string, error)
 	ImagePull(ctx context.Context, image string, stall time.Duration) error
+	ImageDigest(ctx context.Context, image string) (string, error)
 	ImageTag(ctx context.Context, source, target string) error
 	ImageBuild(ctx context.Context, contextDir, tag string) error
 	ImageBuildFile(ctx context.Context, contextDir, dockerfile, tag string) error
+	ImageBuildBase(ctx context.Context, contextDir, version string, labels map[string]string) error
 	ImageBuildFileLabels(ctx context.Context, contextDir, dockerfile, tag string, labels map[string]string) error
 	ImageBuildFileFresh(ctx context.Context, contextDir, dockerfile, tag string, labels map[string]string) error
 	PruneBuildCache(ctx context.Context, unusedFor time.Duration, all bool) (uint64, error)

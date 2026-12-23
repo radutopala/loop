@@ -233,6 +233,15 @@ func buildSchema(goos string) *ConfigSchema {
 				XGlobalOnly:  true,
 				XPlaceholder: "ghcr.io/radutopala/loop/agent-base",
 			},
+			"chrome_base_image": {
+				Type:         "string",
+				Title:        "Chrome Base Image",
+				Description:  "The same for the browser image's base, which holds Chromium.",
+				XSection:     "Container",
+				XOrder:       9,
+				XGlobalOnly:  true,
+				XPlaceholder: "ghcr.io/radutopala/loop/chrome-base",
+			},
 			"container_memory_mb": {
 				Type:         "integer",
 				Title:        "Memory (MB)",

@@ -32,10 +32,11 @@
   //"log_level": "info",
   //"log_format": "text",
   //"container_image": "loop-agent:latest",
-  // Where the agent image's base is pulled from, without a tag. Set it to an
-  // internal mirror if ghcr.io is blocked; Loop builds the base itself when the
-  // pull fails.
+  // Where the agent and browser images' bases are pulled from, without a tag.
+  // Set them to an internal mirror if ghcr.io is blocked; Loop builds the bases
+  // itself when the pull fails.
   //"container_base_image": "ghcr.io/radutopala/loop/agent-base",
+  //"chrome_base_image": "ghcr.io/radutopala/loop/chrome-base",
   //"container_timeout_sec": 3600,
   //"container_memory_mb": 2048,
   //"container_cpus": 1.0,

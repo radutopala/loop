@@ -392,10 +392,10 @@ var migrations = []Migration{
 		Apply:       movePRAutoFix,
 	},
 	{
-		// The agent image starts FROM a base Loop pulls, or builds from the
-		// new base.Dockerfile. A corporate-ca.pem in container/ is picked up
+		// The agent and browser images start FROM bases Loop pulls, or builds
+		// from the new base.Dockerfile and chrome-base.Dockerfile. A corporate-ca.pem in container/ is picked up
 		// by every Dockerfile, so the edit that copied it in isn't needed.
-		Description: "refresh container/ files: agent image on a shared base image",
+		Description: "refresh container/ files: agent and browser images on shared base images",
 		Apply:       refreshContainerFiles,
 	},
 }
@@ -442,6 +442,7 @@ var versionedContainerFiles = []string{
 	"entrypoint.sh",
 	"agent-bashrc",
 	"chrome.Dockerfile",
+	"chrome-base.Dockerfile",
 	"chrome-entrypoint.sh",
 }
 

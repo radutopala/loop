@@ -1,8 +1,9 @@
-# The agent image's base: the toolchain layers that rarely change, which every
-# agent image starts FROM as loop-agent-base. CI publishes it to GHCR for amd64
-# and arm64, tagged by this file's hash, and Loop pulls the tag that matches
-# its own copy. When that pull fails, or this file was edited so no published
-# tag matches, Loop builds it here instead, so nothing depends on GHCR.
+# The agent image's base: the toolchain, loop and tk, which every agent image
+# starts FROM as loop-agent-base. CI publishes it to GHCR for amd64 and arm64
+# with each release, tagged by this file's hash and the release, and Loop pulls
+# the tag that matches its own copy and version. When that pull fails, or this
+# file was edited so no published tag matches, Loop builds it here instead, so
+# nothing depends on GHCR.
 #
 # corporate-ca.pem is optional: put one beside this file and every download
 # below trusts it. The [m] makes the COPY a no-op when there is none.
@@ -12,7 +13,9 @@ COPY corporate-ca.pe[m] /usr/local/share/ca-certificates/corporate-ca.crt
 RUN update-ca-certificates
 RUN go install golang.org/x/tools/gopls@latest
 
-FROM golang:1.27
+# A stage of its own, so a local build for a new loop can skip the cache for
+# just the stage after it.
+FROM golang:1.27 AS toolchain
 ENV GOTOOLCHAIN=auto
 COPY corporate-ca.pe[m] /usr/local/share/ca-certificates/corporate-ca.crt
 RUN update-ca-certificates
@@ -85,3 +88,33 @@ RUN ln -s /usr/local/aws-cli/v2/current/bin/aws /usr/local/bin/aws \
     && aws --version
 ENV AWS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 ENV USE_BUILTIN_RIPGREP=0
+
+FROM toolchain AS agent-base
+# A release's latest tag comes from the release page's redirect, which has no
+# rate limit, and its tarball from the download page. GitHub's pages return a
+# 504 or an empty reply now and then, so every request retries on any error,
+# and when a page still doesn't answer the tag or the tarball comes from
+# GitHub's API instead.
+ARG LOOP_VERSION=main
+RUN ARCH=$(uname -m | sed 's/aarch64/arm64/' | sed 's/x86_64/amd64/') && \
+    gh_curl() { curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "$@"; } && \
+    latest_tag() { \
+    gh_curl -I -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest" | sed -n 's#.*/releases/tag/##p' | grep . || \
+    gh_curl "https://api.github.com/repos/$1/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | grep .; \
+    } && \
+    release_asset() { \
+    gh_curl -o "$4" "https://github.com/$1/releases/download/$2/$3" || { \
+    url=$(gh_curl "https://api.github.com/repos/$1/releases/tags/$2" | awk -v n="\"$3\"" '/"url": *".*\/releases\/assets\//{u=$0} /"name":/ && index($0, n){sub(/.*"url": *"/, "", u); sub(/".*/, "", u); print u; exit}') && \
+    [ -n "$url" ] && gh_curl -H 'Accept: application/octet-stream' -o "$4" "$url"; \
+    }; \
+    } && \
+    if [ "$LOOP_VERSION" != "main" ]; then \
+    TAG="v${LOOP_VERSION#v}"; \
+    else \
+    TAG=$(latest_tag radutopala/loop); \
+    fi && \
+    release_asset radutopala/loop "$TAG" "loop_${TAG#v}_linux_${ARCH}.tar.gz" /tmp/loop.tar.gz && \
+    tar -xzf /tmp/loop.tar.gz -C /usr/local/bin loop && rm /tmp/loop.tar.gz && \
+    TAG=$(latest_tag radutopala/ticket) && \
+    release_asset radutopala/ticket "$TAG" "tk_${TAG#v}_linux_${ARCH}.tar.gz" /tmp/tk.tar.gz && \
+    tar -xzf /tmp/tk.tar.gz -C /usr/local/bin tk && rm /tmp/tk.tar.gz

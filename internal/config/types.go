@@ -737,6 +737,8 @@ type Config struct {
 	// base is pulled from. Loop adds the tag of its own base.Dockerfile, and
 	// builds the base locally when the pull fails.
 	ContainerBaseImage string
+	// ChromeBaseImage is the same for the browser image.
+	ChromeBaseImage string
 	// ContainerImageAutobuild opts a project's container_image override into
 	// the automatic child-image rebuild cascade when Loop's base agent image
 	// changes. Defaults to true; only consulted when container_image is set

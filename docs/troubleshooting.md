@@ -41,7 +41,7 @@ This occurs on corporate networks where a proxy or firewall (e.g. Palo Alto, Zsc
 
 2. **Retry** `loop serve`.
 
-If only `ghcr.io` is blocked, nothing needs fixing: Loop builds the agent image's base itself. To pull it from an internal mirror instead, set [`container_base_image`](configuration.md#container-settings). See [The base image](containers.md#the-base-image).
+If only `ghcr.io` is blocked, or the sites that the [signature check](containers.md#signature-check) needs, nothing needs fixing: Loop builds the agent and browser images' bases itself. To pull them from an internal mirror instead, set [`container_base_image` and `chrome_base_image`](configuration.md#container-settings). See [The base images](containers.md#the-base-images).
 
 The agent image sets `AWS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt`, because the AWS CLI checks TLS against its own CA list rather than the system store; with the CA added as above, `aws` stops failing with `CERTIFICATE_VERIFY_FAILED`. Set `envs.AWS_CA_BUNDLE` to point it elsewhere.
 

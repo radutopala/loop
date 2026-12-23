@@ -283,7 +283,7 @@ This does four things:
 - `~/.loop/container/entrypoint.sh` — container entrypoint script
 - `~/.loop/container/setup.sh` — custom build-time setup script
 
-On startup, `loop serve` keeps the versioned container files (`Dockerfile`, `base.Dockerfile`, `entrypoint.sh`, `agent-bashrc`, `chrome.Dockerfile`, `chrome-entrypoint.sh`) in sync with the binary it ships with. If you've edited any of them, the previous contents are preserved as `<name>.bkp` before being overwritten, so local changes can be re-applied. `setup.sh` is treated as user-editable and is never overwritten.
+On startup, `loop serve` keeps the versioned container files (`Dockerfile`, `base.Dockerfile`, `entrypoint.sh`, `agent-bashrc`, `chrome.Dockerfile`, `chrome-base.Dockerfile`, `chrome-entrypoint.sh`) in sync with the binary it ships with. If you've edited any of them, the previous contents are preserved as `<name>.bkp` before being overwritten, so local changes can be re-applied. `setup.sh` is treated as user-editable and is never overwritten.
 
 ### Finding your user ID
 
@@ -526,7 +526,7 @@ The agent Docker image is auto-built on first `loop serve` / `loop daemon:start`
 
 The default image ships with Go 1.27, Node.js, and common development tools. You can build any custom Dockerfile to suit your stack — edit `~/.loop/container/Dockerfile`, then `docker rmi loop-agent:latest` and restart.
 
-Its toolchain is a separate base image, pulled from GHCR without a login, or built on your machine when the pull fails (see [The base image](docs/containers.md#the-base-image)).
+Its toolchain, `loop` and `tk` come from a separate base image, published with every release and pulled from GHCR without a login, or built on your machine when the pull fails (see [The base images](docs/containers.md#the-base-images)). The browser image's Chromium comes the same way.
 
 For development: `make docker-build` builds from `container/Dockerfile` in the repo. It hands the host's Go module download cache to the build as a local module proxy, so modules the host already fetched aren't downloaded again (anything missing falls through to `proxy.golang.org`).
 
@@ -1018,7 +1018,7 @@ Loop includes a cross-platform desktop app for macOS, Windows, and Linux, built 
 
 Release builds for macOS are signed with a Developer ID Application certificate and notarized by Apple.
 
-Every release asset has a [build provenance attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations) from the release workflow. Verify a download with `gh attestation verify <file> --repo radutopala/loop`.
+Every release asset has a [build provenance attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations) from the release workflow. Verify a download with `gh attestation verify <file> --repo radutopala/loop`. The [base images](docs/containers.md#the-base-images) have one too.
 
 ### Build from source
 

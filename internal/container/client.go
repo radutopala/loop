@@ -23,6 +23,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/registry"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
@@ -48,6 +49,7 @@ type dockerAPI interface {
 	ImageRemove(ctx context.Context, imageID string, options image.RemoveOptions) ([]image.DeleteResponse, error)
 	ImageInspectWithRaw(ctx context.Context, imageID string) (image.InspectResponse, []byte, error)
 	ImagePull(ctx context.Context, refStr string, options image.PullOptions) (io.ReadCloser, error)
+	DistributionInspect(ctx context.Context, imageRef, encodedRegistryAuth string) (registry.DistributionInspect, error)
 	ImageTag(ctx context.Context, source, target string) error
 	ContainerInspect(ctx context.Context, containerID string) (containertypes.InspectResponse, error)
 	CopyToContainer(ctx context.Context, containerID, dstPath string, content io.Reader, options containertypes.CopyToContainerOptions) error
@@ -63,6 +65,10 @@ type dockerAPI interface {
 	Events(ctx context.Context, options events.ListOptions) (<-chan events.Message, <-chan error)
 	Close() error
 }
+
+// imageDigestTimeout bounds the registry lookup, so a blocked registry can't
+// hold up what needs the image.
+const imageDigestTimeout = 30 * time.Second
 
 // defaultDockerAPIFactory is the real constructor for creating the underlying Docker API client.
 func defaultDockerAPIFactory() (dockerAPI, error) {
@@ -86,6 +92,7 @@ type Client struct {
 	dockerBuildCmd           func(ctx context.Context, contextDir, tag string) ([]byte, error)
 	dockerBuildFileCmd       func(ctx context.Context, contextDir, dockerfile, tag string) ([]byte, error)
 	dockerBuildFileLabelsCmd func(ctx context.Context, contextDir, dockerfile, tag string, labels map[string]string) ([]byte, error)
+	dockerBuildBaseCmd       func(ctx context.Context, contextDir, version string, labels map[string]string) ([]byte, error)
 	dockerBuildFileFreshCmd  func(ctx context.Context, contextDir, dockerfile, tag string, labels map[string]string) ([]byte, error)
 	claudeVersionURL         string
 	latestClaudeVersion      func() string
@@ -113,6 +120,7 @@ func NewClientWith(apiFactory func() (dockerAPI, error)) (*Client, error) {
 	c.latestClaudeVersion = c.defaultLatestClaudeVersion
 	c.dockerBuildCmd = c.defaultDockerBuildCmd
 	c.dockerBuildFileLabelsCmd = c.defaultDockerBuildFileLabelsCmd
+	c.dockerBuildBaseCmd = c.defaultDockerBuildBaseCmd
 	c.dockerBuildFileFreshCmd = c.defaultDockerBuildFileFreshCmd
 	c.dockerBuildFileCmd = c.defaultDockerBuildFileCmd
 	return c, nil
@@ -581,6 +589,18 @@ func (c *Client) pullImage(ctx context.Context, imageName string, onProgress fun
 	}
 }
 
+// ImageDigest returns the digest that the image has in its registry, without
+// pulling it.
+func (c *Client) ImageDigest(ctx context.Context, imageName string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, imageDigestTimeout)
+	defer cancel()
+	info, err := c.api.DistributionInspect(ctx, imageName, "")
+	if err != nil {
+		return "", fmt.Errorf("getting the digest of %s: %w", imageName, err)
+	}
+	return info.Descriptor.Digest.String(), nil
+}
+
 // ImageTag gives the source image the target name too.
 func (c *Client) ImageTag(ctx context.Context, source, target string) error {
 	if err := c.api.ImageTag(ctx, source, target); err != nil {
@@ -619,7 +639,7 @@ func (c *Client) defaultDockerBuildCmd(ctx context.Context, contextDir, tag stri
 	claudeVersion := "CLAUDE_VERSION=" + c.latestClaudeVersion()
 	args := append([]string{"build"}, c.proxyBuildArgs()...)
 	args = append(args, "--build-arg", claudeVersion)
-	if c.loopVersion != "" && c.loopVersion != "dev" && !strings.Contains(c.loopVersion, "-g") && !strings.Contains(c.loopVersion, "-dirty") {
+	if IsReleaseVersion(c.loopVersion) {
 		args = append(args, "--build-arg", "LOOP_VERSION="+c.loopVersion)
 	} else {
 		args = append(args, "--build-arg", "LOOP_VERSION=main", "--no-cache")
@@ -659,6 +679,17 @@ func (c *Client) ImageBuild(ctx context.Context, contextDir, tag string) error {
 // cascade to stamp loop.parent_id at build time.
 func (c *Client) ImageBuildFileLabels(ctx context.Context, contextDir, dockerfile, tag string, labels map[string]string) error {
 	output, err := c.dockerBuildFileLabelsCmd(ctx, contextDir, dockerfile, tag, labels)
+	if err != nil {
+		return fmt.Errorf("building image: %s: %w", strings.TrimSpace(string(output)), err)
+	}
+	return nil
+}
+
+// ImageBuildBase builds BaseImageName from base.Dockerfile in the context
+// directory, with the loop release of the given version in it, or the latest
+// one when version is empty.
+func (c *Client) ImageBuildBase(ctx context.Context, contextDir, version string, labels map[string]string) error {
+	output, err := c.dockerBuildBaseCmd(ctx, contextDir, version, labels)
 	if err != nil {
 		return fmt.Errorf("building image: %s: %w", strings.TrimSpace(string(output)), err)
 	}
@@ -721,6 +752,27 @@ func (c *Client) defaultDockerBuildFileLabelsCmd(ctx context.Context, contextDir
 	}
 	args = append(args, "-t", tag, contextDir)
 	return exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+}
+
+func (c *Client) defaultDockerBuildBaseCmd(ctx context.Context, contextDir, version string, labels map[string]string) ([]byte, error) {
+	return exec.CommandContext(ctx, "docker", buildBaseArgs(contextDir, version, labels, c.proxyBuildArgs())...).CombinedOutput()
+}
+
+// buildBaseArgs assembles the `docker build` argv for the base image. "The
+// latest loop" reads the same to the build cache every time, so that stage
+// skips the cache; the toolchain under it is still taken from there.
+func buildBaseArgs(contextDir, version string, labels map[string]string, proxyArgs []string) []string {
+	args := append([]string{"build"}, proxyArgs...)
+	if version != "" {
+		args = append(args, "--build-arg", "LOOP_VERSION="+version)
+	} else {
+		args = append(args, "--no-cache-filter", "agent-base")
+	}
+	args = append(args, "-f", filepath.Join(contextDir, baseDockerfile))
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		args = append(args, "--label", k+"="+labels[k])
+	}
+	return append(args, "-t", BaseImageName, contextDir)
 }
 
 // defaultDockerBuildFileFreshCmd builds with --pull --no-cache so the result

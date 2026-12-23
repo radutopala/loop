@@ -226,11 +226,10 @@ func (s *MainSuite) TestEnsureImageGetsBase() {
 	for _, buildErr := range []error{nil, errors.New("no space")} {
 		dockerClient := new(mockDockerClient)
 		dockerClient.On("ImageList", mock.Anything, "loop-agent:latest").Return([]string{}, nil)
-		dockerClient.On("ImagePull", mock.Anything, mock.MatchedBy(func(ref string) bool {
+		dockerClient.On("ImageDigest", mock.Anything, mock.MatchedBy(func(ref string) bool {
 			return strings.HasPrefix(ref, "registry.example.com/base:df-")
-		}), mock.Anything).Return(errors.New("blocked"))
-		dockerClient.On("ImageInspectLabels", mock.Anything, container.BaseImageName).Return(nil, errors.New("no such image"))
-		dockerClient.On("ImageBuildFileLabels", mock.Anything, mock.Anything, "base.Dockerfile", container.BaseImageName, mock.Anything).Return(buildErr)
+		})).Return("", errors.New("blocked"))
+		dockerClient.On("ImageBuildBase", mock.Anything, mock.Anything, "", mock.Anything).Return(buildErr)
 		if buildErr == nil {
 			dockerClient.On("ImageBuild", mock.Anything, mock.Anything, "loop-agent:latest").Return(nil)
 			dockerClient.On("ImageList", mock.Anything, "loop-chrome:latest").Return([]string{}, nil)
@@ -248,6 +247,7 @@ func (s *MainSuite) TestEnsureImageGetsBase() {
 		require.NoError(s.T(), os.MkdirAll(containerDir, 0755))
 		require.NoError(s.T(), os.WriteFile(filepath.Join(containerDir, "Dockerfile"), []byte("FROM loop-agent-base:latest"), 0644))
 		require.NoError(s.T(), os.WriteFile(filepath.Join(containerDir, "base.Dockerfile"), []byte("FROM golang"), 0644))
+		require.NoError(s.T(), os.WriteFile(filepath.Join(containerDir, "chrome.Dockerfile"), []byte("FROM alpine"), 0644))
 
 		s.app.sys = newPassthroughMock()
 		require.ErrorIs(s.T(), s.app.defaultEnsureImage(context.Background(), dockerClient, cfg, nil), buildErr)
@@ -613,25 +613,6 @@ func (s *MainSuite) TestEnsureImageChromeReportsBrowserPhase() {
 	require.Equal(s.T(), []string{"browser"}, phases)
 }
 
-func (s *MainSuite) TestIsReleaseVersion() {
-	tests := []struct {
-		version string
-		want    bool
-	}{
-		{"2.0.0", true},
-		{"v2026.9.5", true},
-		{"", false},
-		{"dev", false},
-		{"2.0.0-dirty", false},
-		{"2.0.0-g1234567", false},
-	}
-	for _, tt := range tests {
-		s.Run(tt.version, func() {
-			require.Equal(s.T(), tt.want, isReleaseVersion(tt.version))
-		})
-	}
-}
-
 func (s *MainSuite) TestEnsureImageSkipsRebuildWhenVersionMatches() {
 	dockerClient := new(mockDockerClient)
 	dockerClient.On("ImageList", mock.Anything, "loop-agent:latest").Return([]string{"sha256:abc"}, nil)
@@ -662,10 +643,45 @@ func (s *MainSuite) TestEnsureImageSkipsRebuildWhenVersionMatches() {
 
 // --- buildChromeImage / chromeRebuilder ---
 
+// chromeContainerDir makes a container/ directory with that chrome.Dockerfile.
+func (s *MainSuite) chromeContainerDir(dockerfile string) string {
+	dir := s.T().TempDir()
+	require.NoError(s.T(), os.WriteFile(filepath.Join(dir, "chrome.Dockerfile"), []byte(dockerfile), 0644))
+	require.NoError(s.T(), os.WriteFile(filepath.Join(dir, "chrome-base.Dockerfile"), []byte("FROM alpine"), 0644))
+	s.app.sys = newPassthroughMock()
+	return dir
+}
+
+// The base is pulled, or built fresh, before the browser image on top of it.
+func (s *MainSuite) TestBuildChromeImageGetsBase() {
+	dir := s.chromeContainerDir("FROM loop-chrome-base:latest")
+	for _, baseErr := range []error{nil, errors.New("no space")} {
+		dockerClient := new(mockDockerClient)
+		dockerClient.On("ImageDigest", mock.Anything, mock.MatchedBy(func(ref string) bool {
+			return strings.HasPrefix(ref, "registry.example.com/chrome:df-")
+		})).Return("", errors.New("blocked"))
+		dockerClient.On("ImageBuildFileFresh", mock.Anything, dir, "chrome-base.Dockerfile", container.ChromeBaseImageName, mock.Anything).Return(baseErr)
+		if baseErr == nil {
+			dockerClient.On("ImageBuildFileLabels", mock.Anything, dir, "chrome.Dockerfile", "loop-chrome:latest", mock.Anything).Return(nil)
+		}
+
+		err := s.app.buildChromeImage(context.Background(), dockerClient, dir, "registry.example.com/chrome", "loop-chrome:latest")
+		require.ErrorIs(s.T(), err, baseErr)
+		dockerClient.AssertExpectations(s.T())
+	}
+}
+
+func (s *MainSuite) TestBuildChromeImageNoDockerfile() {
+	s.app.sys = newPassthroughMock()
+	err := s.app.buildChromeImage(context.Background(), new(mockDockerClient), s.T().TempDir(), "registry.example.com/chrome", "loop-chrome:latest")
+	require.ErrorContains(s.T(), err, "reading chrome.Dockerfile")
+}
+
 // The sidecar image is stamped with the version that built it, but only for
 // release builds: a dev build's version would make every later start think the
 // image was stale and rebuild it.
 func (s *MainSuite) TestBuildChromeImageLabels() {
+	dir := s.chromeContainerDir("FROM alpine")
 	tests := []struct {
 		name       string
 		version    string
@@ -678,11 +694,11 @@ func (s *MainSuite) TestBuildChromeImageLabels() {
 		s.Run(tt.name, func() {
 			dockerClient := new(mockDockerClient)
 			var got map[string]string
-			dockerClient.On("ImageBuildFileFresh", mock.Anything, "/container", "chrome.Dockerfile", "loop-chrome:latest", mock.Anything).
+			dockerClient.On("ImageBuildFileFresh", mock.Anything, dir, "chrome.Dockerfile", "loop-chrome:latest", mock.Anything).
 				Run(func(args mock.Arguments) { got = args.Get(4).(map[string]string) }).Return(nil)
 
 			s.app.version = tt.version
-			err := s.app.buildChromeImage(context.Background(), dockerClient, "/container", "loop-chrome:latest")
+			err := s.app.buildChromeImage(context.Background(), dockerClient, dir, "registry.example.com/chrome", "loop-chrome:latest")
 			require.NoError(s.T(), err)
 
 			require.Len(s.T(), got, len(tt.wantLabels))
@@ -697,21 +713,23 @@ func (s *MainSuite) TestBuildChromeImageLabels() {
 }
 
 func (s *MainSuite) TestBuildChromeImageError() {
+	dir := s.chromeContainerDir("FROM alpine")
 	dockerClient := new(mockDockerClient)
-	dockerClient.On("ImageBuildFileFresh", mock.Anything, "/container", "chrome.Dockerfile", "loop-chrome:latest", mock.Anything).
+	dockerClient.On("ImageBuildFileFresh", mock.Anything, dir, "chrome.Dockerfile", "loop-chrome:latest", mock.Anything).
 		Return(errors.New("chromium is gone"))
 
-	err := s.app.buildChromeImage(context.Background(), dockerClient, "/container", "loop-chrome:latest")
+	err := s.app.buildChromeImage(context.Background(), dockerClient, dir, "registry.example.com/chrome", "loop-chrome:latest")
 	require.EqualError(s.T(), err, "chromium is gone")
 }
 
 // chromeRebuilder is what the lifecycle manager calls, so it has to reach the
 // same build the startup path uses.
 func (s *MainSuite) TestChromeRebuilderRebuild() {
+	dir := s.chromeContainerDir("FROM alpine")
 	dockerClient := new(mockDockerClient)
-	dockerClient.On("ImageBuildFileFresh", mock.Anything, "/container", "chrome.Dockerfile", "loop-chrome:latest", mock.Anything).Return(nil)
+	dockerClient.On("ImageBuildFileFresh", mock.Anything, dir, "chrome.Dockerfile", "loop-chrome:latest", mock.Anything).Return(nil)
 
-	r := chromeRebuilder{app: s.app, client: dockerClient, containerDir: "/container", image: "loop-chrome:latest"}
+	r := chromeRebuilder{app: s.app, client: dockerClient, containerDir: dir, baseSource: "registry.example.com/chrome", image: "loop-chrome:latest"}
 	require.NoError(s.T(), r.rebuild(context.Background()))
 	dockerClient.AssertExpectations(s.T())
 }

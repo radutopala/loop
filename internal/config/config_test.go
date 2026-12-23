@@ -62,6 +62,7 @@ func (s *ConfigSuite) TestLoadDefaults() {
 	require.Equal(s.T(), "text", cfg.LogFormat)
 	require.Equal(s.T(), "loop-agent:latest", cfg.ContainerImage)
 	require.Equal(s.T(), "ghcr.io/radutopala/loop/agent-base", cfg.ContainerBaseImage)
+	require.Equal(s.T(), "ghcr.io/radutopala/loop/chrome-base", cfg.ChromeBaseImage)
 	require.Equal(s.T(), 43200*time.Second, cfg.ContainerTimeout)
 	require.Equal(s.T(), int64(2048), cfg.ContainerMemoryMB)
 	require.Equal(s.T(), 1.0, cfg.ContainerCPUs)
@@ -104,6 +105,7 @@ func (s *ConfigSuite) TestLoadCustomValues() {
 			"db_path": "/tmp/test.db",
 			"container_image": "custom-agent:v2",
 			"container_base_image": "registry.example.com/loop/agent-base",
+			"chrome_base_image": "registry.example.com/loop/chrome-base",
 			"container_timeout_sec": 600,
 			"container_memory_mb": 1024,
 			"container_cpus": 2.5,
@@ -129,6 +131,7 @@ func (s *ConfigSuite) TestLoadCustomValues() {
 	require.Equal(s.T(), "/tmp/test.db", cfg.DBPath)
 	require.Equal(s.T(), "custom-agent:v2", cfg.ContainerImage)
 	require.Equal(s.T(), "registry.example.com/loop/agent-base", cfg.ContainerBaseImage)
+	require.Equal(s.T(), "registry.example.com/loop/chrome-base", cfg.ChromeBaseImage)
 	require.Equal(s.T(), 600*time.Second, cfg.ContainerTimeout)
 	require.Equal(s.T(), int64(1024), cfg.ContainerMemoryMB)
 	require.Equal(s.T(), 2.5, cfg.ContainerCPUs)

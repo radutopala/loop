@@ -45,6 +45,20 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
 
+  # The images that the agent and browser images start from; the agent's has
+  # this release's loop in it. Nothing waits for them: until they're published,
+  # Loop builds them locally.
+  base-images:
+    needs: goreleaser
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/base-images.yaml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+
   # whisper-server (dictation engine) for every app target, bundled next to
   # loop in each app's Resources/bin. A build restored from the cache was
   # smoke-tested by the main run that saved it, so only fresh ones are.

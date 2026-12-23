@@ -28,6 +28,7 @@ import (
 
 	"github.com/radutopala/loop/internal/api"
 	"github.com/radutopala/loop/internal/apiauth"
+	"github.com/radutopala/loop/internal/attest"
 	"github.com/radutopala/loop/internal/browser"
 	"github.com/radutopala/loop/internal/config"
 	"github.com/radutopala/loop/internal/container"
@@ -150,6 +151,7 @@ type app struct {
 	newPluginDocker        func() (pluginDockerClient, error)
 	runDocker              func(ctx context.Context, stdout, stderr io.Writer, args ...string) error
 	ensureImage            func(context.Context, container.DockerClient, *config.Config, func(string)) error
+	newImageVerifier       func(cacheDir string) container.ImageVerifier
 	imageRetryWaits        []time.Duration // waits before retrying a startup image build that failed on the network
 	newEmbedder            func(*config.Config) (embeddings.Embedder, error)
 	loadProjectMemoryPaths func(string) []string
@@ -341,6 +343,9 @@ func newApp() *app {
 	a.ensureChannelFn = a.ensureChannel
 	a.ensureAllChannelsFn = a.ensureAllChannels
 	a.ensureImage = a.defaultEnsureImage
+	a.newImageVerifier = func(cacheDir string) container.ImageVerifier {
+		return attest.New(cacheDir, a.httpTransport)
+	}
 	a.imageRetryWaits = []time.Duration{15 * time.Second, 30 * time.Second, time.Minute}
 	a.newEmbedder = a.defaultNewEmbedder
 	a.memoryTrust = config.NewTrustStoreIn(func() (string, error) { return a.userConfigDir() })
@@ -389,6 +394,7 @@ func (a *app) newRootCmd() *cobra.Command {
 	root.AddCommand(a.newUpdateCmd())
 	root.AddCommand(a.newImageRebuildCmd())
 	root.AddCommand(a.newImageStatusCmd())
+	root.AddCommand(a.newVerifyImageCmd())
 	root.AddCommand(a.newMCPBrowserCmd())
 	root.AddCommand(a.newMCPHostBrowserCmd())
 	root.AddCommand(a.newSyscallwrapCmd())

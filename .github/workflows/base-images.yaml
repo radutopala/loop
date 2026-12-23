@@ -1,0 +1,229 @@
+name: Base images
+
+# Publishes the images that the agent and browser images start FROM. The
+# agent's holds the toolchain, plus a release's loop and tk; the browser's
+# holds Chromium. The release workflow calls this for every release. It also
+# runs when either Dockerfile changes, and weekly for the security updates of
+# what the latest release's images install. Pull requests only build them, with
+# the agent and browser images on top.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release to publish the images for (e.g. v0.1.51)"
+        type: string
+        required: true
+  push:
+    branches: [main]
+    paths:
+      - internal/container/image/base.Dockerfile
+      - internal/container/image/chrome-base.Dockerfile
+      - .github/workflows/base-images.yaml
+  pull_request:
+    paths:
+      - internal/container/image/**
+      - .github/workflows/base-images.yaml
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: base-images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Which release's loop goes in, and the hashes of the Dockerfiles, which make
+  # the tags Loop pulls.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.plan.outputs.ref }}
+      version: ${{ steps.plan.outputs.version }}
+      hash: ${{ steps.hash.outputs.agent }}
+      chrome_hash: ${{ steps.hash.outputs.chrome }}
+      publish: ${{ inputs.tag != '' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
+    steps:
+      - name: Pick the release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          REF="$TAG"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+            # The refresh is for the file that release shipped with; a push or
+            # a pull request is for its own.
+            case "$EVENT" in
+              schedule | workflow_dispatch) REF="$TAG" ;;
+              *) REF="$GITHUB_SHA" ;;
+            esac
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.plan.outputs.ref }}
+      - name: Hash the Dockerfiles
+        id: hash
+        working-directory: internal/container/image
+        run: |
+          AGENT=$(sha256sum base.Dockerfile | cut -c1-12)
+          CHROME=$(sha256sum chrome-base.Dockerfile | cut -c1-12)
+          echo "agent=$AGENT" >> "$GITHUB_OUTPUT"
+          echo "chrome=$CHROME" >> "$GITHUB_OUTPUT"
+
+  # Builds natively on each architecture.
+  agent:
+    needs: plan
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      HASH: ${{ needs.plan.outputs.hash }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ghcr.io/radutopala/loop/agent-base
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+      - name: Log in to GitHub Container Registry
+        if: needs.plan.outputs.publish == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Always a fresh build, for the current packages and security updates.
+      - name: Build the base image
+        run: |
+          docker build --pull --no-cache --build-arg "LOOP_VERSION=${VERSION}" \
+            --label "loop.base_hash=${HASH}" --label "loop.base_version=${VERSION}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            -t loop-agent-base:latest -f internal/container/image/base.Dockerfile internal/container/image
+          docker run --rm loop-agent-base:latest sh -c 'loop version && command -v tk' | tee version.txt
+          grep -qF "$VERSION" version.txt
+      - name: Build the agent image on it
+        if: inputs.tag == ''
+        run: docker build -t loop-agent:ci internal/container/image
+      - name: Push the ${{ matrix.arch }} image
+        if: needs.plan.outputs.publish == 'true'
+        run: |
+          docker tag loop-agent-base:latest "${IMAGE}:df-${HASH}-${VERSION}-${ARCH}"
+          docker push "${IMAGE}:df-${HASH}-${VERSION}-${ARCH}"
+
+  # Always a fresh build: its point is the current Chromium.
+  chrome:
+    needs: plan
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      HASH: ${{ needs.plan.outputs.chrome_hash }}
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ghcr.io/radutopala/loop/chrome-base
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+      - name: Build Chromium's image
+        run: |
+          docker build --pull --no-cache --label "loop.base_hash=${HASH}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            -t loop-chrome-base:latest -f internal/container/image/chrome-base.Dockerfile internal/container/image
+          docker run --rm loop-chrome-base:latest chromium-browser --version
+      - name: Build the browser image on it
+        if: inputs.tag == ''
+        run: docker build -t loop-chrome:ci -f internal/container/image/chrome.Dockerfile internal/container/image
+      - name: Log in to GitHub Container Registry
+        if: needs.plan.outputs.publish == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the ${{ matrix.arch }} image
+        if: needs.plan.outputs.publish == 'true'
+        run: |
+          docker tag loop-chrome-base:latest "${IMAGE}:df-${HASH}-${ARCH}"
+          docker push "${IMAGE}:df-${HASH}-${ARCH}"
+
+  # Joins the per-arch images into one multi-arch image and signs where it was
+  # built. The agent's gets the release's own tag, and the one without a
+  # version that development builds pull.
+  publish:
+    needs: [plan, agent, chrome]
+    if: needs.plan.outputs.publish == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ghcr.io/radutopala/loop/agent-base
+            tag: df-${{ needs.plan.outputs.hash }}-${{ needs.plan.outputs.version }}
+            extra_tag: df-${{ needs.plan.outputs.hash }}
+          - image: ghcr.io/radutopala/loop/chrome-base
+            tag: df-${{ needs.plan.outputs.chrome_hash }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ${{ matrix.image }}
+      TAG: ${{ matrix.tag }}
+      EXTRA_TAG: ${{ matrix.extra_tag }}
+    steps:
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the multi-arch image
+        id: push
+        run: |
+          docker buildx imagetools create -t "${IMAGE}:${TAG}" ${EXTRA_TAG:+-t "${IMAGE}:${EXTRA_TAG}"} \
+            "${IMAGE}:${TAG}-amd64" "${IMAGE}:${TAG}-arm64"
+          DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{.Manifest.Digest}}')
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Attest the build provenance
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ matrix.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          # Those are for organizations only.
+          create-storage-record: false
+      # Loop pulls without a login, so a private package would quietly send
+      # every install to the local build. GitHub creates packages private, and
+      # only the package's settings page can change that. A release only warns:
+      # failing it would re-run it for something a re-run can't fix.
+      - name: Check that it can be pulled without a login
+        env:
+          RELEASE: ${{ inputs.tag }}
+        run: |
+          docker logout ghcr.io
+          if ! docker manifest inspect "${IMAGE}:${TAG}" >/dev/null; then
+            MSG="${IMAGE} can't be pulled anonymously. Make the package public in its settings on GitHub."
+            if [ -n "$RELEASE" ]; then echo "::warning::$MSG"; exit 0; fi
+            echo "::error::$MSG"
+            exit 1
+          fi

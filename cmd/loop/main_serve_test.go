@@ -1087,12 +1087,12 @@ func (s *MainSuite) TestReclaimScope() {
 
 	scope, err := reclaimScope(st, cfg, projects, plugins)(context.Background())
 	require.NoError(s.T(), err)
-	require.Equal(s.T(), []string{"loop-agent:latest", "loop-agent-base:latest", "loop-chrome:latest", embeddings.OllamaImage, "proj-agent:latest", "example.com/plugin@sha256:aa"}, scope.KeepImages)
+	require.Equal(s.T(), []string{"loop-agent:latest", "loop-agent-base:latest", "loop-chrome:latest", "loop-chrome-base:latest", embeddings.OllamaImage, "proj-agent:latest", "example.com/plugin@sha256:aa"}, scope.KeepImages)
 
 	// Without plugins, only Loop's own images are kept.
 	scope, err = reclaimScope(st, cfg, projects, nil)(context.Background())
 	require.NoError(s.T(), err)
-	require.Equal(s.T(), []string{"loop-agent:latest", "loop-agent-base:latest", "loop-chrome:latest", embeddings.OllamaImage, "proj-agent:latest"}, scope.KeepImages)
+	require.Equal(s.T(), []string{"loop-agent:latest", "loop-agent-base:latest", "loop-chrome:latest", "loop-chrome-base:latest", embeddings.OllamaImage, "proj-agent:latest"}, scope.KeepImages)
 
 	tests := []struct {
 		volume string

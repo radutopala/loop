@@ -26,6 +26,11 @@ func (s *EmbedSuite) TestBaseDockerfileNotEmpty() {
 	require.Contains(s.T(), string(BaseDockerfile), "go install")
 }
 
+func (s *EmbedSuite) TestChromeDockerfiles() {
+	require.Contains(s.T(), string(ChromeDockerfile), "FROM loop-chrome-base:latest\n")
+	require.Contains(s.T(), string(ChromeBaseDockerfile), "apk add --no-cache chromium")
+}
+
 func (s *EmbedSuite) TestEntrypointNotEmpty() {
 	require.NotEmpty(s.T(), Entrypoint)
 	require.Contains(s.T(), string(Entrypoint), "#!/bin/bash")

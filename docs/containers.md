@@ -25,24 +25,29 @@ Examples:
 
 ---
 
-## The base image
+## The base images
 
-The agent image starts `FROM loop-agent-base:latest`, which holds what rarely
-changes: Go, Node.js, the Docker CLI, the AWS CLI, `gopls`, `pre-commit` and
-`uv`. The agent image adds Loop, Claude Code and your `setup.sh` on top.
+The agent image starts `FROM loop-agent-base:latest`, which holds
+the toolchain (Go, Node.js, the Docker CLI, the AWS CLI, `gopls`, `pre-commit`
+and `uv`) and, in its last layer, `loop` and `tk`. The agent image adds Claude
+Code and your `setup.sh` on top.
 
 Right before it builds the agent image, Loop gets the base:
 
-1. It pulls `ghcr.io/radutopala/loop/agent-base`, at the tag of its own
-   `~/.loop/container/base.Dockerfile` (`df-` and the first 12 characters of
-   the file's SHA-256). No login is needed. CI republishes the image weekly, so
-   it brings in security updates.
-2. If the pull fails for any reason (the registry is blocked, a certificate
-   isn't trusted, there's no progress for a minute), it uses the local base
-   when that was made from the same file, and otherwise builds it from
-   `base.Dockerfile`.
+1. It pulls `ghcr.io/radutopala/loop/agent-base`, at the tag
+   `df-<hash>-<version>`: the first 12 characters of the SHA-256 of its own
+   `~/.loop/container/base.Dockerfile`, and the Loop version. No login is
+   needed. Every release publishes one, built from scratch, and CI rebuilds the
+   latest release's weekly for security updates.
+2. Before downloading it, Loop checks that the image is [signed by this
+   repository's CI](#signature-check).
+3. If the pull or the check fails for any reason (the registry is blocked, a
+   certificate isn't trusted, there's no progress for a minute), it uses the local base
+   when that was made from the same file for the same version, and otherwise
+   builds it from `base.Dockerfile`.
 
-The daemon's log says which one happened, and why a pull failed.
+The daemon's log says which one happened, and why the published image wasn't
+used.
 
 - To pull from an internal mirror, set `container_base_image`. Loop pulls
   anonymously, so the mirror has to allow that.
@@ -51,9 +56,45 @@ The daemon's log says which one happened, and why a pull failed.
 - Behind a proxy that inspects TLS, put its CA in
   `~/.loop/container/corporate-ca.pem` (see
   [Troubleshooting](troubleshooting.md)).
-- `make docker-build` does the same through `scripts/agent-base.sh`, but keeps
-  a matching local base without pulling. Run `docker rmi loop-agent-base` first
-  to get the latest one, and set `LOOP_BASE_IMAGE` to use a mirror.
+- A development build of Loop has no release of its own, so it pulls
+  `df-<hash>`, which holds the latest release's `loop`.
+- `make docker-build` does the same through `scripts/base-images.sh`, but keeps
+  a matching local base without pulling. Run
+  `docker rmi loop-agent-base loop-chrome-base` first to get the latest ones,
+  and set `LOOP_BASE_IMAGE` and `LOOP_CHROME_BASE_IMAGE` to use a mirror. The
+  agent image it builds has the checkout's own `loop`.
+
+The browser image works the same way. It starts `FROM loop-chrome-base:latest`,
+which holds Chromium and is built from `chrome-base.Dockerfile`. It's pulled
+from `ghcr.io/radutopala/loop/chrome-base` at the tag `df-<hash>`, or from
+`chrome_base_image`. When that pull fails, Loop always builds it fresh, so that
+it gets the current Chromium (see
+[Chrome image freshness](browser.md#chrome-image-freshness)).
+
+### Signature check
+
+CI signs a build provenance attestation for both published images. Loop only
+uses an image when all of this holds:
+
+- Its exact digest is signed by the `base-images.yaml` workflow of
+  `radutopala/loop`, run on `main` or on a release tag by a GitHub-hosted
+  runner. Loop then pulls that digest, not the tag.
+- Its labels name the `base.Dockerfile` (or `chrome-base.Dockerfile`) that Loop
+  has and, for the agent's base in a release, the same Loop version.
+
+An image from a mirror is checked the same way, so it has to be an unchanged
+copy of the published one. There is no setting that turns the check off.
+
+The check needs `api.github.com`, for the attestations, and
+`tuf-repo-cdn.sigstore.dev`, for the certificates to check them against (cached
+in `~/.loop/sigstore`). When either can't be reached, the image counts as
+unchecked and Loop builds the base itself.
+
+To check an image yourself, use its full tag:
+
+```sh
+gh attestation verify oci://ghcr.io/radutopala/loop/chrome-base:df-<hash> --repo radutopala/loop
+```
 
 ## Custom Project Images
 
