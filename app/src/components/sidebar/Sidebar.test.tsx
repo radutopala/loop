@@ -546,6 +546,18 @@ describe("Sidebar", () => {
       expect(threadNames().some((n) => n?.startsWith("task #3"))).toBe(true);
     });
 
+    it("shows a hidden task thread, and the hidden one it's in, when searched by ID", async () => {
+      const nested = channel({ id: "0123456789ab", name: "task #4 nested", parent_id: "tk", task_id: 4 });
+      localStorage.setItem("loop-sidebar-hide-tasks", JSON.stringify({ recent: true, tree: true }));
+      const { user } = setup({ channels: [...channels, nested] });
+      const search = screen.getByPlaceholderText("Search...");
+      await user.type(search, "task #4");
+      expect(threadNames()).toEqual([]);
+      await user.clear(search);
+      await user.type(search, "0123456789ab");
+      expect(threadNames()).toEqual(["task #1 nightly", "task #4 nested"]);
+    });
+
     it("reads an old all-tabs setting and hides them in Recent too", () => {
       localStorage.setItem("loop-sidebar-hide-tasks", "true");
       localStorage.setItem("loop-sidebar-tab", JSON.stringify("recent"));

@@ -792,6 +792,7 @@ func (tc *TestContext) assertFieldHolds(selector, want string) error {
 }
 
 func (tc *TestContext) typeInto(text, selector string) error {
+	text = tc.resolvePlaceholders(text)
 	// Use Poll to actively check for the element, avoiding races where
 	// chromedp's event-driven WaitVisible misses a briefly-visible element.
 	js := fmt.Sprintf(`(() => {
@@ -1782,6 +1783,7 @@ func (tc *TestContext) rightClickXPath(xpath string) error {
 // --- Extended DOM interaction steps ---
 
 func (tc *TestContext) clearAndTypeInto(text, selector string) error {
+	text = tc.resolvePlaceholders(text)
 	// Clear the field using React-compatible native setter + input event.
 	clearJS := fmt.Sprintf(`
 		(function() {

@@ -125,10 +125,14 @@ func (tc *TestContext) doRequest(method, path string, body string) error {
 	return nil
 }
 
-// resolvePlaceholders replaces {channel_id} and {task_id} in path strings.
+// resolvePlaceholders replaces {channel_id}, {thread_id} (the last created
+// thread) and the like in paths and typed text.
 func (tc *TestContext) resolvePlaceholders(path string) string {
 	path = strings.ReplaceAll(path, "{channel_id}", tc.ChannelID)
 	path = strings.ReplaceAll(path, "{task_id}", tc.TaskID)
+	if n := len(tc.CreatedThreadIDs); n > 0 {
+		path = strings.ReplaceAll(path, "{thread_id}", tc.CreatedThreadIDs[n-1])
+	}
 	path = strings.ReplaceAll(path, "{worktree_thread_id}", tc.WorktreeThreadID)
 	path = strings.ReplaceAll(path, "{worktree_path}", tc.WorktreePath)
 	path = strings.ReplaceAll(path, "{learn_channel_id}", tc.LearnChannelID)

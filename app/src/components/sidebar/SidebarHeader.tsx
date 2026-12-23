@@ -358,7 +358,7 @@ export function SidebarHeader({
           hovered={searchHovered}
           testId="sidebar-search-info"
           title="Search"
-          description="Filters the sessions by name, description, ticket URL, branch, PR title or reference (#12, !12), and the channel a thread is in. Esc clears it."
+          description="Filters the sessions by name, description, ticket URL, branch, PR title or reference (#12, !12), ID (at least its first 6 characters), and the channel a thread is in. Esc clears it."
           lines={[
             ["tag:name", "only the rows carrying that tag", "tag"],
             ["tag:a tag:b", "rows carrying both", "tags"],

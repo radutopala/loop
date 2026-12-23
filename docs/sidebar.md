@@ -94,6 +94,7 @@ Resting the pointer on it shows a card, like the tab bar's, with what it matches
 ### Behavior
 
 - Matches a channel or thread by its name, description, ticket URL, branch, or its PR/MR's number (`#12`, or `!12` for a GitLab merge request) and title
+- Matches a channel or thread by its ID too, from its first 6 characters on. A task thread found this way shows even while [task threads are hidden](#hiding-task-threads)
 - `tag:name` narrows the search to rows carrying that [tag](#tags); several must all match, and the rest of the query must match too: `tag:api tag:auth login` finds the rows tagged both `api` and `auth` whose name, description, … holds `login`. A `#` after `tag:` is dropped, and a bare `tag:` filters nothing yet
 - The PR/MR is the one the [PR watcher](pr.md) last saw on the branch: Loop learns a branch's PR/MR when its Git panel or row info first looks it up, so a PR/MR it hasn't looked up yet doesn't match
 - Shows a parent channel if any of its threads match (even if the parent name does not match)

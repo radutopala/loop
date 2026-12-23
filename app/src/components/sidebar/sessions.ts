@@ -53,16 +53,25 @@ export function isSearching(query: string): boolean {
   return tags.length > 0 || !!text;
 }
 
+/** The fewest characters of an ID a search matches, so short words don't hit random IDs. */
+const MIN_ID_SEARCH = 6;
+
+/** Whether a search's text is a session's ID, or the start of it. */
+export function matchesId(channel: Channel, query: string): boolean {
+  const { text } = parseSearch(query);
+  return text.length >= MIN_ID_SEARCH && channel.id.toLowerCase().startsWith(text);
+}
+
 /**
  * Whether a session matches the sidebar's search: it carries every tag:x the
  * search names, and the rest of the search is in its name, description,
  * ticket URL, branch, its PR/MR's title or reference (#12, !12 for a merge
- * request), or the context given (where the session lives).
+ * request), or the context given (where the session lives), or starts its ID.
  */
 export function matchesSearch(channel: Channel, query: string, context = ""): boolean {
   const { tags, text } = parseSearch(query);
   if (!tags.every((t) => channel.tags?.includes(t))) return false;
-  if (!text) return true;
+  if (!text || matchesId(channel, query)) return true;
   const pr = channel.pr_number ? `${channel.pr_kind === "mr" ? "!" : "#"}${channel.pr_number}` : "";
   const branch = channel.branch === "HEAD" ? "" : channel.branch;
   return [sessionName(channel), channel.description, channel.ticket_url, branch, pr, channel.pr_title, context].some((f) => !!f && f.toLowerCase().includes(text));

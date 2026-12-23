@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/radutopala/loop/internal/container"
+	"github.com/radutopala/loop/internal/db"
 )
 
 // mockContainerManager implements ContainerManager for testing.
@@ -84,6 +86,7 @@ func (s *ServerSuite) TestListContainersEmpty() {
 }
 
 func (s *ServerSuite) TestListContainers() {
+	s.store.On("GetChannel", mock.Anything, "ch-1").Return(&db.Channel{ChannelID: "ch-1", Name: "web"}, nil)
 	reg := container.NewRegistry(nil)
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	reg.SetTimeNow(func() time.Time { return now })
@@ -108,4 +111,42 @@ func (s *ServerSuite) TestListContainers() {
 	err := json.Unmarshal(rec.Body.Bytes(), &result)
 	require.NoError(s.T(), err)
 	require.Len(s.T(), result, 2)
+}
+
+func (s *ServerSuite) TestListContainersNamesTheirSession() {
+	tests := []struct {
+		name     string
+		channel  *db.Channel
+		err      error
+		wantName string
+		wantOpen string
+	}{
+		{name: "thread", channel: &db.Channel{ChannelID: "ch-1", ParentID: "p", Name: "Login fix"}, wantName: "Login fix", wantOpen: "ch-1"},
+		{name: "side chat opens its parent", channel: &db.Channel{ChannelID: "ch-1", ParentID: "p", Name: "Side", Kind: db.ChannelKindSide}, wantName: "Side", wantOpen: "p"},
+		{name: "learn pass opens its parent", channel: &db.Channel{ChannelID: "ch-1", ParentID: "p", Name: "learn: web", Kind: db.ChannelKindLearn}, wantName: "learn: web", wantOpen: "p"},
+		{name: "deleted session"},
+		{name: "unreadable session", err: errors.New("db down")},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			reg := container.NewRegistry(nil)
+			s.srv.containerRegistry = reg
+			reg.Register(&container.ContainerInfo{ContainerID: "c1", ChannelID: "ch-1"})
+			reg.Register(&container.ContainerInfo{ContainerID: "c2", ChannelID: "ch-1"})
+			s.store.On("GetChannel", mock.Anything, "ch-1").Return(tt.channel, tt.err).Once()
+
+			rec := s.testRequest("GET", "/api/containers", "")
+			require.Equal(s.T(), http.StatusOK, rec.Code)
+			var got []containerResponse
+			require.NoError(s.T(), json.Unmarshal(rec.Body.Bytes(), &got))
+			require.Len(s.T(), got, 2)
+			for _, c := range got {
+				require.Equal(s.T(), "ch-1", c.ChannelID)
+				require.Equal(s.T(), tt.wantName, c.ChannelName)
+				require.Equal(s.T(), tt.wantOpen, c.OpenChannelID)
+			}
+			s.store.AssertExpectations(s.T())
+		})
+	}
 }

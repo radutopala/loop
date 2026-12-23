@@ -7,6 +7,8 @@ import { fonts } from "../../theme";
 import type { Channel, WSEvent } from "../../types";
 import { logErr } from "../../utils/log";
 import { ChannelHeaderInfo } from "../layout/ChannelHeaderInfo";
+import { SessionKindIcon } from "../sidebar/SessionKindIcon";
+import { sessionContext, sessionName } from "../sidebar/sessions";
 
 function buildHeaderBtnStyle(colors: ColorPalette): React.CSSProperties {
   return {
@@ -50,17 +52,66 @@ export interface ContainersPanelHandle {
 
 interface ContainersPanelProps {
   channel?: Channel;
+  /** Every session the sidebar lists, to name the ones the containers belong to. */
+  channels: Channel[];
+  onSelectChannel: (id: string) => void;
   sidebarOpen?: boolean;
   onToggleSidebar?: () => void;
   onOpenPalette?: () => void;
   onClose: () => void;
 }
 
-export const ContainersPanel = forwardRef<ContainersPanelHandle, ContainersPanelProps>(function ContainersPanel({ channel, sidebarOpen, onOpenPalette, onClose }, ref) {
+/** The session a container belongs to: its icon, name and the channel it's in. Clicking opens it. */
+function ContainerSession({ container, byId, onSelectChannel }: { container: ContainerInfo; byId: Map<string, Channel>; onSelectChannel: (id: string) => void }) {
+  const { colors } = useTheme();
+  const own = byId.get(container.channel_id);
+  const target = own ?? byId.get(container.open_channel_id ?? "");
+  const name = own ? sessionName(own) : container.channel_name;
+  if (!name) return null;
+  const ellipsis: React.CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+  if (!target) return <div style={{ fontSize: 12, color: colors.textDim, marginBottom: 4, ...ellipsis }}>{name}</div>;
+  const context = own ? sessionContext(own, byId) : [sessionContext(target, byId), sessionName(target)].filter(Boolean).join(" › ");
+  return (
+    <button
+      data-testid="container-session"
+      onClick={() => onSelectChannel(target.id)}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.textDecoration = "underline";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.textDecoration = "none";
+      }}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        maxWidth: "100%",
+        marginBottom: 4,
+        padding: 0,
+        background: "none",
+        border: "none",
+        color: colors.active,
+        cursor: "pointer",
+        fontFamily: "inherit",
+        fontSize: 13,
+        textAlign: "left",
+      }}
+    >
+      {own && <SessionKindIcon channel={own} showPlainThread />}
+      <span style={{ minWidth: 0, ...ellipsis }}>{name}</span>
+      {context && <span style={{ flexShrink: 0, maxWidth: "40%", fontSize: 11, color: colors.textDim, ...ellipsis }}>in {context}</span>}
+    </button>
+  );
+}
+
+export const ContainersPanel = forwardRef<ContainersPanelHandle, ContainersPanelProps>(function ContainersPanel({ channel, channels, onSelectChannel, sidebarOpen, onOpenPalette, onClose }, ref) {
   const { colors, fontSizes } = useTheme();
   const [containers, setContainers] = useState<ContainerInfo[]>([]);
   const containersRef = useRef(containers);
   containersRef.current = containers;
+  const byId = new Map(channels.map((c) => [c.id, c]));
+  const byIdRef = useRef(byId);
+  byIdRef.current = byId;
 
   const headerBtnStyle = buildHeaderBtnStyle(colors);
   const hoverIn = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -72,44 +123,51 @@ export const ContainersPanel = forwardRef<ContainersPanelHandle, ContainersPanel
     e.currentTarget.style.color = colors.textDim;
   };
 
-  // Load containers on mount.
-  useEffect(() => {
+  const load = useCallback(() => {
     fetchContainers().then(setContainers).catch(logErr("fetching containers"));
   }, []);
 
-  const handleContainerEvent = useCallback((event: WSEvent) => {
-    const data = event.data as ContainerEventData;
-    if (!data?.container_id) return;
+  // Load containers on mount.
+  useEffect(load, [load]);
 
-    switch (event.type) {
-      case "container.registered": {
-        const next = containersRef.current.filter((c) => c.container_id !== data.container_id);
-        next.push({
-          container_id: data.container_id,
-          channel_id: data.channel_id,
-          type: data.type as ContainerInfo["type"],
-          status: (data.status || "running") as ContainerInfo["status"],
-          container_name: data.container_name,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        });
-        setContainers(next);
-        break;
+  const handleContainerEvent = useCallback(
+    (event: WSEvent) => {
+      const data = event.data as ContainerEventData;
+      if (!data?.container_id) return;
+
+      switch (event.type) {
+        case "container.registered": {
+          const next = containersRef.current.filter((c) => c.container_id !== data.container_id);
+          next.push({
+            container_id: data.container_id,
+            channel_id: data.channel_id,
+            type: data.type as ContainerInfo["type"],
+            status: (data.status || "running") as ContainerInfo["status"],
+            container_name: data.container_name,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          });
+          setContainers(next);
+          // The event doesn't name the session: ask for one the sidebar doesn't list.
+          if (!byIdRef.current.has(data.channel_id)) load();
+          break;
+        }
+        case "container.removed": {
+          setContainers(containersRef.current.filter((c) => c.container_id !== data.container_id));
+          break;
+        }
+        case "container.status_changed": {
+          setContainers(
+            containersRef.current.map((c) =>
+              c.container_id === data.container_id ? { ...c, status: (data.status || c.status) as ContainerInfo["status"], remove_at: data.remove_at, updated_at: new Date().toISOString() } : c,
+            ),
+          );
+          break;
+        }
       }
-      case "container.removed": {
-        setContainers(containersRef.current.filter((c) => c.container_id !== data.container_id));
-        break;
-      }
-      case "container.status_changed": {
-        setContainers(
-          containersRef.current.map((c) =>
-            c.container_id === data.container_id ? { ...c, status: (data.status || c.status) as ContainerInfo["status"], remove_at: data.remove_at, updated_at: new Date().toISOString() } : c,
-          ),
-        );
-        break;
-      }
-    }
-  }, []);
+    },
+    [load],
+  );
 
   useImperativeHandle(ref, () => ({ handleContainerEvent }), [handleContainerEvent]);
 
@@ -272,6 +330,7 @@ export const ContainersPanel = forwardRef<ContainersPanelHandle, ContainersPanel
                       </span>
                     </div>
                   </div>
+                  <ContainerSession container={c} byId={byId} onSelectChannel={onSelectChannel} />
                   {c.container_name && <div style={{ fontSize: 12, color: colors.textLight, fontFamily: fonts.mono, marginBottom: 4, wordBreak: "break-all" }}>{c.container_name}</div>}
                   <div style={{ display: "flex", gap: 16, fontSize: 11, color: colors.textDim }}>
                     <span title="Container ID">{c.container_id.slice(0, 12)}</span>

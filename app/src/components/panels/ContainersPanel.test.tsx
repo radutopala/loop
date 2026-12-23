@@ -4,6 +4,7 @@ import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContainerInfo } from "../../api/loopApi";
 import { fetchContainers } from "../../api/loopApi";
+import { channel } from "../../test/chat-bits-sidebar-list-channel";
 import { darkColors } from "../../theme";
 import type { Channel, WSEvent } from "../../types";
 import { ContainersPanel, type ContainersPanelHandle } from "./ContainersPanel";
@@ -38,9 +39,10 @@ function cssColor(c: string) {
 function renderPanel(props: Partial<Parameters<typeof ContainersPanel>[0]> = {}) {
   const ref = createRef<ContainersPanelHandle>();
   const onClose = vi.fn();
-  const utils = render(<ContainersPanel ref={ref} onClose={onClose} {...props} />);
+  const onSelectChannel = vi.fn();
+  const utils = render(<ContainersPanel ref={ref} channels={[]} onSelectChannel={onSelectChannel} onClose={onClose} {...props} />);
   const send = (event: Partial<WSEvent>) => act(() => ref.current!.handleContainerEvent(event as WSEvent));
-  return { ...utils, ref, onClose, send };
+  return { ...utils, ref, onClose, onSelectChannel, send };
 }
 
 const cards = () => [...document.querySelectorAll("[title='Container ID']")].map((el) => el.textContent);
@@ -99,7 +101,7 @@ describe("ContainersPanel", () => {
   describe("container events", () => {
     it("adds a registered container, replacing one with the same id", async () => {
       fetchMock.mockResolvedValue([container({ container_id: "aaaa00000000zzzz", status: "stopped" })]);
-      const { send } = renderPanel();
+      const { send } = renderPanel({ channels: [channel({ id: "ch-x" }), channel({ id: "ch-y" })] });
       await screen.findByText("stopped");
       send({ type: "container.registered", data: { container_id: "aaaa00000000zzzz", channel_id: "ch-x", type: "shell", status: "", container_name: "sh-1" } });
       expect(cards()).toEqual(["aaaa00000000"]);
@@ -107,6 +109,17 @@ describe("ContainersPanel", () => {
       expect(screen.getByText("sh-1")).toBeTruthy();
       send({ type: "container.registered", data: { container_id: "bbbb00000000zzzz", channel_id: "ch-y", type: "agent", status: "stopped" } });
       expect(cards()).toHaveLength(2);
+    });
+
+    it("asks for the name of a registered container's session when the sidebar doesn't list it", async () => {
+      const { send } = renderPanel({ channels: [channel({ id: "p", name: "web" })] });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      const side = container({ container_id: "aaaa00000000zzzz", channel_id: "side-1", channel_name: "Side chat", open_channel_id: "p" });
+      fetchMock.mockResolvedValue([side]);
+      send({ type: "container.registered", data: { container_id: side.container_id, channel_id: "side-1", type: "agent", status: "running" } });
+      expect((await screen.findByTestId("container-session")).textContent).toBe("Side chatin web");
+      send({ type: "container.registered", data: { container_id: "bbbb00000000zzzz", channel_id: "p", type: "agent", status: "running" } });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
     it("removes a container", async () => {
@@ -136,6 +149,36 @@ describe("ContainersPanel", () => {
       send({ type: "container.removed" });
       send({ type: "container.other", data: { container_id: "aaaa00000000zzzz" } } as unknown as WSEvent);
       expect(cards()).toEqual(["aaaa00000000"]);
+    });
+  });
+
+  describe("sessions", () => {
+    const web = channel({ id: "web", name: "web" });
+    const task = channel({ id: "task", name: "🧵 task #7 sync", parent_id: "web", task_id: 7 });
+
+    it.each([
+      ["a channel", { channel_id: "web" }, "#web", "session-kind-channel", "web"],
+      ["a task thread", { channel_id: "task" }, "task #7 syncin web", "session-kind-task", "task"],
+      ["a side chat, opening the thread it belongs to", { channel_id: "side-1", channel_name: "Side", open_channel_id: "task" }, "Sidein web › task #7 sync", null, "task"],
+    ])("names and opens %s", async (_, over, text, icon, opens) => {
+      fetchMock.mockResolvedValue([container(over)]);
+      const { onSelectChannel } = renderPanel({ channels: [web, task] });
+      const link = await screen.findByTestId("container-session");
+      expect(link.textContent).toBe(text);
+      expect(link.querySelector("[data-testid^='session-kind']")?.getAttribute("data-testid") ?? null).toBe(icon);
+      fireEvent.mouseEnter(link);
+      expect(link.style.textDecoration).toBe("underline");
+      fireEvent.mouseLeave(link);
+      expect(link.style.textDecoration).toBe("none");
+      fireEvent.click(link);
+      expect(onSelectChannel).toHaveBeenCalledExactlyOnceWith(opens);
+    });
+
+    it("only names a session there's nothing to open for", async () => {
+      fetchMock.mockResolvedValue([container({ channel_id: "side-1", channel_name: "Side", open_channel_id: "gone" })]);
+      renderPanel({ channels: [web] });
+      expect(await screen.findByText("Side")).toBeTruthy();
+      expect(screen.queryByTestId("container-session")).toBeNull();
     });
   });
 

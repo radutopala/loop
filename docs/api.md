@@ -4049,6 +4049,8 @@ List all tracked containers across all channels. Returns containers sorted with 
   {
     "container_id": "abc123def456",
     "channel_id": "chan_a",
+    "channel_name": "my-project",
+    "open_channel_id": "chan_a",
     "type": "agent",
     "status": "running",
     "container_name": "loop-my-project-a1b2c3",
@@ -4072,6 +4074,8 @@ List all tracked containers across all channels. Returns containers sorted with 
 |-------|------|-------------|
 | `container_id` | string | Docker container ID |
 | `channel_id` | string | Channel the container belongs to |
+| `channel_name` | string? | That channel or thread's name; left out when it no longer exists |
+| `open_channel_id` | string? | The channel or thread to open for the container: its own, or for a side chat or hidden thread (learn, explain, …) its parent |
 | `type` | string | `"agent"`, `"shell"`, or `"chrome"` |
 | `status` | string | `"running"`, `"stopped"`, or `"pending-removal"` |
 | `container_name` | string | Docker container name |

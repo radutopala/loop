@@ -1095,10 +1095,15 @@ describe("ChatInput composer", () => {
     it("skips the caret fix when unmounted before the next frame", async () => {
       vi.mocked(pasteImage).mockResolvedValue("p.png");
       const { box, unmount } = renderInput();
+      // Held back, so the frame can't come before the unmount.
+      const frames: FrameRequestCallback[] = [];
+      const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
       fireEvent.paste(box, { clipboardData: imageClipboard(new File(["x"], "x.png", { type: "image/png" })) });
       await waitFor(() => expect(draftsOf()["ch-1"]).toBe("p.png"));
       unmount();
-      await nextFrame();
+      raf.mockRestore();
+      expect(frames).not.toHaveLength(0);
+      for (const frame of frames) expect(() => frame(0)).not.toThrow();
     });
   });
 
