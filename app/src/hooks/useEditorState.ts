@@ -286,9 +286,10 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
   const largeFileRef = useRef(largeFile);
   largeFileRef.current = largeFile;
   const [imageURL, setImageURL] = useState<string | null>(null);
-  // Counter bumped on agent refresh of the active image tab; appended as `?t=`
-  // to the URL so the browser re-fetches instead of serving the cached image.
-  const imageVersionRef = useRef(0);
+  // Bumped when an open media file changes; appended as `?t=` to the URL so the
+  // browser re-fetches instead of serving a cached copy. It starts at the time
+  // the pane opened, so a reopened pane doesn't reuse an earlier one's URLs.
+  const imageVersionRef = useRef(Date.now());
   // Content links are minted asynchronously; a newer show/clear wins over a
   // link still being minted for an earlier tab.
   const mediaReqRef = useRef(0);
@@ -1236,10 +1237,9 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
         });
       if (isMediaKey(pathKey)) {
         markEdited();
-        if (pathKey === selectedPathRef.current) {
-          imageVersionRef.current++;
-          showMedia(rp, ri);
-        }
+        // Also for a tab in the background, which is loaded when next shown.
+        imageVersionRef.current++;
+        if (pathKey === selectedPathRef.current) showMedia(rp, ri);
         return;
       }
       readTab(channelId, pathKey)
