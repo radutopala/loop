@@ -68,6 +68,7 @@ Both `claude_model` and `claude_effort` can additionally be **overridden per cha
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `container_image` | `string` | `"loop-agent:latest"` | Docker image for agent containers. |
+| `container_base_image` | `string` | `"ghcr.io/radutopala/loop/agent-base"` | Where the agent image's [base](containers.md#the-base-image) is pulled from, without a tag. Set it to an internal mirror that allows anonymous pulls. Global only. |
 | `container_timeout_sec` | `int` | `3600` | Maximum execution time per container run (seconds). |
 | `container_memory_mb` | `int` | `2048` | Memory limit per container (MB); `0` for no cap. Builds and test runs under the agent are what reach it. |
 | `container_cpus` | `float` | `1.0` | CPU limit per container (fractional cores). |
@@ -986,6 +987,7 @@ The AWS CLI saves a token in `~/.aws/sso/cache` or `~/.aws/cli/cache` by writing
 
   // Container settings
   //"container_image": "loop-agent:latest",
+  //"container_base_image": "ghcr.io/radutopala/loop/agent-base",
   //"container_timeout_sec": 3600,
   //"container_memory_mb": 2048,
   //"container_cpus": 1.0,

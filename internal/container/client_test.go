@@ -84,6 +84,10 @@ func (m *mockDockerAPI) ImageInspectWithRaw(ctx context.Context, imageID string)
 	return args.Get(0).(image.InspectResponse), args.Get(1).([]byte), args.Error(2)
 }
 
+func (m *mockDockerAPI) ImageTag(ctx context.Context, source, target string) error {
+	return m.Called(ctx, source, target).Error(0)
+}
+
 func (m *mockDockerAPI) ImagePull(ctx context.Context, refStr string, options image.PullOptions) (io.ReadCloser, error) {
 	args := m.Called(ctx, refStr, options)
 	var rc io.ReadCloser

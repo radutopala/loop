@@ -3,6 +3,7 @@ package container
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -47,6 +48,7 @@ type dockerAPI interface {
 	ImageRemove(ctx context.Context, imageID string, options image.RemoveOptions) ([]image.DeleteResponse, error)
 	ImageInspectWithRaw(ctx context.Context, imageID string) (image.InspectResponse, []byte, error)
 	ImagePull(ctx context.Context, refStr string, options image.PullOptions) (io.ReadCloser, error)
+	ImageTag(ctx context.Context, source, target string) error
 	ContainerInspect(ctx context.Context, containerID string) (containertypes.InspectResponse, error)
 	CopyToContainer(ctx context.Context, containerID, dstPath string, content io.Reader, options containertypes.CopyToContainerOptions) error
 	CopyFromContainer(ctx context.Context, containerID, srcPath string) (io.ReadCloser, containertypes.PathStat, error)
@@ -534,16 +536,57 @@ func (c *Client) inspectImage(ctx context.Context, imageName string) (*image.Ins
 	return &inspect, nil
 }
 
-// ImagePull pulls the specified image and drains the response.
-func (c *Client) ImagePull(ctx context.Context, imageName string) error {
+// ImagePull pulls the specified image, failing on an error the pull reports
+// in its stream. A pull that makes no progress for stall is given up: a proxy
+// that swallows the connection would otherwise hang it for good.
+func (c *Client) ImagePull(ctx context.Context, imageName string, stall time.Duration) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer := time.AfterFunc(stall, func() { cancel(fmt.Errorf("no progress for %s", stall)) })
+	defer timer.Stop()
+
+	err := c.pullImage(ctx, imageName, func() { timer.Reset(stall) })
+	if err != nil && ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("pulling %s: %w", imageName, err)
+	}
+	return nil
+}
+
+// pullImage pulls the image, calling onProgress for each message of the
+// pull's stream.
+func (c *Client) pullImage(ctx context.Context, imageName string, onProgress func()) error {
 	reader, err := c.api.ImagePull(ctx, imageName, image.PullOptions{})
 	if err != nil {
 		return err
 	}
 	defer reader.Close()
 
-	_, err = io.Copy(io.Discard, reader)
-	return err
+	dec := json.NewDecoder(reader)
+	for {
+		var msg struct {
+			Error string `json:"error"`
+		}
+		if err := dec.Decode(&msg); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if msg.Error != "" {
+			return errors.New(msg.Error)
+		}
+		onProgress()
+	}
+}
+
+// ImageTag gives the source image the target name too.
+func (c *Client) ImageTag(ctx context.Context, source, target string) error {
+	if err := c.api.ImageTag(ctx, source, target); err != nil {
+		return fmt.Errorf("tagging %s as %s: %w", source, target, err)
+	}
+	return nil
 }
 
 // defaultLatestClaudeVersion fetches the latest Claude CLI version string.

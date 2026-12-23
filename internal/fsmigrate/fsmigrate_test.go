@@ -248,7 +248,7 @@ func (s *FSMigrateSuite) TestRefreshContainerFilesWritesAll() {
 	err := refreshContainerFiles(context.Background(), &Ctx{Sys: sys, LoopDir: "/loop"})
 	require.NoError(s.T(), err)
 
-	want := []string{"Dockerfile", "entrypoint.sh", "agent-bashrc", "chrome.Dockerfile", "chrome-entrypoint.sh", "setup.sh"}
+	want := []string{"Dockerfile", "base.Dockerfile", "entrypoint.sh", "agent-bashrc", "chrome.Dockerfile", "chrome-entrypoint.sh", "setup.sh"}
 	for _, name := range want {
 		require.Contains(s.T(), sys.files, filepath.Join("/loop", "container", name), "missing file: %s", name)
 	}

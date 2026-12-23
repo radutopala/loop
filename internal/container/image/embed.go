@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-//go:embed Dockerfile chrome.Dockerfile chrome-entrypoint.sh entrypoint.sh setup.sh agent-bashrc
+//go:embed Dockerfile base.Dockerfile chrome.Dockerfile chrome-entrypoint.sh entrypoint.sh setup.sh agent-bashrc
 var FS embed.FS
 
 // MustRead returns the embedded file with the given name. It panics if the
@@ -22,6 +22,9 @@ func MustRead(name string) []byte {
 
 //go:embed Dockerfile
 var Dockerfile []byte
+
+//go:embed base.Dockerfile
+var BaseDockerfile []byte
 
 //go:embed chrome.Dockerfile
 var ChromeDockerfile []byte

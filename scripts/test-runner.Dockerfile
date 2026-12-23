@@ -9,7 +9,7 @@ FROM golang:1.27.5
 # agent images. Without the buildx plugin every `docker build` in a test falls
 # back to the deprecated classic builder, which cannot cross-build.
 #
-# Node 24 and npm 12.1.0 match the agent images (see internal/container/image/Dockerfile).
+# Node 24 and npm 12.1.0 match the agent images (see internal/container/image/base.Dockerfile).
 #
 # z3 is the SMT solver `make prove-seccomp` uses to prove the agent gate's
 # seccomp filter (internal/agentgate/bpf_proof_test.go).

@@ -109,6 +109,9 @@ func (a *app) onboardGlobal(force bool, ownerID string) error {
 	if err := a.sys.WriteFile(filepath.Join(containerDir, "Dockerfile"), containerimage.Dockerfile, 0644); err != nil {
 		return fmt.Errorf("writing container Dockerfile: %w", err)
 	}
+	if err := a.sys.WriteFile(filepath.Join(containerDir, "base.Dockerfile"), containerimage.BaseDockerfile, 0644); err != nil {
+		return fmt.Errorf("writing base Dockerfile: %w", err)
+	}
 	if err := a.sys.WriteFile(filepath.Join(containerDir, "chrome.Dockerfile"), containerimage.ChromeDockerfile, 0644); err != nil {
 		return fmt.Errorf("writing chrome Dockerfile: %w", err)
 	}

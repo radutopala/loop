@@ -25,6 +25,36 @@ Examples:
 
 ---
 
+## The base image
+
+The agent image starts `FROM loop-agent-base:latest`, which holds what rarely
+changes: Go, Node.js, the Docker CLI, the AWS CLI, `gopls`, `pre-commit` and
+`uv`. The agent image adds Loop, Claude Code and your `setup.sh` on top.
+
+Right before it builds the agent image, Loop gets the base:
+
+1. It pulls `ghcr.io/radutopala/loop/agent-base`, at the tag of its own
+   `~/.loop/container/base.Dockerfile` (`df-` and the first 12 characters of
+   the file's SHA-256). No login is needed. CI republishes the image weekly, so
+   it brings in security updates.
+2. If the pull fails for any reason (the registry is blocked, a certificate
+   isn't trusted, there's no progress for a minute), it uses the local base
+   when that was made from the same file, and otherwise builds it from
+   `base.Dockerfile`.
+
+The daemon's log says which one happened, and why a pull failed.
+
+- To pull from an internal mirror, set `container_base_image`. Loop pulls
+  anonymously, so the mirror has to allow that.
+- An edited `base.Dockerfile` has no published tag, so it's always built
+  locally. A `Dockerfile` that doesn't start `FROM` the base skips all this.
+- Behind a proxy that inspects TLS, put its CA in
+  `~/.loop/container/corporate-ca.pem` (see
+  [Troubleshooting](troubleshooting.md)).
+- `make docker-build` does the same through `scripts/agent-base.sh`, but keeps
+  a matching local base without pulling. Run `docker rmi loop-agent-base` first
+  to get the latest one, and set `LOOP_BASE_IMAGE` to use a mirror.
+
 ## Custom Project Images
 
 A project can run its agents in a custom image by setting `container_image`
@@ -549,7 +579,7 @@ The **Containers** settings section exposes a "Reclaim Docker space" action. On 
 - `PruneDanglingImages` removes **dangling (untagged)** images — layers orphaned by repeated rebuilds.
 - `PruneAnonymousVolumes` removes the **anonymous** volumes no container uses. Named volumes, which hold caches and databases someone chose to keep, are never pruned.
 - The Chrome profile volumes (`loop-chrome-profile-*`) of **deleted channels** are removed, when no container mounts them.
-- Opt-in, with `{"unused_images": true}` in the body: the **tagged images no container uses** are removed too. Loop's own are kept: the agent and Chrome images, the embeddings image, project images and the child images built on the agent image.
+- Opt-in, with `{"unused_images": true}` in the body: the **tagged images no container uses** are removed too. Loop's own are kept: the agent image and its base, the Chrome image, the embeddings image, project images and the child images built on the agent image.
 
 Removals aren't forced, so an image or volume a container started using in the meantime stays. The handler returns a `ReclaimResult` (`build_cache_reclaimed`, `images_reclaimed`, `unused_images_reclaimed`, `volumes_reclaimed`, `total_reclaimed`, in bytes, and `orphan_volumes_removed`, a count, since Docker doesn't say what removing a volume frees) and the UI reports the space freed. Build-cache pruning is daemon-global, not scoped to Loop's own builds, and the next image build runs slower until the cache warms again.
 

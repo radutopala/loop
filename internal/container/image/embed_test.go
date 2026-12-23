@@ -17,9 +17,13 @@ func TestEmbedSuite(t *testing.T) {
 
 func (s *EmbedSuite) TestDockerfileNotEmpty() {
 	require.NotEmpty(s.T(), Dockerfile)
-	require.Contains(s.T(), string(Dockerfile), "FROM golang:")
+	require.Contains(s.T(), string(Dockerfile), "FROM loop-agent-base:latest\n")
 	require.Contains(s.T(), string(Dockerfile), "ENTRYPOINT")
-	require.Contains(s.T(), string(Dockerfile), "go install")
+}
+
+func (s *EmbedSuite) TestBaseDockerfileNotEmpty() {
+	require.Contains(s.T(), string(BaseDockerfile), "FROM golang:")
+	require.Contains(s.T(), string(BaseDockerfile), "go install")
 }
 
 func (s *EmbedSuite) TestEntrypointNotEmpty() {

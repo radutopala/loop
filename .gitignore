@@ -26,6 +26,9 @@ Thumbs.db
 .env
 .env.local
 
+# A corporate CA for the image builds (see docs/troubleshooting.md)
+internal/container/image/corporate-ca.pem
+
 # Claude
 .claude/
 .mcp.json

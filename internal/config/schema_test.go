@@ -36,7 +36,7 @@ func (s *SchemaSuite) TestTopLevelProperties() {
 	expectedKeys := []string{
 		"claude_model", "claude_bin_path",
 		"claude_code_oauth_token", "anthropic_api_key", "anthropic_base_url",
-		"container_image", "container_memory_mb", "container_cpus",
+		"container_image", "container_base_image", "container_memory_mb", "container_cpus",
 		"container_timeout_sec", "keep_mcp_configs",
 		"container_image_autobuild",
 		"claude_batch_disallowed_tools", "claude_retry",
@@ -265,7 +265,7 @@ func (s *SchemaSuite) TestGlobalOnlyFields() {
 		"discord_token", "discord_app_id", "discord_guild_id",
 		"slack_bot_token", "slack_app_token",
 		"log_level", "log_format", "log_file",
-		"container_timeout_sec",
+		"container_timeout_sec", "container_base_image",
 		"api_addr", "db_path", "poll_interval_sec",
 	}
 	for _, key := range globalOnlyKeys {

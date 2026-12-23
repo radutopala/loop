@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -218,6 +219,40 @@ func (s *MainSuite) TestEnsureImageBuildsWhenMissing() {
 	err := s.app.defaultEnsureImage(context.Background(), dockerClient, cfg, nil)
 	require.NoError(s.T(), err)
 	dockerClient.AssertExpectations(s.T())
+}
+
+// The agent image's base is pulled, or built, before the agent image.
+func (s *MainSuite) TestEnsureImageGetsBase() {
+	for _, buildErr := range []error{nil, errors.New("no space")} {
+		dockerClient := new(mockDockerClient)
+		dockerClient.On("ImageList", mock.Anything, "loop-agent:latest").Return([]string{}, nil)
+		dockerClient.On("ImagePull", mock.Anything, mock.MatchedBy(func(ref string) bool {
+			return strings.HasPrefix(ref, "registry.example.com/base:df-")
+		}), mock.Anything).Return(errors.New("blocked"))
+		dockerClient.On("ImageInspectLabels", mock.Anything, container.BaseImageName).Return(nil, errors.New("no such image"))
+		dockerClient.On("ImageBuildFileLabels", mock.Anything, mock.Anything, "base.Dockerfile", container.BaseImageName, mock.Anything).Return(buildErr)
+		if buildErr == nil {
+			dockerClient.On("ImageBuild", mock.Anything, mock.Anything, "loop-agent:latest").Return(nil)
+			dockerClient.On("ImageList", mock.Anything, "loop-chrome:latest").Return([]string{}, nil)
+			dockerClient.On("ImageBuildFileFresh", mock.Anything, mock.Anything, "chrome.Dockerfile", "loop-chrome:latest", mock.Anything).Return(nil)
+			dockerClient.On("PruneBuildCache", mock.Anything, 30*24*time.Hour, false).Return(uint64(0), nil)
+		}
+
+		cfg := &config.Config{
+			LoopDir:            s.T().TempDir(),
+			ContainerImage:     "loop-agent:latest",
+			ContainerBaseImage: "registry.example.com/base",
+			Browser:            config.BrowserConfig{ChromeImage: "loop-chrome:latest"},
+		}
+		containerDir := filepath.Join(cfg.LoopDir, "container")
+		require.NoError(s.T(), os.MkdirAll(containerDir, 0755))
+		require.NoError(s.T(), os.WriteFile(filepath.Join(containerDir, "Dockerfile"), []byte("FROM loop-agent-base:latest"), 0644))
+		require.NoError(s.T(), os.WriteFile(filepath.Join(containerDir, "base.Dockerfile"), []byte("FROM golang"), 0644))
+
+		s.app.sys = newPassthroughMock()
+		require.ErrorIs(s.T(), s.app.defaultEnsureImage(context.Background(), dockerClient, cfg, nil), buildErr)
+		dockerClient.AssertExpectations(s.T())
+	}
 }
 
 func (s *MainSuite) TestEnsureImageWithBroadcastSuccess() {

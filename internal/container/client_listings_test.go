@@ -1,10 +1,11 @@
 package container
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
+	"strings"
+	"time"
 
 	containertypes "github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
@@ -52,38 +53,68 @@ func (s *ClientSuite) TestImageListError() {
 }
 
 func (s *ClientSuite) TestImagePull() {
-	ctx := context.Background()
+	tests := []struct {
+		name    string
+		body    io.ReadCloser
+		apiErr  error
+		wantErr string
+	}{
+		{name: "pulled", body: io.NopCloser(strings.NewReader(`{"status":"Pulling"}` + "\n" + `{"status":"Done"}`))},
+		{name: "refused", apiErr: errors.New("denied"), wantErr: "pulling my-image:latest: denied"},
+		{name: "error in the stream", body: io.NopCloser(strings.NewReader(`{"status":"Pulling"}{"error":"unexpected EOF from registry"}`)), wantErr: "unexpected EOF from registry"},
+		{name: "broken stream", body: io.NopCloser(&errReader{err: errors.New("read error")}), wantErr: "read error"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			var body any
+			if tt.body != nil {
+				body = tt.body
+			}
+			s.api.On("ImagePull", mock.Anything, "my-image:latest", image.PullOptions{}).Return(body, tt.apiErr)
 
-	s.api.On("ImagePull", ctx, "my-image:latest", image.PullOptions{}).
-		Return(io.NopCloser(bytes.NewReader([]byte("pulling..."))), nil)
-
-	err := s.client.ImagePull(ctx, "my-image:latest")
-	require.NoError(s.T(), err)
-	s.api.AssertExpectations(s.T())
+			err := s.client.ImagePull(context.Background(), "my-image:latest", time.Minute)
+			if tt.wantErr == "" {
+				require.NoError(s.T(), err)
+			} else {
+				require.ErrorContains(s.T(), err, tt.wantErr)
+			}
+			s.api.AssertExpectations(s.T())
+		})
+	}
 }
 
-func (s *ClientSuite) TestImagePullError() {
-	ctx := context.Background()
+// ctxReader blocks until its context ends, like the body of a pull whose
+// connection hangs.
+type ctxReader struct{ ctx context.Context }
 
-	s.api.On("ImagePull", ctx, "my-image:latest", image.PullOptions{}).
-		Return(nil, errors.New("pull failed"))
-
-	err := s.client.ImagePull(ctx, "my-image:latest")
-	require.Error(s.T(), err)
-	require.Contains(s.T(), err.Error(), "pull failed")
-	s.api.AssertExpectations(s.T())
+func (r ctxReader) Read([]byte) (int, error) {
+	<-r.ctx.Done()
+	return 0, r.ctx.Err()
 }
 
-func (s *ClientSuite) TestImagePullDrainError() {
-	ctx := context.Background()
+func (s *ClientSuite) TestImagePullStalled() {
+	call := s.api.On("ImagePull", mock.Anything, "my-image:latest", image.PullOptions{})
+	call.RunFn = func(args mock.Arguments) {
+		body := io.MultiReader(strings.NewReader(`{"status":"Pulling"}`), ctxReader{args.Get(0).(context.Context)})
+		call.ReturnArguments = mock.Arguments{io.NopCloser(body), nil}
+	}
 
-	s.api.On("ImagePull", ctx, "my-image:latest", image.PullOptions{}).
-		Return(io.NopCloser(&errReader{err: errors.New("read error")}), nil)
+	err := s.client.ImagePull(context.Background(), "my-image:latest", time.Millisecond)
+	require.EqualError(s.T(), err, "pulling my-image:latest: no progress for 1ms")
+}
 
-	err := s.client.ImagePull(ctx, "my-image:latest")
-	require.Error(s.T(), err)
-	require.Contains(s.T(), err.Error(), "read error")
-	s.api.AssertExpectations(s.T())
+func (s *ClientSuite) TestImageTag() {
+	for _, apiErr := range []error{nil, errors.New("no such image")} {
+		s.SetupTest()
+		s.api.On("ImageTag", mock.Anything, "a:1", "b:2").Return(apiErr)
+		err := s.client.ImageTag(context.Background(), "a:1", "b:2")
+		if apiErr == nil {
+			require.NoError(s.T(), err)
+		} else {
+			require.EqualError(s.T(), err, "tagging a:1 as b:2: no such image")
+		}
+	}
 }
 
 func (s *ClientSuite) TestContainerList() {

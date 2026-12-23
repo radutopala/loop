@@ -788,6 +788,33 @@ func (s *LifecycleSuite) TestDoRebuild_RebuildsSidecar() {
 	require.Equal(s.T(), "completed", m.Status().State)
 }
 
+func (s *LifecycleSuite) TestDoRebuild_EnsuresBase() {
+	for _, baseErr := range []error{nil, errors.New("no base for you")} {
+		s.SetupTest()
+		m := s.newManager(func() string { return "" })
+		m.SetBaseEnsurer(func(context.Context) error {
+			s.client.AssertNotCalled(s.T(), "ImageBuild", mock.Anything, mock.Anything, mock.Anything)
+			return baseErr
+		})
+		s.broadcaster.On("BroadcastImageBuildStatus", mock.Anything).Return()
+		if baseErr == nil {
+			s.client.On("ImageBuild", mock.Anything, s.containerDir, s.imageName).Return(nil)
+			s.client.On("ImageInspectLabels", mock.Anything, s.imageName).Return(map[string]string{}, nil)
+			s.sys.On("WriteFile", "/home/test/.loop/image-versions.json", mock.Anything, os.FileMode(0o644)).Return(nil)
+		}
+
+		m.doRebuild(context.Background(), func() {}, func() {})
+
+		if baseErr == nil {
+			require.Equal(s.T(), "completed", m.Status().State)
+		} else {
+			require.Equal(s.T(), "failed", m.Status().State)
+			require.Equal(s.T(), "no base for you", m.Status().Error)
+		}
+		s.client.AssertExpectations(s.T())
+	}
+}
+
 func (s *LifecycleSuite) TestDoRebuild_SidecarFailureFailsTheBuild() {
 	m := s.newManager(func() string { return "" })
 	m.mu.Lock()

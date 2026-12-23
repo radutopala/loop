@@ -733,6 +733,10 @@ type Config struct {
 	LogLevel       string
 	LogFormat      string
 	ContainerImage string
+	// ContainerBaseImage is the repository, without a tag, the agent image's
+	// base is pulled from. Loop adds the tag of its own base.Dockerfile, and
+	// builds the base locally when the pull fails.
+	ContainerBaseImage string
 	// ContainerImageAutobuild opts a project's container_image override into
 	// the automatic child-image rebuild cascade when Loop's base agent image
 	// changes. Defaults to true; only consulted when container_image is set

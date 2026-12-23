@@ -1,4 +1,11 @@
 FROM alpine:latest
+# Optional: a corporate-ca.pem beside this file is trusted by apk below, and by
+# Chromium through chrome-entrypoint.sh. Alpine has no update-ca-certificates
+# until ca-certificates is installed, so it's appended to the bundle.
+COPY corporate-ca.pe[m] /usr/local/share/ca-certificates/corporate-ca.crt
+RUN if [ -f /usr/local/share/ca-certificates/corporate-ca.crt ]; then \
+        cat /usr/local/share/ca-certificates/corporate-ca.crt >> /etc/ssl/certs/ca-certificates.crt; \
+    fi
 # nss-tools supplies certutil, which the entrypoint uses to load any CAs the
 # image was built with into Chrome's own NSS trust store.
 # dbus supplies dbus-daemon: Chromium probes the bus for a password store and

@@ -73,6 +73,7 @@ type ImageLifecycleManager struct {
 	latestClaudeVersion func() string
 	childRebuilder      func(ctx context.Context, handoff func()) // optional child-image cascade; see SetChildRebuilder
 	sidecarRebuilder    func(context.Context) error
+	baseEnsurer         func(context.Context) error // optional; see SetBaseEnsurer
 	sidecarImage        string
 	reclaimScope        func(context.Context) (ReclaimScope, error) // optional; see SetReclaimScope
 
@@ -196,6 +197,12 @@ func (m *ImageLifecycleManager) WaitBuilds(ctx context.Context, images []string,
 func (m *ImageLifecycleManager) SetSidecarRebuilder(image string, fn func(context.Context) error) {
 	m.sidecarImage = image
 	m.sidecarRebuilder = fn
+}
+
+// SetBaseEnsurer wires the step that gets the image the agent image starts
+// FROM, run before every API-driven rebuild (see BaseImage.Ensure).
+func (m *ImageLifecycleManager) SetBaseEnsurer(fn func(context.Context) error) {
+	m.baseEnsurer = fn
 }
 
 // SetChildRebuilder wires the child-image cascade, invoked after every
@@ -376,6 +383,13 @@ func (m *ImageLifecycleManager) rebuildSidecar(ctx context.Context) error {
 // began: the sidecar's once it is built, the base's once the child cascade
 // has taken over from it (or on failure, by Rebuild).
 func (m *ImageLifecycleManager) doRebuild(ctx context.Context, endBase, endSidecar func()) {
+	if m.baseEnsurer != nil {
+		if err := m.baseEnsurer(ctx); err != nil {
+			m.failBuild(err, "image lifecycle: base image failed")
+			return
+		}
+	}
+
 	// No need to remove — docker build with the same tag overwrites in place.
 	if err := m.client.ImageBuild(ctx, m.containerDir, m.imageName); err != nil {
 		m.failBuild(err, "image lifecycle: build failed")

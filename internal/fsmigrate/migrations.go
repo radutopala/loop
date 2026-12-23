@@ -391,6 +391,13 @@ var migrations = []Migration{
 		Description: "move pr.auto_fix to pr.events.checks_failed.enabled",
 		Apply:       movePRAutoFix,
 	},
+	{
+		// The agent image starts FROM a base Loop pulls, or builds from the
+		// new base.Dockerfile. A corporate-ca.pem in container/ is picked up
+		// by every Dockerfile, so the edit that copied it in isn't needed.
+		Description: "refresh container/ files: agent image on a shared base image",
+		Apply:       refreshContainerFiles,
+	},
 }
 
 // adoptProjectConfigs trusts the project config of every project checkout
@@ -431,6 +438,7 @@ func adoptEach(c *Ctx, adopt func(dir string) error, what string) error {
 // — it is treated as user-editable (skip-if-exists).
 var versionedContainerFiles = []string{
 	"Dockerfile",
+	"base.Dockerfile",
 	"entrypoint.sh",
 	"agent-bashrc",
 	"chrome.Dockerfile",

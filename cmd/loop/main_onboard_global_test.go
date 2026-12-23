@@ -56,7 +56,11 @@ func (s *MainSuite) TestOnboardGlobalSuccess() {
 	dockerfilePath := filepath.Join(tmpDir, ".loop", "container", "Dockerfile")
 	dockerfileData, err := os.ReadFile(dockerfilePath)
 	require.NoError(s.T(), err)
-	require.Contains(s.T(), string(dockerfileData), "FROM golang:")
+	require.Contains(s.T(), string(dockerfileData), "FROM loop-agent-base:latest")
+
+	baseDockerfileData, err := os.ReadFile(filepath.Join(tmpDir, ".loop", "container", "base.Dockerfile"))
+	require.NoError(s.T(), err)
+	require.Contains(s.T(), string(baseDockerfileData), "FROM golang:")
 
 	entrypointPath := filepath.Join(tmpDir, ".loop", "container", "entrypoint.sh")
 	entrypointData, err := os.ReadFile(entrypointPath)
@@ -274,13 +278,14 @@ func (s *MainSuite) TestOnboardGlobalWriteErrors() {
 		{"config file", 1, "writing config file"},
 		{".bashrc", 2, "writing .bashrc"},
 		{"Dockerfile", 3, "writing container Dockerfile"},
-		{"chrome Dockerfile", 4, "writing chrome Dockerfile"},
-		{"chrome entrypoint", 5, "writing chrome entrypoint"},
-		{"entrypoint", 6, "writing container entrypoint"},
-		{"agent-bashrc", 7, "writing container agent-bashrc"},
-		{"setup script", 8, "writing container setup script"},
-		{"Slack manifest", 9, "writing Slack manifest"},
-		{"template", 10, "writing template"},
+		{"base Dockerfile", 4, "writing base Dockerfile"},
+		{"chrome Dockerfile", 5, "writing chrome Dockerfile"},
+		{"chrome entrypoint", 6, "writing chrome entrypoint"},
+		{"entrypoint", 7, "writing container entrypoint"},
+		{"agent-bashrc", 8, "writing container agent-bashrc"},
+		{"setup script", 9, "writing container setup script"},
+		{"Slack manifest", 10, "writing Slack manifest"},
+		{"template", 11, "writing template"},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {

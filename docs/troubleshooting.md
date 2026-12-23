@@ -37,28 +37,15 @@ This occurs on corporate networks where a proxy or firewall (e.g. Palo Alto, Zsc
    security find-certificate -a -p /Library/Keychains/System.keychain > ~/.loop/container/corporate-ca.pem
    ```
 
-2. **Patch `~/.loop/container/Dockerfile`** to inject the certificates before any network operations. Add these lines after each `FROM` line and before any `RUN apt-get` or `RUN curl` commands:
+   Every Dockerfile in `~/.loop/container/` picks up a `corporate-ca.pem` beside it before its first download, so there is nothing to edit. In a checkout, `make docker-build` reads it from `internal/container/image/corporate-ca.pem`, which git ignores.
 
-   ```dockerfile
-   COPY corporate-ca.pem /usr/local/share/ca-certificates/corporate-ca.crt
-   RUN update-ca-certificates
-   ```
+2. **Retry** `loop serve`.
 
-   For example, the builder stage becomes:
-
-   ```dockerfile
-   FROM golang:1.27 AS builder
-   COPY corporate-ca.pem /usr/local/share/ca-certificates/corporate-ca.crt
-   RUN update-ca-certificates
-   ```
-
-   Apply the same pattern to the final stage and to `~/.loop/container/chrome.Dockerfile` (note: `chrome.Dockerfile` is still Alpine — use the `cat … >> /etc/ssl/certs/ca-certificates.crt` form there).
-
-3. **Retry** `loop serve`.
+If only `ghcr.io` is blocked, nothing needs fixing: Loop builds the agent image's base itself. To pull it from an internal mirror instead, set [`container_base_image`](configuration.md#container-settings). See [The base image](containers.md#the-base-image).
 
 The agent image sets `AWS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt`, because the AWS CLI checks TLS against its own CA list rather than the system store; with the CA added as above, `aws` stops failing with `CERTIFICATE_VERIFY_FAILED`. Set `envs.AWS_CA_BUNDLE` to point it elsewhere.
 
-> **Note:** When `loop serve` ships a new version of the embedded container files, your edited `~/.loop/container/Dockerfile` (and `chrome.Dockerfile`) is preserved as `Dockerfile.bkp` (and `chrome.Dockerfile.bkp`) before being overwritten. Diff the `.bkp` against the refreshed file to re-apply your local changes.
+> **Note:** When `loop serve` ships a new version of the embedded container files, an edited Dockerfile in `~/.loop/container/` is preserved as `<name>.bkp` before being overwritten. `corporate-ca.pem` is left alone. Diff the `.bkp` against the refreshed file to re-apply your local changes.
 
 ## Daemon not healthy after `daemon:start`
 

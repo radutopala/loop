@@ -224,6 +224,15 @@ func buildSchema(goos string) *ConfigSchema {
 				XOrder:       1,
 				XPlaceholder: "loop-agent:latest",
 			},
+			"container_base_image": {
+				Type:         "string",
+				Title:        "Base Image",
+				Description:  "Where to pull the agent image's base from, without a tag: set it to an internal mirror that allows anonymous pulls. When the pull fails, Loop builds the base on this machine.",
+				XSection:     "Container",
+				XOrder:       8,
+				XGlobalOnly:  true,
+				XPlaceholder: "ghcr.io/radutopala/loop/agent-base",
+			},
 			"container_memory_mb": {
 				Type:         "integer",
 				Title:        "Memory (MB)",

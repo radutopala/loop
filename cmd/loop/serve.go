@@ -204,6 +204,9 @@ func (a *app) defaultEnsureImage(ctx context.Context, client container.DockerCli
 	}
 	built := false
 	if needsBuild {
+		if err := container.NewBaseImage(client, a.sys, containerDir, cfg.ContainerBaseImage, slog.Default()).Ensure(ctx); err != nil {
+			return err
+		}
 		if err := client.ImageBuild(ctx, containerDir, cfg.ContainerImage); err != nil {
 			return err
 		}
@@ -962,6 +965,7 @@ func (a *app) serve() error {
 	lifecycleMgr.SetSidecarRebuilder(cfg.Browser.ChromeImage, chromeRebuilder{
 		app: a, client: dockerClient, containerDir: containerDir, image: cfg.Browser.ChromeImage,
 	}.rebuild)
+	lifecycleMgr.SetBaseEnsurer(container.NewBaseImage(dockerClient, a.sys, containerDir, cfg.ContainerBaseImage, logger).Ensure)
 	apiSrv.SetImageManager(lifecycleMgr)
 
 	// Child-image cascade: projects overriding container_image with a
@@ -1448,7 +1452,7 @@ func pluginImagesLister(store any) func(context.Context) ([]string, error) {
 	}
 }
 
-// reclaimScope tells reclaiming Docker space what's Loop's: its agent,
+// reclaimScope tells reclaiming Docker space what's Loop's: its agent, base,
 // Chrome, embeddings, project and installed plugin images stay even when no
 // container uses them, and the Chrome profile volumes of channels that are
 // gone are orphans. listPluginImages may be nil.
@@ -1462,7 +1466,7 @@ func reclaimScope(store channelLister, cfg *config.Config, listChildProjects fun
 		if err != nil {
 			return container.ReclaimScope{}, err
 		}
-		keep := []string{cfg.ContainerImage, cfg.Browser.ChromeImage, embeddings.OllamaImage}
+		keep := []string{cfg.ContainerImage, container.BaseImageName, cfg.Browser.ChromeImage, embeddings.OllamaImage}
 		for _, p := range projects {
 			keep = append(keep, p.Image)
 		}

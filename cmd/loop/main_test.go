@@ -117,8 +117,12 @@ func (m *mockDockerClient) ImageList(ctx context.Context, image string) ([]strin
 	return args.Get(0).([]string), args.Error(1)
 }
 
-func (m *mockDockerClient) ImagePull(ctx context.Context, image string) error {
-	return m.Called(ctx, image).Error(0)
+func (m *mockDockerClient) ImagePull(ctx context.Context, image string, stall time.Duration) error {
+	return m.Called(ctx, image, stall).Error(0)
+}
+
+func (m *mockDockerClient) ImageTag(ctx context.Context, source, target string) error {
+	return m.Called(ctx, source, target).Error(0)
 }
 
 func (m *mockDockerClient) ImageBuild(ctx context.Context, contextDir, tag string) error {
