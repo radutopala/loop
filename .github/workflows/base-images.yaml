@@ -6,6 +6,10 @@ name: Base images
 # runs when either Dockerfile changes, and weekly for the security updates of
 # what the latest release's images install. Pull requests only build them, with
 # the agent and browser images on top.
+#
+# The agent's toolchain is published on its own too. A release puts its loop on
+# the last one instead of building another, so an update only downloads the
+# layer that changed.
 on:
   workflow_call:
     inputs:
@@ -89,6 +93,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     env:
       HASH: ${{ needs.plan.outputs.hash }}
       VERSION: ${{ needs.plan.outputs.version }}
@@ -105,15 +111,70 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Always a fresh build, for the current packages and security updates.
+      # Only one that this workflow signed on main or a release tag, for the same
+      # Dockerfile, and that the weekly run hasn't missed replacing. Anything
+      # else means a fresh build. The weekly run, one started by hand and pull
+      # requests always build.
+      - name: Reuse the published toolchain
+        id: toolchain
+        if: needs.plan.outputs.publish == 'true' && (inputs.tag != '' || github.event_name == 'push')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          reuse() {
+            DIGEST=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${IMAGE}:toolchain-${HASH}-${ARCH}") || return 1
+            gh attestation verify "oci://${IMAGE}@${DIGEST}" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
+              --cert-identity-regex "^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/base-images\.yaml@refs/(heads/main|tags/v[0-9.]+)$" || return 1
+            docker pull "${IMAGE}@${DIGEST}" || return 1
+            CREATED=$(docker image inspect --format '{{.Created}}' "${IMAGE}@${DIGEST}") || return 1
+            if [ "$(date -d "$CREATED" +%s)" -lt "$(date -d '8 days ago' +%s)" ]; then
+              echo "The toolchain is from $CREATED, which is too old"
+              return 1
+            fi
+            docker tag "${IMAGE}@${DIGEST}" loop-agent-toolchain:latest
+          }
+          if reuse; then
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Building the toolchain instead"
+          fi
+      - name: Build the toolchain
+        if: steps.toolchain.outputs.reused != 'true'
+        run: |
+          docker build --pull --no-cache --target toolchain \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            -t loop-agent-toolchain:latest -f internal/container/image/base.Dockerfile internal/container/image
+      - name: Push the toolchain
+        id: push-toolchain
+        if: needs.plan.outputs.publish == 'true' && steps.toolchain.outputs.reused != 'true'
+        run: |
+          docker tag loop-agent-toolchain:latest "${IMAGE}:toolchain-${HASH}-${ARCH}"
+          docker push "${IMAGE}:toolchain-${HASH}-${ARCH}"
+          DIGEST=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${IMAGE}:toolchain-${HASH}-${ARCH}")
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Attest the toolchain's build provenance
+        if: steps.push-toolchain.outputs.digest != ''
+        uses: actions/attest@v4
+        with:
+          subject-name: ghcr.io/radutopala/loop/agent-base
+          subject-digest: ${{ steps.push-toolchain.outputs.digest }}
+          # Those are for organizations only.
+          create-storage-record: false
+      # The build context stands in for the Dockerfile's toolchain stage, so
+      # only the stage with loop and tk is built.
       - name: Build the base image
         run: |
-          docker build --pull --no-cache --build-arg "LOOP_VERSION=${VERSION}" \
+          docker build --no-cache --build-context toolchain=docker-image://loop-agent-toolchain:latest \
+            --build-arg "LOOP_VERSION=${VERSION}" \
             --label "loop.base_hash=${HASH}" --label "loop.base_version=${VERSION}" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             -t loop-agent-base:latest -f internal/container/image/base.Dockerfile internal/container/image
           docker run --rm loop-agent-base:latest sh -c 'loop version && command -v tk' | tee version.txt
           grep -qF "$VERSION" version.txt
+          # On the toolchain's own layers, or every update would download them.
+          layers() { docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$1" | sed '/^$/d'; }
+          layers loop-agent-toolchain:latest > toolchain.txt
+          layers loop-agent-base:latest | head -n "$(wc -l < toolchain.txt)" | diff toolchain.txt -
       - name: Build the agent image on it
         if: inputs.tag == ''
         run: docker build -t loop-agent:ci internal/container/image

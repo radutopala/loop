@@ -37,8 +37,10 @@ Right before it builds the agent image, Loop gets the base:
 1. It pulls `ghcr.io/radutopala/loop/agent-base`, at the tag
    `df-<hash>-<version>`: the first 12 characters of the SHA-256 of its own
    `~/.loop/container/base.Dockerfile`, and the Loop version. No login is
-   needed. Every release publishes one, built from scratch, and CI rebuilds the
-   latest release's weekly for security updates.
+   needed. Every release publishes one, and CI rebuilds the latest release's
+   from scratch weekly for security updates. A release reuses the toolchain of
+   the last such build, so its tools can be about a week old, and most updates
+   only download the layer with `loop` and `tk`.
 2. Before downloading it, Loop checks that the image is [signed by this
    repository's CI](#signature-check).
 3. If the pull or the check fails for any reason (the registry is blocked, a
