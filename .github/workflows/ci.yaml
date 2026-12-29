@@ -48,10 +48,10 @@ jobs:
       # don't fail CI on code that passed locally.
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.14.0
+          version: v2.16.0
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.14.0
+          version: v2.16.0
           working-directory: pluginsdk
 
   build:
