@@ -173,6 +173,7 @@ type jsonBrowserConfig struct {
 	Mode           string   `json:"mode"`
 	HostCDPPort    *int     `json:"host_cdp_port"`
 	PersistProfile *bool    `json:"persist_profile"`
+	DevTools       *bool    `json:"devtools"`
 	Extensions     []string `json:"extensions"`
 	MemoryMB       *int64   `json:"memory_mb"`
 	CPUs           *float64 `json:"cpus"`
@@ -369,6 +370,7 @@ func (l *Loader) parse() (*Config, error) {
 		}
 		cfg.Browser.HostCDPPort = ptrDefault(jc.Browser.HostCDPPort, 9222)
 		cfg.Browser.PersistProfile = ptrDefault(jc.Browser.PersistProfile, true)
+		cfg.Browser.DevTools = ptrDefault(jc.Browser.DevTools, false)
 		cfg.Browser.Extensions = jc.Browser.Extensions
 		cfg.Browser.MemoryMB = ptrDefault(jc.Browser.MemoryMB, defaultBrowserMemoryMB)
 		cfg.Browser.CPUs = ptrDefault(jc.Browser.CPUs, defaultBrowserCPUs)

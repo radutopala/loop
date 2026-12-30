@@ -97,6 +97,7 @@ Browser settings are grouped under `"browser"`:
 | `browser.chrome_image` | `string` | `"loop-chrome:latest"` | Docker image for Chrome sidecar containers. |
 | `browser.host_cdp_port` | `int` | `9222` | CDP port for Host mode. Requires `chrome://inspect/#remote-debugging` enabled in Chrome. Resolved per channel, but a port discovered from a Chrome already running for that channel wins over the configured one. |
 | `browser.persist_profile` | `bool` | `true` | Keep the agent's cookies and logins across browser restarts, in a per-channel Docker volume. Docker mode only. |
+| `browser.devtools` | `bool` | `false` | Give the agent tools that read cookies (HttpOnly included), request and response headers and site storage, record a NetLog and send raw CDP commands. Docker mode only. See [DevTools tools](browser.md#devtools-tools). |
 | `browser.memory_mb` | `int` | `2048` | Memory cap per Chrome sidecar (MB); `0` for no cap. Docker fixes the limit at container creation, so a change applies to the next sidecar, not a running one — delete the channel's container to pick up a new value. Docker mode only. |
 | `browser.cpus` | `float` | `1.0` | CPU cap per Chrome sidecar, in cores; `0` for no cap. Rendering is bursty, so a starved sidecar shows up as a pane that stutters under input. Fixed at container creation, like `memory_mb`. Docker mode only. |
 | `browser.extensions` | `[]string` | `[]` | Host directories holding unpacked Chrome extensions, loaded into every sidecar. Empty runs Chrome with `--disable-extensions`. Docker mode only. See [Browser](browser.md#extensions). |
@@ -866,6 +867,7 @@ Not all global fields are available in project configs. The following fields can
 | `browser.chrome_image` | **Overrides** global value when set. Read when the channel's sidecar is created. |
 | `browser.host_cdp_port` | **Overrides** global value when set, unless a port was discovered from a Chrome already running for the channel. |
 | `browser.persist_profile` | **Overrides** global value when set. Read when the channel's sidecar is created. |
+| `browser.devtools` | **Overrides** global value when set, once you trust the project config. |
 | `browser.memory_mb` | **Overrides** global value when set. Read when the channel's sidecar is created. |
 | `browser.cpus` | **Overrides** global value when set. Read when the channel's sidecar is created. |
 | `browser.extensions` | **Replaces** the global list when set (entries are not merged). Read when the channel's sidecar is created. |
@@ -1016,6 +1018,7 @@ The AWS CLI saves a token in `~/.aws/sso/cache` or `~/.aws/cli/cache` by writing
   //  "chrome_image": "loop-chrome:latest",
   //  "host_cdp_port": 9222,
   //  "persist_profile": true,
+  //  "devtools": false,                 // cookie, header, NetLog, raw CDP and storage tools (Docker mode)
   //  "memory_mb": 2048,                  // memory cap per sidecar; 0 for no cap
   //  "cpus": 1.0,                        // CPU cap per sidecar, in cores; 0 for no cap
   //  "extensions": ["/Users/me/chrome-extensions/ublock"],
@@ -1223,6 +1226,7 @@ The AWS CLI saves a token in `~/.aws/sso/cache` or `~/.aws/cli/cache` by writing
   //  "enabled": false,
   //  "chrome_image": "loop-chrome:latest",
   //  "persist_profile": true,
+  //  "devtools": false,                 // cookie, header, NetLog, raw CDP and storage tools (Docker mode)
   //  "memory_mb": 2048,                  // memory cap per sidecar; 0 for no cap
   //  "cpus": 1.0,                        // CPU cap per sidecar, in cores; 0 for no cap
   //  "extensions": ["/Users/me/chrome-extensions/ublock"],

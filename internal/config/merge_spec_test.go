@@ -331,6 +331,7 @@ var mergeFields = []mergeField{
 	{path: "browser.mode", kind: mergeReplace, field: func(c *Config) any { return &c.Browser.Mode }, global: `"docker"`, project: `"host"`, worktree: `"docker"`},
 	{path: "browser.host_cdp_port", kind: mergeReplace, field: func(c *Config) any { return &c.Browser.HostCDPPort }, global: `1`, project: `2`, worktree: `3`},
 	{path: "browser.persist_profile", kind: mergeReplace, field: func(c *Config) any { return &c.Browser.PersistProfile }, global: `true`, project: `false`, worktree: `true`},
+	{path: "browser.devtools", kind: mergeReplace, field: func(c *Config) any { return &c.Browser.DevTools }, global: `true`, project: `false`, worktree: `true`},
 	{path: "browser.extensions", kind: mergeReplace, field: func(c *Config) any { return &c.Browser.Extensions }, global: `["/g"]`, project: `[]`, worktree: `["/w"]`},
 	{path: "browser.memory_mb", kind: mergeReplace, field: func(c *Config) any { return &c.Browser.MemoryMB }, global: `1`, project: `2`, worktree: `3`},
 	{path: "browser.cpus", kind: mergeReplace, field: func(c *Config) any { return &c.Browser.CPUs }, global: `1`, project: `2.5`, worktree: `3`},

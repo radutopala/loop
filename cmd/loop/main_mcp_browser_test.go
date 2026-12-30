@@ -77,6 +77,7 @@ func (s *MainSuite) TestNewMCPBrowserCmdRunE() {
 	logPath := filepath.Join(s.T().TempDir(), "mcp-browser.log")
 	cmd := s.app.newMCPBrowserCmd()
 	require.NoError(s.T(), cmd.Flags().Set("log", logPath))
+	require.NoError(s.T(), cmd.Flags().Set("devtools", "true"))
 
 	// RunE wraps runMCPBrowser — the stdio transport will close immediately.
 	err := cmd.RunE(cmd, nil)

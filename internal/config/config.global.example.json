@@ -69,6 +69,10 @@
   //  "chrome_image": "loop-chrome:latest",
   //  "host_cdp_port": 9222,
   //  "persist_profile": true,
+  //  // Let the agent read cookies (HttpOnly included), request headers and
+  //  // site storage, record a NetLog and send raw CDP commands. Docker mode
+  //  // only. Off by default: imported cookies become readable to the agent.
+  //  "devtools": false,
   //  // Memory cap per Chrome container, in MB; 0 for no cap. Raise it when a
   //  // page-heavy site keeps getting its tab killed. Applies to the next
   //  // sidecar, not one already running.

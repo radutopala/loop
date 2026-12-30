@@ -37,6 +37,10 @@
   //  "enabled": false,
   //  "chrome_image": "loop-chrome:latest",
   //  "persist_profile": true,
+  //  // Let the agent read cookies (HttpOnly included), request headers and
+  //  // site storage, record a NetLog and send raw CDP commands. Docker mode
+  //  // only. Off by default: imported cookies become readable to the agent.
+  //  "devtools": false,
   //  "memory_mb": 2048,
   //  "cpus": 1.0,
   //  "extensions": ["/Users/me/chrome-extensions/ublock"],

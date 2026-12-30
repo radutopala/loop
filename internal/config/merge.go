@@ -392,6 +392,9 @@ func (l *Loader) loadProjectConfig(workDir string, mainConfig *Config) (*Config,
 		if pc.Browser.PersistProfile != nil {
 			merged.Browser.PersistProfile = *pc.Browser.PersistProfile
 		}
+		if pc.Browser.DevTools != nil {
+			merged.Browser.DevTools = *pc.Browser.DevTools
+		}
 		if pc.Browser.Extensions != nil {
 			merged.Browser.Extensions = pc.Browser.Extensions
 		}

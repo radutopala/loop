@@ -566,6 +566,13 @@ type BrowserConfig struct {
 	// Default true; set false to get a throwaway profile every time.
 	PersistProfile bool
 
+	// DevTools gives the agent the browser tools that read past the page:
+	// cookies including HttpOnly ones, request and response headers, NetLog,
+	// raw CDP and site storage. Docker mode only: in host mode they would
+	// reach the user's own Chrome. Default false, since a sidecar can hold
+	// cookies imported from the user's browser.
+	DevTools bool
+
 	// Extensions lists host directories holding unpacked Chrome extensions to
 	// load into every sidecar. Empty (the default) runs Chrome with
 	// --disable-extensions.

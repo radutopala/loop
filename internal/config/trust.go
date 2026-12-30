@@ -94,11 +94,12 @@ type trustedGitLab struct {
 }
 
 // trustedBrowser is the part of the browser block that reaches the host:
-// driving the user's own Chrome, loading extensions from host paths, and
-// importing the host browser's cookies.
+// driving the user's own Chrome, loading extensions from host paths, importing
+// the host browser's cookies, and letting the agent read cookie values.
 type trustedBrowser struct {
 	Mode        string `json:"mode,omitempty"`
 	HostCDPPort *int   `json:"host_cdp_port,omitempty"`
+	DevTools    *bool  `json:"devtools,omitempty"`
 	// Extensions is a pointer so an empty list, which replaces the global
 	// one and runs Chrome without extensions, stays apart from an unset one
 	// in canonical(): omitempty drops both alike.
@@ -127,8 +128,8 @@ func trustedFieldsOf(pc *projectConfig) trustedFields {
 	}
 	t.AnthropicBaseURL = pc.AnthropicBaseURL
 	t.ContainerImage, t.ContainerImageAutobuild = pc.ContainerImage, pc.ContainerImageAutobuild
-	if b := pc.Browser; b != nil && (b.Mode != "" || b.HostCDPPort != nil || b.Extensions != nil || b.CookieImport != nil) {
-		t.Browser = &trustedBrowser{Mode: b.Mode, HostCDPPort: b.HostCDPPort, CookieImport: b.CookieImport}
+	if b := pc.Browser; b != nil && (b.Mode != "" || b.HostCDPPort != nil || b.DevTools != nil || b.Extensions != nil || b.CookieImport != nil) {
+		t.Browser = &trustedBrowser{Mode: b.Mode, HostCDPPort: b.HostCDPPort, DevTools: b.DevTools, CookieImport: b.CookieImport}
 		if ext := b.Extensions; ext != nil {
 			t.Browser.Extensions = &ext
 		}
@@ -189,6 +190,7 @@ func (t trustedFields) apply(pc *projectConfig) {
 			b = &trustedBrowser{}
 		}
 		pc.Browser.Mode, pc.Browser.HostCDPPort, pc.Browser.Extensions, pc.Browser.CookieImport = b.Mode, b.HostCDPPort, nil, b.CookieImport
+		pc.Browser.DevTools = b.DevTools
 		if b.Extensions != nil {
 			pc.Browser.Extensions = *b.Extensions
 		}

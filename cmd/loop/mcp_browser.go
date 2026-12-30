@@ -16,18 +16,26 @@ func (a *app) newMCPBrowserCmd() *cobra.Command {
 	var logPath string
 	var apiURL string
 	var channelID string
+	var devTools bool
 
 	cmd := &cobra.Command{
 		Use:   "mcp-browser",
 		Short: "Run as an MCP server for browser automation via the host API",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			return a.runMCPBrowser(apiURL, channelID, logPath, mcpbrowser.New)
+			return a.runMCPBrowser(apiURL, channelID, logPath, func(apiURL, channelID string, logger *slog.Logger) *mcpbrowser.Server {
+				srv := mcpbrowser.New(apiURL, channelID, logger)
+				if devTools {
+					srv.EnableDevTools()
+				}
+				return srv
+			})
 		},
 	}
 
 	cmd.Flags().StringVar(&apiURL, "api-url", "", "Host API URL for browser actions")
 	cmd.Flags().StringVar(&channelID, "channel-id", "", "Channel ID for browser actions")
 	cmd.Flags().StringVar(&logPath, "log", ".loop/mcp-browser.log", "Path to MCP log file")
+	cmd.Flags().BoolVar(&devTools, "devtools", false, "Add the tools that read cookies, headers and storage and send raw CDP")
 
 	return cmd
 }

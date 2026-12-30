@@ -225,6 +225,7 @@ func (s *ConfigSuite) TestLoadBrowserFullConfig() {
 				"host_cdp_port": 9333,
 				"persist_profile": false,
 				"memory_mb": 2048,
+				"devtools": true,
 				"extensions": ["/host/ublock", "/host/other"],
 				"cookie_import": {
 					"source": "chrome:Default",
@@ -243,6 +244,7 @@ func (s *ConfigSuite) TestLoadBrowserFullConfig() {
 	require.Equal(s.T(), 9333, cfg.Browser.HostCDPPort)
 	require.False(s.T(), cfg.Browser.PersistProfile)
 	require.Equal(s.T(), int64(2048), cfg.Browser.MemoryMB)
+	require.True(s.T(), cfg.Browser.DevTools)
 	require.Equal(s.T(), []string{"/host/ublock", "/host/other"}, cfg.Browser.Extensions)
 	require.Equal(s.T(), CookieImportConfig{
 		Source:  "chrome:Default",

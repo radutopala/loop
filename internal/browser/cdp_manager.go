@@ -109,6 +109,9 @@ type CDPManager struct {
 	after          func(time.Duration) <-chan time.Time
 
 	timeNow func() time.Time // injectable clock
+
+	devToolsMu sync.Mutex
+	devTools   *DevTools
 }
 
 // CDPSession is the subset of CDPClient that CDPManager needs.
@@ -1052,6 +1055,7 @@ func (m *CDPManager) NotifyTabRemoved(targetID string) {
 
 // Close closes the CDP connection and resets state.
 func (m *CDPManager) Close() {
+	m.closeDevTools()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.client != nil {
@@ -1077,6 +1081,36 @@ func (m *CDPManager) Close() {
 	m.tabInfo = map[string]TabInfo{}
 	// The attached sessions hang off the connection's context and end with it.
 	m.sessions = nil
+}
+
+// DevTools returns the manager's raw CDP connection, opening it the first time
+// and again if it was lost. Only for a browser Loop started: ErrDevToolsHost
+// otherwise.
+func (m *CDPManager) DevTools(ctx context.Context) (*DevTools, error) {
+	if !m.cfg.DiscoverExisting {
+		return nil, ErrDevToolsHost
+	}
+	m.devToolsMu.Lock()
+	defer m.devToolsMu.Unlock()
+	if m.devTools != nil && m.devTools.Alive() {
+		return m.devTools, nil
+	}
+	d, err := DialDevTools(ctx, m.wsEndpoint, m.logger)
+	if err != nil {
+		return nil, err
+	}
+	m.devTools = d
+	return d, nil
+}
+
+// closeDevTools closes the raw CDP connection, if one is open.
+func (m *CDPManager) closeDevTools() {
+	m.devToolsMu.Lock()
+	defer m.devToolsMu.Unlock()
+	if m.devTools != nil {
+		m.devTools.Close()
+		m.devTools = nil
+	}
 }
 
 // WSEndpoint returns the WebSocket endpoint this manager is configured for.

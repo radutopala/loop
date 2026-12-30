@@ -211,12 +211,12 @@ func (r *DockerRunner) gitExcludesMount() string {
 // buildMCPConfig creates the merged MCP config with the built-in loop
 // and any user-defined servers from the config. The built-in loop always
 // takes precedence over a user-defined server with the same name.
-func buildMCPConfig(channelID, apiURL, workDir, authorID, agentID string, mcpArgs []string, memoryEnabled, browserEnabled bool, userServers map[string]config.MCPServerConfig) mcpConfig {
+func buildMCPConfig(channelID, apiURL, workDir, authorID, agentID string, mcpArgs []string, memoryEnabled bool, browserCfg config.BrowserConfig, userServers map[string]config.MCPServerConfig) mcpConfig {
 	// A learn pass, an explanation, a prompt edit or a plugin's agent gets the built-in
 	// loop server alone, not the user's servers or the browser, whose tools
 	// can change things.
 	if agentID == learn.AgentID || agentID == explain.AgentID || agentID == promptedit.AgentID || strings.HasPrefix(agentID, agent.PluginAgentPrefix) {
-		userServers, browserEnabled = nil, false
+		userServers, browserCfg.Enabled = nil, false
 	}
 	servers := make(map[string]mcpServerEntry, len(userServers)+1)
 	for name, srv := range userServers {
@@ -245,9 +245,12 @@ func buildMCPConfig(channelID, apiURL, workDir, authorID, agentID string, mcpArg
 		}
 	}
 	// Add built-in browser MCP server that proxies actions through the host API.
-	if browserEnabled {
+	if browserCfg.Enabled {
 		if _, exists := userServers["loop-browser"]; !exists {
 			browserArgs := []string{"mcp-browser", "--log", filepath.Join(workDir, ".loop", "mcp-browser.log"), "--api-url", apiURL, "--channel-id", channelID}
+			if browserCfg.DevTools {
+				browserArgs = append(browserArgs, "--devtools")
+			}
 			servers["loop-browser"] = mcpServerEntry{
 				Command: "/usr/local/bin/loop",
 				Args:    browserArgs,
@@ -729,7 +732,7 @@ func (r *DockerRunner) writeMCPConfig(workDir, channelID, apiURL, authorID, agen
 	}
 
 	mcpConfigPath := mcpConfigPathForAgent(workDir, channelID, agentID)
-	mcpCfg := buildMCPConfig(channelID, apiURL, workDir, authorID, agentID, mcpArgs, cfg.Memory.Enabled, cfg.Browser.Enabled, cfg.MCPServers)
+	mcpCfg := buildMCPConfig(channelID, apiURL, workDir, authorID, agentID, mcpArgs, cfg.Memory.Enabled, cfg.Browser, cfg.MCPServers)
 	mcpJSON, _ := json.MarshalIndent(mcpCfg, "", "  ")
 	if err := r.sys.WriteFileIn(workDir, mcpConfigPath, mcpJSON, 0o644); err != nil {
 		return "", fmt.Errorf("writing mcp config: %w", err)

@@ -232,7 +232,7 @@ func (r *DockerRunner) liveFingerprint(req *agent.AgentRequest) (string, error) 
 		Envs                               map[string]string
 		Proxies                            config.ProxiesConfig
 		MCPServers                         map[string]config.MCPServerConfig
-		Memory, Browser                    bool
+		Memory, Browser, DevTools          bool
 		Gates                              config.GatesConfig
 		BaseURL, OAuthToken, APIKey, Model string
 	}{
@@ -242,7 +242,7 @@ func (r *DockerRunner) liveFingerprint(req *agent.AgentRequest) (string, error) 
 		cfg.Envs,
 		cfg.Proxies,
 		cfg.MCPServers,
-		cfg.Memory.Enabled, cfg.Browser.Enabled,
+		cfg.Memory.Enabled, cfg.Browser.Enabled, cfg.Browser.DevTools,
 		cfg.Gates,
 		cfg.AnthropicBaseURL, cfg.ClaudeCodeOAuthToken, cfg.AnthropicAPIKey, cfg.ClaudeModel,
 	})

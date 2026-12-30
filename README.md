@@ -327,6 +327,7 @@ On startup, `loop serve` keeps the versioned container files (`Dockerfile`, `ent
 | `browser.persist_profile` | `true` | Keep the agent's cookies and logins across browser restarts (Docker mode) |
 | `browser.memory_mb` | `2048` | Memory cap per Chrome sidecar in MB; `0` for no cap (Docker mode) |
 | `browser.cpus` | `1.0` | CPU cap per Chrome sidecar, in cores; `0` for no cap (Docker mode) |
+| `browser.devtools` | `false` | Give the agent tools that read cookies, raw headers and storage, record a NetLog and send CDP commands (Docker mode) |
 | `browser.extensions` | `[]` | Host directories holding unpacked Chrome extensions to load into the sidecar (Docker mode) |
 | `browser.cookie_import` | `{}` | Import cookies from your own Chrome/Edge/Firefox profile into the sidecar: `source`, `domains`, `auto` |
 | `poll_interval_sec` | `30` | Task scheduler poll interval |
@@ -1184,7 +1185,7 @@ In headless/Linux environments where Electron can't launch, `LOOP_NO_ELECTRON=1 
 | `computer` | Perform click, type, key, scroll, move, screenshot, drag and wait actions |
 | `screenshot` | Take a screenshot of the current page, optionally once a selector or text shows |
 | `form_input` | Fill in a form field (click, clear, type), or pick a select's option |
-| `evaluate` | Evaluate JavaScript in the page context |
+| `evaluate` | Evaluate JavaScript in the page context, awaiting promises |
 | `get_page_text` | Get all text content from the page |
 | `read_console_messages` | Read captured browser console messages |
 | `read_network_requests` | Read captured network requests |
@@ -1193,6 +1194,11 @@ In headless/Linux environments where Electron can't launch, `LOOP_NO_ELECTRON=1 
 | `switch_tab` | Switch to a browser tab by its `list_tabs` number or target ID |
 | `close_tab` | Close a browser tab by its `list_tabs` number or target ID |
 | `resize_window` | Resize the browser viewport |
+| `get_cookies`, `set_cookies` | Read and set cookies, `HttpOnly` ones included ([`browser.devtools`](docs/browser.md#devtools-tools)) |
+| `network_log` | Record requests with their raw headers (`browser.devtools`) |
+| `net_export` | Record Chrome's NetLog to a file (`browser.devtools`) |
+| `cdp_send`, `cdp_events` | Send raw CDP commands and read their events (`browser.devtools`) |
+| `storage` | Read or change localStorage, sessionStorage and IndexedDB (`browser.devtools`) |
 
 ## Development
 
