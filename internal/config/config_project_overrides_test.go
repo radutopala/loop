@@ -614,7 +614,7 @@ func (s *ConfigSuite) TestLoadProjectConfigOverrides() {
 		},
 		{
 			name:        "Browser/Override",
-			projectJSON: `{"browser": {"enabled": false, "mode": "host", "host_cdp_port": 9333, "persist_profile": false, "memory_mb": 4096, "cpus": 2, "extensions": ["/host/a"]}}`,
+			projectJSON: `{"browser": {"enabled": false, "mode": "host", "host_cdp_port": 9333, "persist_profile": false, "memory_mb": 4096, "cpus": 2, "devtools": true, "extensions": ["/host/a"]}}`,
 			mainCfg:     &Config{Browser: BrowserConfig{Enabled: true, Mode: "docker", HostCDPPort: 9222, PersistProfile: true, MemoryMB: 2048, CPUs: 1, Extensions: []string{"/global/x"}}},
 			assert: func(merged, _ *Config) {
 				require.False(s.T(), merged.Browser.Enabled)
@@ -623,6 +623,7 @@ func (s *ConfigSuite) TestLoadProjectConfigOverrides() {
 				require.False(s.T(), merged.Browser.PersistProfile)
 				require.Equal(s.T(), int64(4096), merged.Browser.MemoryMB)
 				require.Equal(s.T(), 2.0, merged.Browser.CPUs)
+				require.True(s.T(), merged.Browser.DevTools)
 				require.Equal(s.T(), []string{"/host/a"}, merged.Browser.Extensions)
 			},
 		},

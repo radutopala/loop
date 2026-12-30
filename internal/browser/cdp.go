@@ -2024,7 +2024,14 @@ func closeTargetFunc(cdpCtx context.Context, runFn func(context.Context, ...chro
 	}
 }
 
-// EvaluateJS evaluates a JavaScript expression and returns the result as a string.
+// awaitPromise has an expression that returns a promise answer with what the
+// promise resolves to, or fail with what it rejects with.
+func awaitPromise(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams {
+	return p.WithAwaitPromise(true)
+}
+
+// EvaluateJS evaluates a JavaScript expression, awaiting a promise it returns,
+// and returns the result as a string.
 //
 // The expression is the agent's own, and a page busy enough to take a while
 // over it is ordinary, so this runs under the page-read deadline rather than
@@ -2034,7 +2041,7 @@ func closeTargetFunc(cdpCtx context.Context, runFn func(context.Context, ...chro
 func (c *CDPClient) EvaluateJS(ctx context.Context, expression string) (string, error) {
 	return boundedFor(ctx, c.pageReadDeadline(), func() (string, error) {
 		var result *cdpruntime.RemoteObject
-		if err := c.runFn(c.ctx, chromedp.Evaluate(expression, &result, chromedp.EvalAsValue)); err != nil {
+		if err := c.runFn(c.ctx, chromedp.Evaluate(expression, &result, chromedp.EvalAsValue, awaitPromise)); err != nil {
 			return "", fmt.Errorf("evaluating JS: %w", err)
 		}
 		return remoteValueText(result), nil

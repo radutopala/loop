@@ -105,8 +105,10 @@ The promises the dialog makes are the feature's boundaries:
 - **Cookies only.** Passwords, autofill, history and bookmarks are never read.
 - **You choose the sites.** Nothing is imported that was not ticked.
 - **Nothing leaves this computer.** The values go straight from the local
-  profile into the local sidecar. They are never logged, never returned by the
-  API and never written into loop's own storage.
+  profile into the local sidecar. The import never logs them, returns them or
+  writes them into loop's own storage. Once they are in the sidecar the agent
+  uses them as any page would, and with [`browser.devtools`](#devtools-tools) on
+  it can also read their values.
 
 ### The site picker
 
@@ -439,6 +441,10 @@ Requires `chrome://inspect/#remote-debugging` enabled in Chrome.
 ### Available Tools
 `navigate`, `find_elements`, `computer`, `form_input`, `upload_file`, `screenshot`, `save_screenshot`, `reload`, `evaluate`, `list_tabs`, `new_tab`, `switch_tab`, `close_tab`, `page_info`, `get_page_text`, `read_console_messages`, `read_network_requests`, `resize_window`, `list_downloads` (proxy mode only)
 
+`evaluate` awaits a promise, so `fetch("/api").then(r => r.json())` returns the data itself.
+
+With `browser.devtools` on, proxy mode adds the [DevTools tools](#devtools-tools).
+
 ### Pointing and scrolling
 `computer` targets an element by `ref` from `find_elements`, or a point by `x` and `y`. It also takes the point as `coordinate`, `[x, y]` (or the string `"[x, y]"`), and `left_click` as another name for `click`, as agents used to computer-use tools send them. `scroll` takes `delta_x`/`delta_y` in CSS pixels (positive scrolls right/down), or `direction` (`up`, `down`, `left`, `right`) with `amount` in notches of 100 pixels; with neither it scrolls down 3 notches.
 
@@ -464,6 +470,29 @@ The daemon stops the Docker sidecars when it exits, and Chrome comes back on `ab
 - The first tab loads into the tab Chrome came up with; past 3 seconds it goes on loading in the background.
 - A signed-in Loop UI link is never reopened.
 - Host mode is the user's own Chrome, so nothing is saved for it. Neither is a browser stopped for being idle.
+
+## DevTools tools
+
+`"browser": {"devtools": true}` gives the agent tools for debugging what a page's own JavaScript can't see. It is off by default because they return secrets: every cookie in the agent's browser, `HttpOnly` ones included, and the headers that carry them. A project's config can turn it on only once you trust it. Docker mode only: in Host mode the tools refuse, as that browser is your own.
+
+| Tool | What it does |
+|------|--------------|
+| `get_cookies` | Cookies with their value, domain, path, expiry, flags and partition key, filtered by `url`, `domain` or `name` |
+| `set_cookies` | Sets cookies, `HttpOnly` and partitioned ones included |
+| `network_log` | Records requests from every tab, frame and worker with the headers as sent and received, `Cookie` and `Set-Cookie` included. `op`: `start`, `read` (filter with `url_pattern` and `header_pattern`), `body` for one response's body, `stop` |
+| `net_export` | Records Chrome's NetLog. `op`: `start`, then `stop`, which saves the file in the channel's [downloads dir](#downloads) and returns its path |
+| `cdp_send` | Sends any CDP command to the active tab, another `target`, or the whole `browser` |
+| `cdp_events` | Reads the events of domains enabled with `cdp_send`, such as `Page.enable`; the last 1000 are kept |
+| `storage` | Reads and changes `localStorage` and `sessionStorage`, and lists, reads and empties IndexedDB stores |
+
+`navigate` also opens `chrome://net-export`, `chrome://net-internals` and `chrome://inspect`.
+
+Good to know:
+
+- **Network log:** it keeps the last 1000 requests, and each hop of a redirect is an entry of its own. The first request of a tab opened straight on a URL can be missed, so open `about:blank` and then navigate. Chrome keeps response bodies only for a while, and `stop` drops them.
+- **NetLog:** it also covers requests the browser makes for itself, which the network log may not show. The file is in Chrome's trace format (`{"traceEvents": [...]}`): it opens in Perfetto or `chrome://tracing`, not in the NetLog viewer. Chrome leaves cookie values out of it.
+- **Storage:** the site has to be open in the active tab, as the page or a frame. CDP can't write IndexedDB records; `evaluate` can.
+- The tools use a CDP connection of their own, so a domain an agent turns on or off doesn't affect the browser pane.
 
 ## Idle Monitoring
 

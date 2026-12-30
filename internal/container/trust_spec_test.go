@@ -558,6 +558,7 @@ var containerTrustedFields = []string{
 	"extra_dirs",
 	"gates",
 	"anthropic_base_url",
+	"browser.devtools",
 	"github.mount_gh_config",
 	"gitlab.glab_config_dir",
 	"gitlab.mount_glab_config",

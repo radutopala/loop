@@ -1197,6 +1197,12 @@ func (s *browserService) handleBrowserAction(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	devTools := devToolsHandlerFor(req)
+	if devTools != nil && !s.devToolsEnabled(r.Context(), req.ChannelID) {
+		writeJSON(w, browserActionResponse{Error: errDevToolsOff})
+		return
+	}
+
 	cdpCl, err := s.getBrowserCDP(r.Context(), req.ChannelID)
 	if err != nil {
 		writeJSON(w, browserActionResponse{Error: err.Error()})
@@ -1206,6 +1212,11 @@ func (s *browserService) handleBrowserAction(w http.ResponseWriter, r *http.Requ
 	// Touch the CDPManager to update lastUsedAt.
 	if cdpMgr := s.getActiveCDPManager(req.ChannelID); cdpMgr != nil {
 		cdpMgr.Touch()
+	}
+
+	if devTools != nil {
+		writeJSON(w, s.runDevTools(req, devTools))
+		return
 	}
 
 	resp := s.dispatchBrowserAction(req, cdpCl)

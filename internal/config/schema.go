@@ -403,6 +403,12 @@ func buildSchema(goos string) *ConfigSchema {
 						Description: "Keep the agent's cookies and logins across browser restarts",
 						Default:     true,
 					},
+					"devtools": {
+						Type:        "boolean",
+						Title:       "DevTools Tools",
+						Description: "Let the agent read cookies (HttpOnly included), request headers and site storage, record a NetLog and send raw CDP commands. Docker mode only.",
+						Default:     false,
+					},
 					"extensions": {
 						Type:        "array",
 						Title:       "Extensions",

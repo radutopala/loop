@@ -446,7 +446,7 @@ func (s *Server) registerTools() {
 	}
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "evaluate",
-		Description: "Evaluate a JavaScript expression in the page context.",
+		Description: "Evaluate a JavaScript expression in the page context. A promise is awaited, so the result of an async function or a fetch comes back directly.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input evaluateInput) (*mcp.CallToolResult, any, error) {
 		if input.Expression == "" {
 			return errorResult("expression is required"), nil, nil

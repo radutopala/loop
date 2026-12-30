@@ -89,6 +89,10 @@
     "sample": 9333
   },
   {
+    "path": "browser.devtools",
+    "sample": true
+  },
+  {
     "path": "browser.extensions",
     "sample": []
   },

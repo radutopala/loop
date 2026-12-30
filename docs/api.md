@@ -3995,6 +3995,18 @@ Unified endpoint for all browser operations. Used by both the `loop-browser` MCP
 | `read_console` | `pattern`, `only_errors`, `clear`, `limit` | Read console messages |
 | `read_network` | `pattern`, `clear`, `limit` | Read network requests |
 
+These need [`browser.devtools`](browser.md#devtools-tools), and answer with an `error` without it:
+
+| Action | Params | Description |
+|--------|--------|-------------|
+| `get_cookies` | `url`, `domain`, `name` | Read cookies, `HttpOnly` ones included |
+| `set_cookies` | `cookies` | Set cookies, given as CDP `CookieParam` objects |
+| `network_log` | `op`, `url_pattern`, `header_pattern`, `limit`, `clear`, `id` | `start`, `read` or `stop` the network log, or read a response's `body` |
+| `net_export` | `op` | `start` or `stop` a NetLog recording |
+| `cdp_send` | `method`, `params`, `target` | Send a CDP command |
+| `cdp_events` | `pattern`, `limit`, `clear` | Read the events of enabled CDP domains |
+| `storage` | `area`, `op`, `origin`, `key`, `value`, `database`, `store`, `skip`, `limit` | Read or change web storage and IndexedDB |
+
 **Responses:**
 
 | Code | Description |

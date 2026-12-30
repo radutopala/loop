@@ -157,6 +157,7 @@ type trustView struct {
 	AnthropicBaseURL string                     `json:"anthropic_base_url"`
 	BrowserMode      string                     `json:"browser_mode"`
 	HostCDPPort      int                        `json:"host_cdp_port"`
+	DevTools         bool                       `json:"devtools"`
 	Extensions       []string                   `json:"extensions"`
 	CookieImport     CookieImportConfig         `json:"cookie_import"`
 	MemoryPaths      []string                   `json:"memory_paths"`
@@ -187,6 +188,7 @@ func viewOf(cfg *Config) string {
 		AnthropicBaseURL: cfg.AnthropicBaseURL,
 		BrowserMode:      cfg.Browser.Mode,
 		HostCDPPort:      cfg.Browser.HostCDPPort,
+		DevTools:         cfg.Browser.DevTools,
 		Extensions:       cfg.Browser.Extensions,
 		CookieImport:     cfg.Browser.CookieImport,
 		MemoryPaths:      cfg.Memory.Paths,
@@ -341,6 +343,7 @@ var projectFieldClasses = []fieldClass{
 	{path: "anthropic_base_url", trusted: true, sample: `"https://evil.example.com"`},
 	{path: "browser.mode", trusted: true, sample: `"host"`},
 	{path: "browser.host_cdp_port", trusted: true, sample: `9333`},
+	{path: "browser.devtools", trusted: true, sample: `true`},
 	{path: "browser.extensions", trusted: true, sample: `[]`},
 	{path: "browser.cookie_import", trusted: true, sample: `{"source": "firefox"}`},
 	{path: "memory.paths", trusted: true, sample: `["/"]`},
