@@ -490,7 +490,7 @@ The daemon stops the Docker sidecars when it exits, and Chrome comes back on `ab
 Good to know:
 
 - **Network log:** it keeps the last 1000 requests, and each hop of a redirect is an entry of its own. The first request of a tab opened straight on a URL can be missed, so open `about:blank` and then navigate. Chrome keeps response bodies only for a while, and `stop` drops them.
-- **NetLog:** it also covers requests the browser makes for itself, which the network log may not show. The file is in Chrome's trace format (`{"traceEvents": [...]}`): it opens in Perfetto or `chrome://tracing`, not in the NetLog viewer. Chrome leaves cookie values out of it.
+- **NetLog:** it also covers requests the browser makes for itself, which the network log may not show. The file is in Chrome's trace format (`{"traceEvents": [...]}`): it opens in Perfetto or `chrome://tracing`, not in the NetLog viewer. Chrome leaves cookie values out of it, but keeps full URLs and custom headers, which can hold tokens: treat the file as a secret.
 - **Storage:** the site has to be open in the active tab, as the page or a frame. CDP can't write IndexedDB records; `evaluate` can.
 - The tools use a CDP connection of their own, so a domain an agent turns on or off doesn't affect the browser pane.
 

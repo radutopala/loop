@@ -84,7 +84,8 @@ func (s *Server) EnableDevTools() {
 	addDevTool[netExportInput](s, "net_export",
 		"Record Chrome's NetLog, the events of its network stack, which also covers requests the browser makes for itself. "+
 			"op=start, reproduce the problem, op=stop: the file's path is returned, in Chrome's trace format ({traceEvents: [...]}), "+
-			"which chrome://net-export's viewer doesn't open. Cookie values are left out of it.")
+			"which chrome://net-export's viewer doesn't open. Cookie values are left out of it, but "+
+			"URLs and custom headers are kept, and can hold tokens: treat the file as a secret, and don't share it.")
 	addDevTool[cdpSendInput](s, "cdp_send",
 		"Send a raw Chrome DevTools Protocol command and return its result. It runs on a session kept for these tools, "+
 			"so a domain you enable stays enabled, and its events can be read with cdp_events.")

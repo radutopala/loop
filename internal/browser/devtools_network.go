@@ -121,6 +121,7 @@ func (d *DevTools) handleNetworkEvent(msg devToolsMessage) bool {
 				Type     string `json:"type"`
 				TargetID string `json:"targetId"`
 			} `json:"targetInfo"`
+			WaitingForDebugger bool `json:"waitingForDebugger"`
 		}
 		if json.Unmarshal(msg.Params, &p) != nil || !n.running {
 			return false
@@ -128,6 +129,12 @@ func (d *DevTools) handleNetworkEvent(msg devToolsMessage) bool {
 		// session() attaches too, and Chrome reports that attach the same
 		// way. Listening there as well would record each request twice.
 		if n.listensTo(p.TargetInfo.TargetID) {
+			// Chrome also attaches a service worker once for the browser and
+			// once for its page. Each session can hold the worker, and the
+			// page's navigation with it, until that session lets it run.
+			if p.WaitingForDebugger {
+				go d.resume(p.SessionID)
+			}
 			return false
 		}
 		n.sources[p.SessionID] = networkSource{p.TargetInfo.TargetID, p.TargetInfo.Type}
@@ -158,7 +165,6 @@ func (d *DevTools) listen(session string) {
 	}{
 		{"Network.enable", nil},
 		{"Target.setAutoAttach", autoAttach},
-		{"Runtime.runIfWaitingForDebugger", nil},
 	} {
 		// The replies aren't waited for: some targets lack a domain, and one
 		// that never answered would stay paused.
@@ -166,6 +172,14 @@ func (d *DevTools) listen(session string) {
 			d.logger.Debug("devtools: listening to a target", "error", err)
 			return
 		}
+	}
+	d.resume(session)
+}
+
+// resume lets a target that a session holds run.
+func (d *DevTools) resume(session string) {
+	if _, err := d.write(session, "Runtime.runIfWaitingForDebugger", nil, nil); err != nil {
+		d.logger.Debug("devtools: resuming a target", "error", err)
 	}
 }
 
