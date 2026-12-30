@@ -104,6 +104,22 @@ func userLine(uuid, prompt string, quickReply bool) []byte {
 	return append(line, '\n')
 }
 
+// noteLine is the stream-json line of a note from Loop itself. isSynthetic
+// marks it as not the user's. With shouldQuery off it starts no turn, and
+// with priority "next" a running turn takes it in after its current tool
+// call; otherwise the next turn does.
+func noteLine(uuid, text string) []byte {
+	line, _ := json.Marshal(map[string]any{
+		"type":        "user",
+		"uuid":        uuid,
+		"message":     map[string]any{"role": "user", "content": text},
+		"isSynthetic": true,
+		"shouldQuery": false,
+		"priority":    "next",
+	})
+	return append(line, '\n')
+}
+
 // initializeID is the request id of the initialize request a session sends
 // to learn what the process can do (see askCapabilities).
 const initializeID = "loop-initialize"
@@ -188,6 +204,12 @@ type liveSession struct {
 	// heldQuickReplies is set once the process said it gives quick replies
 	// to held messages too.
 	heldQuickReplies bool
+	// noted is set once a note was written to the process (see NoteLive).
+	noted bool
+	// startHeld is set while an "init" that may only be a note's waits for
+	// the line after it (see liveTurnStarted). Only readLive's goroutine
+	// uses it.
+	startHeld bool
 }
 
 // write sends one line to the process.
@@ -475,6 +497,20 @@ func (r *DockerRunner) AddToLiveTurn(channelID, uuid, prompt string, quickReply 
 	}
 	s.adds[uuid] = struct{}{}
 	return nil
+}
+
+// NoteLive tells the agent text through the channel's live session, as a
+// note that isn't the user's and that starts no turn (see noteLine). It
+// returns ErrNoLiveSession unless the session runs in containerID.
+func (r *DockerRunner) NoteLive(channelID, containerID, text string) error {
+	s := r.liveSession(channelID)
+	if s == nil || s.containerID != containerID {
+		return ErrNoLiveSession
+	}
+	s.mu.Lock()
+	s.noted = true
+	s.mu.Unlock()
+	return s.write(noteLine(r.newUUID(), text))
 }
 
 // inputTaken tells hooks.AddTaken that the process took in the added
@@ -828,8 +864,19 @@ func (r *DockerRunner) readLive(s *liveSession) {
 			r.liveStreamEnded(s, err)
 			return
 		}
+		held := s.startHeld
+		s.startHeld = false
+		if held && !isResultLine(line) {
+			r.beginOwnTurn(s, true)
+		}
 		res := st.dispatch(line, cb)
 		if res == nil || (res.flush() && !r.ownTurnRunning(s)) {
+			if held {
+				// It was a note's: the session is free again.
+				s.mu.Lock()
+				r.settle(s)
+				s.mu.Unlock()
+			}
 			continue
 		}
 		r.liveResult(s, res, &st)
@@ -954,8 +1001,19 @@ func (r *DockerRunner) liveCallbacks(s *liveSession) streamCallbacks {
 	}
 }
 
+// isResultLine reports whether line is a "result" event.
+func isResultLine(line []byte) bool {
+	var evt struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(line, &evt) == nil && evt.Type == "result"
+}
+
 // liveTurnStarted handles a turn's "init": the start of the turn a user
-// line asked for, or of one the process starts by itself.
+// line asked for, or of one the process starts by itself. A note taken in
+// between turns gets an "init" too, with an empty result right behind it, so
+// once a session was sent one, the process's own turns begin with the line
+// after their "init".
 func (r *DockerRunner) liveTurnStarted(s *liveSession) {
 	s.mu.Lock()
 	if s.turn != nil {
@@ -963,8 +1021,16 @@ func (r *DockerRunner) liveTurnStarted(s *liveSession) {
 		s.mu.Unlock()
 		return
 	}
+	held := s.noted
+	if held && !s.idleOpen() {
+		// No prompt goes in until it's clear whose turn this is.
+		s.idle = make(chan struct{})
+	}
 	s.mu.Unlock()
-	r.beginOwnTurn(s, true)
+	s.startHeld = held
+	if !held {
+		r.beginOwnTurn(s, true)
+	}
 }
 
 // beginOwnTurn makes a turn the process started by itself the running one.

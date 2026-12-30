@@ -867,6 +867,7 @@ func (a *app) serve() error {
 		apiSrv.SetApprovalResolver(gateResolver)
 		apiSrv.SetContainerApprovalRouter(containerApprovalAdapter{gateResolver})
 		apiSrv.SetPendingApprovalLister(gateResolver)
+		apiSrv.SetLiveNoter(runner)
 	}
 
 	execClient, err := a.newDockerExecClient()

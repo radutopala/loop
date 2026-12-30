@@ -214,6 +214,8 @@ func (s *ApproverSuite) TestOnPromptNilIsSafe() {
 func (s *ApproverSuite) TestNewDefaultsClientAndLogger() {
 	a := New("http://x", "tok", nil, nil)
 	s.NotNil(a.Client)
+	// The server has to give up on the user before the caller gives up on it.
+	s.Greater(a.Client.Timeout, agentgate.ApprovalTimeout)
 	s.NotNil(a.Logger)
 }
 

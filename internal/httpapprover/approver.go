@@ -27,6 +27,12 @@ import (
 // EndpointPath is the fixed server-side path the approver POSTs to.
 const EndpointPath = "/api/gate/container-approval"
 
+// clientTimeout is how long a request waits for the server. The server gives
+// up on the user after agentgate.ApprovalTimeout; the caller waits longer, so
+// that it gets that answer and the server knows the request timed out rather
+// than lost its caller.
+const clientTimeout = agentgate.ApprovalTimeout + time.Minute
+
 // GateTokenFile is where the runner copies the per-container bearer token
 // before the container starts: owned by root, mode 0400, so only the
 // in-container proxy and gate parent (both root) can read it — not the agent,
@@ -77,11 +83,10 @@ type Approver struct {
 // New builds an Approver with sensible defaults. apiURL should be the bare
 // host (e.g. "http://host.docker.internal:8080"); EndpointPath is appended
 // internally. Token is the per-container bearer string the resolver issued.
-// If client is nil, a Client with a long timeout is used (users may take
-// a while to click).
+// If client is nil, a Client with clientTimeout is used.
 func New(apiURL, token string, client *http.Client, logger *slog.Logger) *Approver {
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Minute}
+		client = &http.Client{Timeout: clientTimeout}
 	}
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))

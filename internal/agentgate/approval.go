@@ -87,6 +87,12 @@ const (
 	DecisionDenySession = "deny-session"
 )
 
+// actorContainerGone is the actor of the denials Shutdown gives.
+const actorContainerGone = "container-gone"
+
+// reasonTimeout is the Reason of a denial nobody answered in time.
+const reasonTimeout = "timeout"
+
 // ErrNoSuchRequest is returned by Resolve for an unknown reqID (late click or
 // already resolved).
 var ErrNoSuchRequest = errors.New("agentgate: no pending approval for request ID")
@@ -120,7 +126,7 @@ type Manager struct {
 	burstTTL     time.Duration // burst-memo lifetime; see burstCacheTTL
 	pending      map[string]*pendingEntry
 	totalPrompts int
-	timeout      time.Duration // prompt deadline; see approvalTimeout
+	timeout      time.Duration // prompt deadline; see ApprovalTimeout
 	recent       []time.Time
 	totalTripped bool
 }
@@ -146,12 +152,12 @@ type resolution struct {
 	actor    string
 }
 
-// approvalTimeout bounds how long a prompt waits for a decision before the
+// ApprovalTimeout bounds how long a prompt waits for a decision before the
 // gate denies it. Daemon-authoritative: the container-side caller may give up
 // on its own schedule, but the daemon resolves (and retracts the card) at
 // this deadline regardless, so the FE never shows a live card for a dead
 // request.
-const approvalTimeout = 10 * time.Minute
+const ApprovalTimeout = 10 * time.Minute
 
 // burstCacheTTL is how long a once-scoped decision ("Allow once" / "Deny") is
 // remembered so an immediately-repeated identical request reuses it instead of
@@ -178,7 +184,7 @@ func NewManager(bots BotRouter, limits types.RateLimits) *Manager {
 	return &Manager{
 		bots:     bots,
 		limits:   limits,
-		timeout:  approvalTimeout,
+		timeout:  ApprovalTimeout,
 		burstTTL: burstCacheTTL,
 		now:      time.Now,
 		idGen:    randomID,
@@ -253,7 +259,7 @@ func (m *Manager) Request(ctx context.Context, channelID string, req ApprovalReq
 		rmCancel()
 		reason := "cancelled"
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			reason = "timeout"
+			reason = reasonTimeout
 		}
 		return Outcome{Decision: types.DecisionDeny, Reason: reason}
 	}
@@ -279,7 +285,7 @@ func (m *Manager) Shutdown() {
 	m.mu.Unlock()
 	for _, entry := range pending {
 		select {
-		case entry.ch <- resolution{decision: DecisionDeny, actor: "container-gone"}:
+		case entry.ch <- resolution{decision: DecisionDeny, actor: actorContainerGone}:
 		default:
 		}
 	}

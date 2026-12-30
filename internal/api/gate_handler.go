@@ -127,6 +127,12 @@ type ContainerApprovalManager interface {
 	Request(ctx context.Context, channelID string, req agentgate.ApprovalRequest) agentgate.Outcome
 }
 
+// LiveNoter tells the agent of a channel's live session something, as a note
+// that isn't the user's. Backed in production by *container.DockerRunner.
+type LiveNoter interface {
+	NoteLive(channelID, containerID, text string) error
+}
+
 // containerApprovalRequest is the JSON body the in-container docker proxy
 // or seccomp-gate parent sends.
 type containerApprovalRequest struct {
@@ -148,7 +154,8 @@ type containerApprovalResponse struct {
 
 // handleContainerApproval authenticates an inbound approval-HTTP call from an
 // in-container proxy/gate, looks up the Manager by bearer token, and blocks
-// on the user click.
+// on the user click. The chat agent gets a note about a denial before the
+// blocked call returns, so it reads the note with that call's error.
 func (s *Server) handleContainerApproval(w http.ResponseWriter, r *http.Request) {
 	if s.containerApprovalRouter == nil {
 		http.Error(w, "container approval router not configured", http.StatusServiceUnavailable)
@@ -161,7 +168,7 @@ func (s *Server) handleContainerApproval(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	_, mgr, channelID, ok := s.containerApprovalRouter.ByToken(token)
+	containerID, mgr, channelID, ok := s.containerApprovalRouter.ByToken(token)
 	if !ok {
 		http.Error(w, "invalid token", http.StatusUnauthorized)
 		return
@@ -172,7 +179,7 @@ func (s *Server) handleContainerApproval(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	outcome := mgr.Request(r.Context(), channelID, agentgate.ApprovalRequest{
+	req := agentgate.ApprovalRequest{
 		Kind:     body.Kind,
 		Target:   body.Target,
 		Source:   body.Source,
@@ -180,7 +187,14 @@ func (s *Server) handleContainerApproval(w http.ResponseWriter, r *http.Request)
 		CacheKey: body.CacheKey,
 		BurstKey: body.BurstKey,
 		Details:  body.Details,
-	})
+	}
+	outcome := mgr.Request(r.Context(), channelID, req)
+	if note := agentgate.DenialNote(req, outcome); note != "" && s.liveNoter != nil {
+		// Only a live session can take one; other runs go without.
+		if err := s.liveNoter.NoteLive(channelID, containerID, note); err != nil {
+			s.logger.Debug("no gate denial note", "error", err, "channel_id", channelID)
+		}
+	}
 
 	resp := containerApprovalResponse{
 		Decision: encodeDecision(outcome.Decision),

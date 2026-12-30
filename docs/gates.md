@@ -448,6 +448,12 @@ Approve decisions cross three platforms through the same `orchestrator.Bot.Appro
 
 Discord renders an `ActionsRow` with three buttons; Slack renders a `NewActionBlock`; the desktop renders the `ApprovalCard` component via the [`gate.approval_requested` WebSocket event](events.md#gateapproval_requested) and resolves via [`POST /api/gate/approvals/{id}`](api.md#post-apigateapprovalsid). The desktop card additionally hangs three deny variants — `deny-session`, deny-and-stop, and deny-with-prompt — off a caret next to **Deny**; the chat platforms only offer the three decisions above. See [Chat: Gate Approval Card](chat.md#gate-approval-card) for the desktop rendering.
 
+**What the agent is told:** the blocked call itself only shows a bare `Operation not permitted`, or a short 403 from the Docker proxy. When the chat agent of a [live session](chat.md#live-sessions) has a request denied by the user, or nobody answers it within 10 minutes, Loop also writes a note into the session (`container.NoteLive`) before the call returns, so the agent reads both together:
+
+> Loop gate: the approval request for "git push" timed out after 10 minutes with no answer, so it was blocked. The user may be away. Ask before trying it again, and don't work around it.
+
+The note is marked as not coming from the user and starts no turn: a denial that comes between turns, from a background command, is known at the next one. Allowed requests, `deny` rules, denials remembered for the session, tripped rate limits, terminals and runs without a live session get no note.
+
 **Cache key scheme:**
 
 - `connect:<absolute-socket-path>` — one allow-for-session covers every `docker ps` / `docker logs` / `docker exec` round.
