@@ -263,8 +263,12 @@ describe("useEditorState", () => {
       expect(again.result.current.treeRestored).toBe(true);
       expect([...again.result.current.expandedDirs]).toEqual(["0:src", "1:lib", "5:gone"]);
       expect(fetchFiles).not.toHaveBeenCalled();
+      expect(again.result.current.treeLoaded).toBe(false);
+      vi.mocked(fetchFiles).mockRejectedValueOnce(new Error("gone"));
       act(() => again.result.current.showTree());
+      expect(again.result.current.treeLoaded).toBe(false);
       await flush();
+      expect(again.result.current.treeLoaded).toBe(true);
       expect(fetchFiles).toHaveBeenCalledWith(CH, "src", 0);
       expect(fetchFiles).toHaveBeenCalledWith(CH, "lib", 1);
       expect(fetchFiles).not.toHaveBeenCalledWith(CH, "gone", 5);
