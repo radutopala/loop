@@ -25,6 +25,7 @@ func (s *ApprovalSuite) TestDenialNote() {
 		{"timed out", "chat", Outcome{Decision: types.DecisionDeny, Reason: reasonTimeout}, timedOut},
 		{"allowed", "chat", Outcome{Decision: types.DecisionAllow, Actor: "u-1"}, ""},
 		{"from a terminal", "terminal:leaf-1", Outcome{Decision: types.DecisionDeny, Actor: "u-1"}, ""},
+		{"from the chat's shell", "terminal:" + ChatShellLeaf, Outcome{Decision: types.DecisionDeny, Actor: "u-1"}, ""},
 		{"caller gone", "chat", Outcome{Decision: types.DecisionDeny, Reason: "cancelled"}, ""},
 		{"container gone", "chat", Outcome{Decision: types.DecisionDeny, Actor: actorContainerGone}, ""},
 		{"remembered", "chat", Outcome{Decision: types.DecisionDeny, FromCache: true, Reason: "burst-hit"}, ""},
@@ -48,6 +49,12 @@ func (s *ApprovalSuite) TestDenialNoteFromManager() {
 
 	m.timeout = time.Millisecond
 	require.Contains(s.T(), DenialNote(req, m.Request(context.Background(), "chan1", req)), "timed out")
+}
+
+func (s *ApprovalSuite) TestCardSource() {
+	require.Equal(s.T(), SourceChat, CardSource(SourceChat))
+	require.Equal(s.T(), SourceChat, CardSource("terminal:"+ChatShellLeaf))
+	require.Equal(s.T(), "terminal:leaf-1", CardSource("terminal:leaf-1"))
 }
 
 func (s *ApprovalSuite) TestQuoteTarget() {

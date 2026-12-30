@@ -325,6 +325,27 @@ func (s *ServerSuite) TestContainerApprovalDenialNote() {
 	}
 }
 
+// A denied request of the Shell view shows its card in the chat, but the
+// chat's agent isn't told of it.
+func (s *ServerSuite) TestContainerApprovalChatShell() {
+	mgr := &fakeContainerManager{outcome: agentgate.Outcome{Decision: types.DecisionDeny, Actor: "u-9"}}
+	noter := &fakeLiveNoter{}
+	s.srv.SetContainerApprovalRouter(&fakeContainerRouter{knownToken: "tok-1", mgr: mgr, channelID: "ch-42", containerID: "cid-1"})
+	s.srv.SetLiveNoter(noter)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/gate/container-approval",
+		bytesReader(`{"kind":"exec","target":"git push","source":"terminal:chat-shell"}`))
+	req.Header.Set("Authorization", "Bearer tok-1")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+
+	require.Equal(s.T(), http.StatusOK, rec.Code)
+	require.Empty(s.T(), noter.notes)
+	calls := mgr.snapshot()
+	require.Len(s.T(), calls, 1)
+	require.Equal(s.T(), agentgate.SourceChat, calls[0].req.Source)
+}
+
 func (s *ServerSuite) TestContainerApprovalMalformedJSON() {
 	mgr := &fakeContainerManager{}
 	r := &fakeContainerRouter{knownToken: "tok", mgr: mgr, channelID: "ch", containerID: "c"}

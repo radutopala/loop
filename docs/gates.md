@@ -452,7 +452,7 @@ Discord renders an `ActionsRow` with three buttons; Slack renders a `NewActionBl
 
 > Loop gate: the approval request for "git push" timed out after 10 minutes with no answer, so it was blocked. The user may be away. Ask before trying it again, and don't work around it.
 
-The note is marked as not coming from the user and starts no turn: a denial that comes between turns, from a background command, is known at the next one. Allowed requests, `deny` rules, denials remembered for the session, tripped rate limits, terminals and runs without a live session get no note.
+The note is marked as not coming from the user and starts no turn: a denial that comes between turns, from a background command, is known at the next one. Allowed requests, `deny` rules, denials remembered for the session, tripped rate limits, terminals (the chat's Shell view included, though its approval cards show in the chat) and runs without a live session get no note.
 
 **Cache key scheme:**
 

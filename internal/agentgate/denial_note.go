@@ -15,6 +15,22 @@ const denialNoteTargetMax = 200
 // processes, as opposed to a terminal pane's.
 const SourceChat = "chat"
 
+// ChatShellLeaf is the LOOP_TERMINAL_LEAF of a shell the user opens in the
+// chat's own container (the Shell view). It tells the shell's requests from
+// the chat agent's, which come from the same container.
+const ChatShellLeaf = "chat-shell"
+
+const sourceChatShell = "terminal:" + ChatShellLeaf
+
+// CardSource is the source to show a request's approval card under. The
+// Shell view has no cards of its own: the chat beside it shows them.
+func CardSource(source string) string {
+	if source == sourceChatShell {
+		return SourceChat
+	}
+	return source
+}
+
 // DenialNote is what to tell the chat agent about a request that was denied:
 // the blocked call itself only shows it a bare "Operation not permitted" or
 // a 403. It is "" for outcomes that need no note: requests that were

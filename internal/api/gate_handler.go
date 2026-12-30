@@ -188,7 +188,9 @@ func (s *Server) handleContainerApproval(w http.ResponseWriter, r *http.Request)
 		BurstKey: body.BurstKey,
 		Details:  body.Details,
 	}
-	outcome := mgr.Request(r.Context(), channelID, req)
+	cardReq := req
+	cardReq.Source = agentgate.CardSource(req.Source)
+	outcome := mgr.Request(r.Context(), channelID, cardReq)
 	if note := agentgate.DenialNote(req, outcome); note != "" && s.liveNoter != nil {
 		// Only a live session can take one; other runs go without.
 		if err := s.liveNoter.NoteLive(channelID, containerID, note); err != nil {

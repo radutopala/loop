@@ -47,7 +47,7 @@ func (s *TerminalHandlerSuite) TestCreateChatShellErrors() {
 				s.srv.containerRegistry = chatContainers()
 			}
 			if tt.create != nil {
-				s.terminal.On("CreateSession", mock.Anything, "agent-1", []string{"/bin/bash"}).
+				s.terminal.On("CreateSessionWithEnv", mock.Anything, "agent-1", []string{"/bin/bash"}, []string{"LOOP_TERMINAL_LEAF=chat-shell"}).
 					Return("", (<-chan []byte)(nil), []byte(nil), (<-chan struct{})(nil), tt.create)
 			}
 			conn, ts := s.dialWS()
@@ -139,7 +139,7 @@ func (s *TerminalHandlerSuite) TestChatShellStopKeepsContainer() {
 			outCh := make(chan []byte, 1)
 			doneCh := make(chan struct{})
 			defer close(doneCh)
-			s.terminal.On("CreateSession", mock.Anything, "agent-1", tt.wantCmd).
+			s.terminal.On("CreateSessionWithEnv", mock.Anything, "agent-1", tt.wantCmd, []string{"LOOP_TERMINAL_LEAF=chat-shell"}).
 				Return("sess-1", (<-chan []byte)(outCh), []byte(nil), (<-chan struct{})(doneCh), nil)
 			s.terminal.On("Resize", mock.Anything, "sess-1", uint(24), uint(80)).Return(tt.resizeErr)
 			s.terminal.On("KillProcessGroup", mock.Anything, "sess-1").Return(tt.killErr)
