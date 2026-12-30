@@ -243,6 +243,7 @@ type Server struct {
 	ticketStoreOpener       func(dir string) TicketStore // injectable for testing
 	approvalResolver        bot.ApprovalResolver         // gate approval dispatcher
 	containerApprovalRouter ContainerApprovalRouter      // per-container bearer-token → Manager lookup
+	liveNoter               LiveNoter                    // tells live sessions about gate denials
 	pendingApprovals        PendingApprovalLister        // snapshot of in-flight approvals for FE rehydration
 	pendingAsks             PendingAsksLister            // snapshot of parked AskUserQuestion cards for FE rehydration
 	pendingPlans            PendingPlansLister           // snapshot of parked ExitPlanMode cards for FE rehydration
@@ -403,6 +404,12 @@ func (s *Server) SetApprovalResolver(r bot.ApprovalResolver) {
 // agentgate.MultiManagerResolver.
 func (s *Server) SetContainerApprovalRouter(r ContainerApprovalRouter) {
 	s.containerApprovalRouter = r
+}
+
+// SetLiveNoter wires what tells a live session's agent why a request of its
+// was denied.
+func (s *Server) SetLiveNoter(n LiveNoter) {
+	s.liveNoter = n
 }
 
 // SetPendingApprovalLister wires the snapshot source used by

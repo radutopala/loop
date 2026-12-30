@@ -1850,3 +1850,87 @@ func (s *RunnerSuite) TestAddToLiveTurnWriteError() {
 	proc.close()
 	require.ErrorIs(s.T(), waitFor(s.T(), run).err, errLiveEnded)
 }
+
+func (s *RunnerSuite) TestNoteLive() {
+	s.setupLive(0)
+	log := newLiveHookLog()
+	turns := make(chan string, 4)
+	proc := newFakeLiveProc()
+	start := liveReq(func(r *agent.AgentRequest) { r.SessionID = "sess-1" })
+	require.ErrorIs(s.T(), s.runner.NoteLive("ch-1", "live-1", "denied"), ErrNoLiveSession)
+	s.startLive(start, log.hooks(turns), "live-1", proc)
+	require.ErrorIs(s.T(), s.runner.NoteLive("ch-1", "other", "denied"), ErrNoLiveSession)
+
+	const (
+		initLine = `{"type":"system","subtype":"init"}`
+		empty    = `{"type":"result","result":"","origin":{"kind":"unclassified"},"num_turns":0,"session_id":"sess-1"}`
+		status   = `{"type":"system","subtype":"status"}`
+	)
+	note := func() {
+		require.NoError(s.T(), s.runner.NoteLive("ch-1", "live-1", "denied"))
+		require.JSONEq(s.T(), `{"type":"user","uuid":"turn-1","message":{"role":"user","content":"denied"},
+			"isSynthetic":true,"shouldQuery":false,"priority":"next"}`, waitFor(s.T(), proc.stdin))
+	}
+
+	// Taken in during a turn: its echo is neither a prompt nor an added
+	// message, and the turn goes on.
+	run := s.goRun(context.Background(), withPrompt(start, "push"))
+	require.Equal(s.T(), string(turnLine(liveTurnUUID, "push")), waitFor(s.T(), proc.stdin))
+	proc.emit(s.T(), initLine)
+	note()
+	proc.emit(s.T(),
+		`{"type":"user","uuid":"turn-1","isReplay":true,"isSynthetic":true,"origin":{"kind":"unclassified"},"message":{"role":"user","content":"denied"}}`,
+		`{"type":"result","result":"blocked","session_id":"sess-1","num_turns":2}`,
+	)
+	require.Equal(s.T(), "blocked", waitFor(s.T(), run).resp.Response)
+
+	// Taken in between turns, it begins no turn, and a prompt that comes
+	// meanwhile waits until that is clear.
+	note()
+	proc.emit(s.T(), initLine)
+	ctx := doneSignalCtx{Context: context.Background(), waiting: make(chan struct{}, 1)}
+	require.Eventually(s.T(), func() bool {
+		sess := s.runner.liveSession("ch-1")
+		sess.mu.Lock()
+		defer sess.mu.Unlock()
+		return sess.idleOpen()
+	}, 5*time.Second, time.Millisecond)
+	run = s.goRun(ctx, withPrompt(start, "next"))
+	waitFor(s.T(), ctx.waiting)
+	requireNone(s.T(), proc.stdin)
+	proc.emit(s.T(), empty)
+	require.Equal(s.T(), string(turnLine(liveTurnUUID, "next")), waitFor(s.T(), proc.stdin))
+	proc.emit(s.T(), initLine, `{"type":"result","result":"ok","session_id":"sess-1","num_turns":1}`)
+	require.Equal(s.T(), "ok", waitFor(s.T(), run).resp.Response)
+
+	// Its empty result doesn't end the turn of a prompt written after it.
+	note()
+	run = s.goRun(context.Background(), withPrompt(start, "again"))
+	require.Equal(s.T(), string(turnLine(liveTurnUUID, "again")), waitFor(s.T(), proc.stdin))
+	proc.emit(s.T(), initLine, empty, initLine, `{"type":"result","result":"answer","session_id":"sess-1","num_turns":1}`)
+	require.Equal(s.T(), "answer", waitFor(s.T(), run).resp.Response)
+	requireNone(s.T(), log.begun)
+	requireNone(s.T(), log.taken)
+	requireNone(s.T(), log.prompts)
+
+	// The process's own turns still run, streamed from their first line.
+	proc.emit(s.T(), initLine, status)
+	waitFor(s.T(), log.begun)
+	proc.emit(s.T(),
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"task done"}]}}`,
+		`{"type":"result","result":"finished","session_id":"sess-1","num_turns":1}`,
+	)
+	require.Equal(s.T(), "task done", waitFor(s.T(), turns))
+	require.Equal(s.T(), "finished", waitFor(s.T(), log.done).resp.Response)
+
+	// Also one that fails right after its "init".
+	proc.emit(s.T(), initLine, `{"type":"result","is_error":true,"result":"failed","num_turns":1}`)
+	waitFor(s.T(), log.begun)
+	require.EqualError(s.T(), waitFor(s.T(), log.done).err, "claude returned error: failed")
+
+	// The process exits with a start still held back.
+	proc.emit(s.T(), initLine)
+	proc.close()
+	require.Equal(s.T(), "exited", waitFor(s.T(), log.ended))
+	requireNone(s.T(), log.begun)
+}

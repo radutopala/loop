@@ -20,6 +20,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/radutopala/loop/internal/agentgate"
 	"github.com/radutopala/loop/internal/container"
 	"github.com/radutopala/loop/internal/db"
 	"github.com/radutopala/loop/internal/terminal"
@@ -866,7 +867,10 @@ func (t *terminalWSConn) handleCreateChat(ctx context.Context, msg wsControlMess
 
 	t.detachCurrent()
 
-	sid, output, history, done, err := t.manager.CreateSession(ctx, containerID, cmd)
+	// The mark keeps the agent from being told of the user's own denied
+	// requests (see agentgate.DenialNote).
+	env := []string{"LOOP_TERMINAL_LEAF=" + agentgate.ChatShellLeaf}
+	sid, output, history, done, err := t.manager.CreateSessionWithEnv(ctx, containerID, cmd, env)
 	if err != nil {
 		t.sendError(err.Error(), wsErrCodeSessionFailed)
 		return

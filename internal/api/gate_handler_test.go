@@ -269,6 +269,83 @@ func (s *ServerSuite) TestContainerApprovalHappyDeny() {
 	require.Equal(s.T(), "user-denied", resp.Reason)
 }
 
+type liveNote struct{ channelID, containerID, text string }
+
+type fakeLiveNoter struct {
+	notes []liveNote
+	err   error
+}
+
+func (f *fakeLiveNoter) NoteLive(channelID, containerID, text string) error {
+	f.notes = append(f.notes, liveNote{channelID, containerID, text})
+	return f.err
+}
+
+func (s *ServerSuite) TestContainerApprovalDenialNote() {
+	denied := agentgate.Outcome{Decision: types.DecisionDeny, Actor: "u-9"}
+	tests := []struct {
+		name    string
+		outcome agentgate.Outcome
+		noter   *fakeLiveNoter
+		noted   bool
+	}{
+		{name: "denied", outcome: denied, noter: &fakeLiveNoter{}, noted: true},
+		{name: "no live session", outcome: denied, noter: &fakeLiveNoter{err: errors.New("no live session")}, noted: true},
+		{name: "allowed", outcome: agentgate.Outcome{Decision: types.DecisionAllow, Actor: "u-9"}, noter: &fakeLiveNoter{}},
+		{name: "no noter", outcome: denied},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.srv.SetContainerApprovalRouter(&fakeContainerRouter{
+				knownToken: "tok-1", mgr: &fakeContainerManager{outcome: tc.outcome}, channelID: "ch-42", containerID: "cid-1",
+			})
+			if tc.noter != nil {
+				s.srv.SetLiveNoter(tc.noter)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/gate/container-approval",
+				bytesReader(`{"kind":"exec","target":"git push","source":"chat"}`))
+			req.Header.Set("Authorization", "Bearer tok-1")
+			rec := httptest.NewRecorder()
+			s.mux.ServeHTTP(rec, req)
+			require.Equal(s.T(), http.StatusOK, rec.Code)
+			require.Contains(s.T(), rec.Body.String(), encodeDecision(tc.outcome.Decision))
+			if tc.noter == nil {
+				return
+			}
+			if !tc.noted {
+				require.Empty(s.T(), tc.noter.notes)
+				return
+			}
+			require.Len(s.T(), tc.noter.notes, 1)
+			require.Equal(s.T(), "ch-42", tc.noter.notes[0].channelID)
+			require.Equal(s.T(), "cid-1", tc.noter.notes[0].containerID)
+			require.Contains(s.T(), tc.noter.notes[0].text, `"git push"`)
+		})
+	}
+}
+
+// A denied request of the Shell view shows its card in the chat, but the
+// chat's agent isn't told of it.
+func (s *ServerSuite) TestContainerApprovalChatShell() {
+	mgr := &fakeContainerManager{outcome: agentgate.Outcome{Decision: types.DecisionDeny, Actor: "u-9"}}
+	noter := &fakeLiveNoter{}
+	s.srv.SetContainerApprovalRouter(&fakeContainerRouter{knownToken: "tok-1", mgr: mgr, channelID: "ch-42", containerID: "cid-1"})
+	s.srv.SetLiveNoter(noter)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/gate/container-approval",
+		bytesReader(`{"kind":"exec","target":"git push","source":"terminal:chat-shell"}`))
+	req.Header.Set("Authorization", "Bearer tok-1")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+
+	require.Equal(s.T(), http.StatusOK, rec.Code)
+	require.Empty(s.T(), noter.notes)
+	calls := mgr.snapshot()
+	require.Len(s.T(), calls, 1)
+	require.Equal(s.T(), agentgate.SourceChat, calls[0].req.Source)
+}
+
 func (s *ServerSuite) TestContainerApprovalMalformedJSON() {
 	mgr := &fakeContainerManager{}
 	r := &fakeContainerRouter{knownToken: "tok", mgr: mgr, channelID: "ch", containerID: "c"}

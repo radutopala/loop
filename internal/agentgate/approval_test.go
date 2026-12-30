@@ -68,7 +68,7 @@ func TestApprovalSuite(t *testing.T) {
 }
 
 // fixedNow is the deterministic clock every test manager uses, so stamped
-// deadlines (ExpiresAt = now + approvalTimeout) are assertable.
+// deadlines (ExpiresAt = now + ApprovalTimeout) are assertable.
 var fixedNow = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 func (s *ApprovalSuite) newManager(bot Bot, limits types.RateLimits) *Manager {
@@ -689,7 +689,7 @@ func (s *ApprovalSuite) TestListPendingReturnsSnapshot() {
 		Kind:      "exec",
 		Target:    "git push",
 		Source:    "terminal:leaf-7",
-		ExpiresAt: fixedNow.Add(approvalTimeout),
+		ExpiresAt: fixedNow.Add(ApprovalTimeout),
 		Message:   "Allow exec?",
 		Details:   map[string]string{"cwd": "/work"},
 	}, got[0])
