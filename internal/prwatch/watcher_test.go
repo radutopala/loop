@@ -108,6 +108,14 @@ type memStore struct {
 	log                      []db.PRLogEntry
 	getErr, saveErr, listErr error
 	logErr                   error
+	lists                    int
+}
+
+// listed is how often the threads were listed.
+func (m *memStore) listed() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lists
 }
 
 func (m *memStore) AddPRLog(_ context.Context, e *db.PRLogEntry) error {
@@ -158,6 +166,7 @@ func (m *memStore) SavePRState(_ context.Context, st *db.PRState) error {
 func (m *memStore) ListPRStates(context.Context) ([]*db.PRState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.lists++
 	if m.listErr != nil {
 		return nil, m.listErr
 	}
@@ -1146,6 +1155,7 @@ func (s *WatcherSuite) TestRun() {
 		}
 		return s.target, nil
 	}
+	s.w.PRConfig = func(context.Context, string) (config.PRConfig, bool) { return config.DefaultPRConfig(), true }
 	s.w.tick = time.Millisecond
 	s.w.configEvery = time.Millisecond
 	s.w.now = time.Now
@@ -1155,11 +1165,13 @@ func (s *WatcherSuite) TestRun() {
 		s.w.Run(ctx)
 		close(done)
 	}()
+	// Both threads are polled and the config looked at: the restore lists the
+	// threads once, each look at the config once more.
 	require.Eventually(s.T(), func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return len(s.broadcasts) > 0
-	}, time.Second, time.Millisecond)
+		return len(s.broadcasts) > 0 && !s.store.get("open").Open && s.store.listed() > 1
+	}, 10*time.Second, time.Millisecond)
 	cancel()
 	<-done
 	require.Equal(s.T(), events.PRAttentionFixing, s.store.get(ch).Attention, "the restored fix is still in flight")
@@ -1168,7 +1180,6 @@ func (s *WatcherSuite) TestRun() {
 	_, ok := s.w.entries["idle"]
 	s.w.mu.Unlock()
 	require.False(s.T(), ok, "an idle thread isn't polled")
-	require.False(s.T(), s.store.get("open").Open, "an open PR/MR is polled")
 
 	// A failed listing starts with nothing.
 	s.store.listErr = errors.New("db")
@@ -1181,21 +1192,27 @@ func (s *WatcherSuite) TestRun() {
 func (s *WatcherSuite) TestRunBusy() {
 	s.w.parallel = 1
 	s.w.tick = time.Millisecond
-	block := make(chan struct{})
+	// Once the first poll is released, a slot can be free as the run looks at
+	// ctx, and select picks either. Over this many threads it picks ctx.
+	const threads = 50
+	started, block := make(chan struct{}, threads), make(chan struct{})
 	s.target = nil
 	s.w.Resolve = func(context.Context, string) (*Target, error) {
+		started <- struct{}{}
 		<-block
 		return nil, nil
 	}
-	s.w.Kick("a")
-	s.w.Kick("b")
+	for i := range threads {
+		s.w.Kick(fmt.Sprintf("t%d", i))
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	done := make(chan struct{})
 	go func() {
 		s.w.Run(ctx)
 		close(done)
 	}()
-	time.Sleep(20 * time.Millisecond)
+	// One poll has the only slot, so the run waits to start the next.
+	<-started
 	cancel()
 	close(block)
 	<-done
