@@ -49,11 +49,13 @@ func NewFakeCDP(answer func(CDPCall) any) *FakeCDP {
 func (f *FakeCDP) Endpoint() string { return "ws" + strings.TrimPrefix(f.URL, "http") }
 
 func (f *FakeCDP) serve(w http.ResponseWriter, r *http.Request) {
-	conn, _ := (&websocket.Upgrader{}).Upgrade(w, r, nil)
-	defer conn.Close()
+	// The client has its connection as soon as Upgrade answers, so an Emit
+	// right after has to wait until conn is set.
 	f.mu.Lock()
+	conn, _ := (&websocket.Upgrader{}).Upgrade(w, r, nil)
 	f.conn = conn
 	f.mu.Unlock()
+	defer conn.Close()
 	var call CDPCall
 	for conn.ReadJSON(&call) == nil {
 		f.mu.Lock()

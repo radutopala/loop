@@ -147,6 +147,7 @@ func (s *DevToolsSuite) TestSendErrors() {
 	require.False(s.T(), s.d.Alive())
 	require.Error(s.T(), s.d.Send(s.ctx, "", "Page.enable", nil, nil))
 	s.d.listen("S9") // gives up quietly
+	s.d.resume("S9")
 }
 
 func (s *DevToolsSuite) TestNavigate() {
@@ -288,6 +289,31 @@ func (s *DevToolsSuite) TestNetworkLog() {
 	log, err = s.d.ReadNetworkLog("", "", 0, false)
 	require.NoError(s.T(), err)
 	require.Empty(s.T(), log)
+}
+
+// TestNetworkLogResumesEverySession: Chrome attaches a service worker twice,
+// and a session left waiting would freeze the worker and its page.
+func (s *DevToolsSuite) TestNetworkLogResumesEverySession() {
+	require.NoError(s.T(), s.d.StartNetworkLog(s.ctx))
+	s.attach("N1", "sw-1", "service_worker")
+	twice := func(session string, waiting bool) {
+		s.cdp.Emit("", "Target.attachedToTarget", map[string]any{"sessionId": session, "waitingForDebugger": waiting,
+			"targetInfo": map[string]any{"targetId": "sw-1", "type": "service_worker"}})
+	}
+	methods := func(session string) []string {
+		var out []string
+		for _, c := range s.cdp.Calls() {
+			if c.SessionID == session {
+				out = append(out, c.Method)
+			}
+		}
+		return out
+	}
+	twice("N2", false)
+	twice("N3", true)
+	require.Eventually(s.T(), func() bool { return len(methods("N3")) > 0 }, 5*time.Second, time.Millisecond)
+	require.Equal(s.T(), []string{"Runtime.runIfWaitingForDebugger"}, methods("N3"), "resumed, not listened to")
+	require.Empty(s.T(), methods("N2"), "it wasn't waiting")
 }
 
 func (s *DevToolsSuite) TestNetworkRecord() {
