@@ -180,6 +180,7 @@ Files are fetched from the API (`GET /api/channels/{id}/files?path=<dir>`). The 
 - **Directories** show a chevron icon that rotates on expand/collapse
 - **Clicking a directory** toggles its expanded state and lazy-loads its contents if not yet fetched
 - **Files** display with their name; clicking opens them in a tab
+- **Coming back** to a channel, the tree shows the same folders open and is scrolled where you left it. With [follow active file](#header) on, the open file is in view too, unless its folder is closed. Closing a search also returns the tree to its place
 - The tree tracks expanded directories in a `Set<string>` and directory contents in a `Map<string, FileEntry[]>`
 
 ### Git Status Marks

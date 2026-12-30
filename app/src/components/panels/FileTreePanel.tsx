@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GrepFile } from "../../api/loopApi";
 import { parentDirKey } from "../../hooks/editorPaths";
 import type { EditorStateApi } from "../../hooks/useEditorState";
+import { useTreeScroll } from "../../hooks/useTreeScroll";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import { isDatabasePath, openDatabase } from "../../utils/databaseOpen";
@@ -47,6 +48,7 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
     toggleDir,
     collapseAll,
     treeRestored,
+    treeLoaded,
     revealDir,
     revealRequest,
     setSelectedDir,
@@ -90,10 +92,26 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
   const dragSourceRef = useRef<TreeDragSource | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 
+  const treeRow = (pathKey: string) => treeRef.current?.querySelector(`[data-testid="file-tree-entry"][data-path="${CSS.escape(pathKey)}"]`);
+
+  // With follow on, the tree follows the active tab. The config sets it;
+  // the toggle overrides it for this channel, kept in localStorage.
+  const followKey = followActiveFileKey(channelId);
+  const [followStored, setFollowStored] = useState(() => ({ key: followKey, value: storageGet(followKey) }));
+  const follow = resolveFollow(editorConfig, followStored.key === followKey ? followStored.value : storageGet(followKey));
+
+  // The tree comes back scrolled as it was left, with the active tab's file
+  // in view when follow is on and its folders are open.
+  const restoringScroll = useTreeScroll(treeRef, channelId, {
+    loaded: treeLoaded,
+    listing,
+    keepInView: () => (follow.on && selectedPath ? treeRow(selectedPath) : null),
+  });
+
   // Scroll a directory opened from the search into view once the tree shows it.
   useEffect(() => {
-    if (!revealed || listing) return;
-    const el = treeRef.current?.querySelector(`[data-testid="file-tree-entry"][data-path="${CSS.escape(revealed)}"]`);
+    if (!revealed || listing || restoringScroll()) return;
+    const el = treeRow(revealed);
     if (el) {
       el.scrollIntoView({ block: "nearest" });
       setRevealed(null);
@@ -109,11 +127,6 @@ export function FileTreePanel({ channelId, dirPath, branch, editorState, embedde
     setRevealed(revealPath);
   }, [revealSeq, revealPath]);
 
-  // With follow on, the tree follows the active tab. The config sets it;
-  // the toggle overrides it for this channel, kept in localStorage.
-  const followKey = followActiveFileKey(channelId);
-  const [followStored, setFollowStored] = useState(() => ({ key: followKey, value: storageGet(followKey) }));
-  const follow = resolveFollow(editorConfig, followStored.key === followKey ? followStored.value : storageGet(followKey));
   const revealDirRef = useRef(revealDir);
   revealDirRef.current = revealDir;
   // Back on a channel, the tree shows the folders as they were left, not

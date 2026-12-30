@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchGitStatus, type GitMark } from "../../api/files";
 import { DEFAULT_EDITOR_CONFIG, type FileEntry, type FileSearchResult, type GrepResult, grepFiles, type RootEntry, searchFiles } from "../../api/loopApi";
 import type { EditorStateApi } from "../../hooks/useEditorState";
+import { TREE_SCROLL_KEY } from "../../hooks/useTreeScroll";
 import { ThemeProvider } from "../../ThemeContext";
 import { darkColors } from "../../theme";
 import { FileTreePanel } from "./FileTreePanel";
@@ -66,6 +67,7 @@ const makeState = (overrides: Partial<EditorStateApi> = {}): Api =>
     collapseAll: vi.fn(),
     revealDir: vi.fn(),
     revealRequest: null,
+    treeLoaded: true,
     setSelectedDir: vi.fn(),
     addExtraDir: vi.fn(() => Promise.resolve()),
     handleCreateFile: vi.fn(),
@@ -238,9 +240,22 @@ describe("FileTreePanel", () => {
       expect(state.revealDir).toHaveBeenCalledWith("0:src");
     });
 
+    it("brings a restored tree back with the active file in view, once its folders load", () => {
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+      localStorage.setItem(TREE_SCROLL_KEY, JSON.stringify({ ch: 340 }));
+      const back = { editorConfig: DEFAULT_EDITOR_CONFIG, selectedPath: "0:main.go", treeRestored: true };
+      const { rerender } = mount({ ...back, treeLoaded: false });
+      expect(scroll).not.toHaveBeenCalled();
+      rerender(makeState(back));
+      expect(screen.getByTestId("file-tree-scroll").scrollTop).toBe(340);
+      expect(scroll.mock.contexts).toEqual([row("0:main.go")]);
+    });
+
     it("leaves the tree alone when off", () => {
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
       const { state } = mount({ selectedPath: "0:main.go" });
       expect(state.revealDir).not.toHaveBeenCalled();
+      expect(scroll).not.toHaveBeenCalled();
     });
 
     it("waits for the revealed file to show before scrolling to it", () => {

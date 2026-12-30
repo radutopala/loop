@@ -131,6 +131,8 @@ export interface EditorStateApi {
   expandedDirs: Set<string>;
   /** Whether the open folders came back from an earlier visit to the channel. */
   treeRestored: boolean;
+  /** Whether the roots and the folders open when the tree first showed are listed. */
+  treeLoaded: boolean;
   dirContents: Map<string, FileEntry[]>;
   selectedDir: string;
 
@@ -265,6 +267,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => loadTreeExpanded(channelId) ?? new Set([makePathKey(0, "")]));
   const [dirContents, setDirContents] = useState<Map<string, FileEntry[]>>(new Map());
   const [treeShown, setTreeShown] = useState(false);
+  const [treeLoaded, setTreeLoaded] = useState(false);
   const [treeRootIndexes, setTreeRootIndexes] = useState<number[] | null>(null);
   const [selectedDir, setSelectedDir] = useState(makePathKey(0, ""));
 
@@ -482,11 +485,13 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
   // in it. Layouts without one skip these requests when a chat opens.
   useEffect(() => {
     if (!treeShown || !treeRootIndexes) return;
-    for (const index of treeRootIndexes) loadDir(".", index);
+    const loads = treeRootIndexes.map((index) => loadDir(".", index));
     for (const key of expandedDirsRef.current) {
       const { rootIndex, relativePath } = parsePathKey(key);
-      if (relativePath !== "" && treeRootIndexes.includes(rootIndex)) loadDir(relativePath, rootIndex);
+      if (relativePath !== "" && treeRootIndexes.includes(rootIndex)) loads.push(loadDir(relativePath, rootIndex));
     }
+    // A folder that's gone settles too: loadDir never rejects.
+    Promise.all(loads).then(() => setTreeLoaded(true));
   }, [treeShown, treeRootIndexes, loadDir]);
 
   useEffect(() => {
@@ -1434,6 +1439,7 @@ export function useEditorState(channelId: string, options?: UseEditorStateOption
     roots,
     expandedDirs,
     treeRestored,
+    treeLoaded,
     dirContents,
     selectedDir,
     openTabs,

@@ -73,6 +73,7 @@ func registerBackendSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^I delete the file "([^"]*)" in the repo$`, tc.deleteRepoFile)
 	ctx.Step(`^the memory index has the repo file "([^"]*)"$`, tc.indexRepoMemoryFile)
 	ctx.Step(`^I create a file "([^"]*)" in the repo with (\d+) numbered lines$`, tc.createNumberedRepoFile)
+	ctx.Step(`^I create (\d+) numbered files in the repo's "([^"]*)" directory$`, tc.createNumberedRepoFiles)
 	ctx.Step(`^I create a SQLite database "([^"]*)" in the repo$`, tc.createRepoDatabase)
 	ctx.Step(`^the file "([^"]*)" in the repo should contain "([^"]*)"$`, tc.repoFileShouldContain)
 	ctx.Step(`^the file "([^"]*)" in the repo should be exactly "([^"]*)"$`, tc.repoFileShouldBe)
@@ -931,6 +932,17 @@ func (tc *TestContext) createRepoFile(name string, body *godog.DocString) error 
 		return fmt.Errorf("creating dirs for %s: %w", name, err)
 	}
 	return os.WriteFile(fpath, []byte(body.Content), 0o644)
+}
+
+// createNumberedRepoFiles writes count files, file-01.txt on, into one of the
+// repo's directories: enough of them to scroll the file tree.
+func (tc *TestContext) createNumberedRepoFiles(count int, dir string) error {
+	for i := range count {
+		if err := tc.createRepoFile(fmt.Sprintf("%s/file-%02d.txt", dir, i+1), &godog.DocString{Content: "text\n"}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // indexRepoMemoryFile records a repo file in the channel's memory index, as

@@ -217,3 +217,26 @@ Feature: Files Panel Journey
     And the element "[data-testid='editor-tab'][data-path='draft.md']" should not exist
     And the element "[data-testid='editor-tab'][data-path='README.md']" should be visible
     And the element "[data-testid='editor-tab'][data-path='notes.md']" should be visible
+
+  @files-tree-scroll
+  Scenario: The tree keeps its place while another channel shows
+    Given I set up a test channel via API for git repo "bdd-tree-away"
+    And I set up a test channel via API for git repo "bdd-tree-keep"
+    And I create 80 numbered files in the repo's "many" directory
+    And I open the app in a browser
+    And I wait for text "bdd-tree-keep" to appear
+    When I click on "bdd-tree-keep" in the sidebar
+    And I wait for "textarea" to be visible
+    And I click on "[data-testid='layout-tab-Editor']"
+    And I wait for "[data-testid='file-tree-entry'][data-path='0:many']" to be visible
+    And I click on "[data-testid='file-tree-entry'][data-path='0:many']"
+    And I scroll the file tree to put "0:many/file-50.txt" in its middle
+    And I click on "[data-testid='file-tree-entry'][data-path='0:many/file-50.txt']"
+    Then I wait for "[data-testid='editor-tab'][data-path='many/file-50.txt']" to be visible
+    And I scroll the file tree to put "0:many/file-50.txt" in its middle
+
+    When I click on "bdd-tree-away" in the sidebar
+    Then I wait up to "10s" for "[data-testid='editor-tab'][data-path='many/file-50.txt']" to disappear
+    When I click on "bdd-tree-keep" in the sidebar
+    Then I wait for "[data-testid='editor-tab'][data-path='many/file-50.txt']" to be visible
+    And the file tree should show "0:many/file-50.txt" in its middle

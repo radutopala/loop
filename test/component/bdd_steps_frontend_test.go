@@ -291,6 +291,8 @@ func registerFrontendSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^the editor tab "([^"]*)" should be in the strip's view$`, tc.assertEditorTabInView)
 	ctx.Step(`^I scroll the editor tab strip to its start$`, tc.scrollEditorTabsToStart)
 	ctx.Step(`^I scroll "([^"]*)" into view$`, tc.scrollIntoView)
+	ctx.Step(`^I scroll the file tree to put "([^"]*)" in its middle$`, tc.scrollTreeToMiddle)
+	ctx.Step(`^the file tree should show "([^"]*)" in its middle$`, tc.assertTreeRowInMiddle)
 	ctx.Step(`^I record messages posted by frames$`, tc.recordFrameMessages)
 	ctx.Step(`^I delay requests matching "([^"]*)" by "([^"]*)"$`, tc.delayRequests)
 	ctx.Step(`^I record requests matching "([^"]*)"$`, tc.recordRequests)
@@ -2091,6 +2093,45 @@ func (tc *TestContext) scrollIntoView(selector string) error {
 	}
 	if !ok {
 		return fmt.Errorf("no element matches %s", selector)
+	}
+	return nil
+}
+
+// treeRowOffMiddleJS returns how far the file tree's row for a path key is
+// from the middle of the tree's visible part, in pixels, or null without it.
+func treeRowOffMiddleJS(pathKey string) string {
+	return fmt.Sprintf(`(() => {
+		const pane = document.querySelector('[data-testid="file-tree-scroll"]');
+		const row = pane?.querySelector('[data-testid="file-tree-entry"][data-path=%q]');
+		if (!row) return null;
+		const p = pane.getBoundingClientRect(), r = row.getBoundingClientRect();
+		return Math.round(r.top + r.height / 2 - p.top - p.height / 2);
+	})()`, pathKey)
+}
+
+// scrollTreeToMiddle scrolls the file tree until the row is in its middle: a
+// place that only scrolling the row into view wouldn't bring it back to.
+func (tc *TestContext) scrollTreeToMiddle(pathKey string) error {
+	js := fmt.Sprintf(`(() => {
+		const off = %s;
+		if (off === null) return false;
+		document.querySelector('[data-testid="file-tree-scroll"]').scrollTop += off;
+		return true;
+	})()`, treeRowOffMiddleJS(pathKey))
+	if err := chromedp.Run(tc.chromeTab.ctx, chromedp.Poll(js, nil, chromedp.WithPollingTimeout(10*time.Second))); err != nil {
+		return fmt.Errorf("no row %s in the file tree: %w", pathKey, err)
+	}
+	return tc.assertTreeRowInMiddle(pathKey)
+}
+
+// assertTreeRowInMiddle polls until the row is in the file tree's middle.
+func (tc *TestContext) assertTreeRowInMiddle(pathKey string) error {
+	off := treeRowOffMiddleJS(pathKey)
+	poll := fmt.Sprintf(`(() => { const off = %s; return off !== null && Math.abs(off) <= 2; })()`, off)
+	if err := chromedp.Run(tc.chromeTab.ctx, chromedp.Poll(poll, nil, chromedp.WithPollingTimeout(10*time.Second))); err != nil {
+		var got string
+		_ = chromedp.Run(tc.chromeTab.ctx, chromedp.Evaluate(fmt.Sprintf(`String(%s)`, off), &got))
+		return fmt.Errorf("%s is %s px off the file tree's middle: %w", pathKey, got, err)
 	}
 	return nil
 }
