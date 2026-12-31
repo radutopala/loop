@@ -1,5 +1,6 @@
 import { hoverTooltips, LSPClient, serverCompletion, serverDiagnostics, signatureHelp } from "@codemirror/lsp-client";
 import { fetchLspStatus, openLspSocket } from "../api/lsp";
+import { RereadClient } from "./rereadClient";
 import { type SocketTransport, socketTransport } from "./transport";
 import { pathToUri } from "./uri";
 import { EditorWorkspace } from "./workspace";
@@ -23,6 +24,10 @@ const INFO_MESSAGE = 3;
 /** Servers that report a file's diagnostics only when asked
  *  (textDocument/diagnostic), not by publishing them. */
 const PULLS_DIAGNOSTICS = new Set(["typescript"]);
+
+/** Servers that miss changes to the project's files on disk until a file is
+ *  saved. */
+const REREADS_ON_SAVE = new Set(["blood"]);
 
 /** Settings a server gets once it's up (workspace/didChangeConfiguration;
  *  the client doesn't answer workspace/configuration). basedpyright's own
@@ -83,7 +88,8 @@ export class LspConnection {
   constructor(private deps: LspConnectionDeps) {
     this.openSocket = deps.openSocket ?? openLspSocket;
     this.fetchStatus = deps.fetchStatus ?? fetchLspStatus;
-    this.client = new LSPClient({
+    const Client = REREADS_ON_SAVE.has(deps.language) ? RereadClient : LSPClient;
+    this.client = new Client({
       rootUri: pathToUri(deps.rootPath),
       timeout: REQUEST_TIMEOUT_MS,
       workspace: (client) => new EditorWorkspace(client, (path) => this.opener?.(path) ?? false),

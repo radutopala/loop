@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LspStatus } from "../api/lsp";
 import { asWebSocket, FakeSocket } from "../test/lsp-fake-socket";
 import { LspConnection, type LspConnectionDeps, LspConnections, REQUEST_TIMEOUT_MS } from "./connection";
+import { RereadClient } from "./rereadClient";
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -262,6 +263,14 @@ describe("LspConnection", () => {
     expect(conn.state).toBe("ready");
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 1);
     expect(conn.state).toBe("ready");
+  });
+
+  it.each([
+    ["blood", true],
+    ["go", false],
+  ])("has the %s server re-read the project when it has no answer: %s", (language, rereads) => {
+    const c = new LspConnection({ channelId: "ch-1", language, rootPath: "/proj" });
+    expect(c.client instanceof RereadClient).toBe(rereads);
   });
 
   it("stops for good", async () => {
