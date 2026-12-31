@@ -1,8 +1,9 @@
 import { type Diagnostic, setDiagnostics } from "@codemirror/lint";
-import { closeReferencePanel, findReferences, jumpToDefinition, LSPPlugin } from "@codemirror/lsp-client";
+import { closeReferencePanel, findReferences, LSPPlugin } from "@codemirror/lsp-client";
 import { type Extension, Prec } from "@codemirror/state";
 import { type Command, EditorView, keymap, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import type { LspConnection } from "./connection";
+import { definitionNote, goToDefinition } from "./definition";
 
 /** Whether a click asks for the definition: Cmd-click on macOS, Ctrl-click
  *  elsewhere. */
@@ -96,10 +97,11 @@ function pullDiagnostics(conn: LspConnection, uri: string): Extension {
 export function lspEditorExtension(conn: LspConnection, uri: string, languageId: string, onJump: () => void, mac = isMac): Extension {
   const jump: Command = (view) => {
     onJump();
-    return jumpToDefinition(view);
+    return goToDefinition(view);
   };
   return [
     conn.client.plugin(uri, languageId),
+    definitionNote,
     conn.pullsDiagnostics ? pullDiagnostics(conn, uri) : [],
     ViewPlugin.define(() => {
       conn.ensure();

@@ -86,6 +86,11 @@ export function buildEditorTheme(palette: ColorPalette, editorFontSize?: number)
         border: `1px solid ${tooltipBorder}`,
         color: textColor,
       },
+      ".cm-tooltip.cm-lsp-note": {
+        padding: "3px 8px",
+        fontFamily: fonts.sans,
+        fontSize: "12px",
+      },
       // A language server's hover can be a whole page of docs (rust-analyzer
       // sends std's examples): keep it a box that scrolls, prose in the UI
       // font, code blocks set apart.

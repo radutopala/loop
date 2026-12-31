@@ -125,7 +125,7 @@ The server runs in the channel's shell container, the one the terminal uses, bui
 
 - **Starting:** a server starts when the editor first shows a file in its language, and runs while an editor pane for the channel is open. It holds the shell container like a terminal pane does: a closed terminal doesn't remove the container while a server runs in it.
 - **While it's busy:** a spinner at the end of the tab bar shows while the server starts, which includes starting the shell container, and while it reports work, such as loading packages or indexing. Hovering over it says which.
-- **Going to a definition:** a definition in another project file opens in a tab. A definition outside the project, in the Go root or the module cache for example, opens read-only, read from the shell container.
+- **Going to a definition:** a definition in another project file opens in a tab. A definition outside the project, in the Go root or the module cache for example, opens read-only, read from the shell container. When the server has none, a "No definition found" note shows at the cursor; `blood lsp` has none for the standard library.
 - **When it stops:** a line above the editor says so when the project's image doesn't have the server, or when the server stopped, with **Restart** for the latter.
 - **Resources:** each server is a process in the shell container, using its CPU and memory. `gopls`, `rust-analyzer` and `tsgo` load the whole workspace when they start, which takes a while, and `tsgo` a lot of memory, on a big project.
 
