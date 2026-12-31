@@ -4,7 +4,7 @@ import { DEFAULT_EDITOR_CONFIG, type EditorConfig, type RootEntry } from "../api
 import type { LspStatus } from "../api/lsp";
 import { asWebSocket, FakeSocket } from "../test/lsp-fake-socket";
 import { LspConnection, LspConnections } from "./connection";
-import { lspActivity, lspDocumentLanguage, lspLanguage, tabForServerPath, tabServerPath, type UseLspOptions, useLsp, workspaceFolders } from "./useLsp";
+import { directoriesUpTo, lspActivity, lspDocumentLanguage, lspLanguage, tabForServerPath, tabServerPath, type UseLspOptions, useLsp, workspaceFolders } from "./useLsp";
 
 const ROOTS: RootEntry[] = [
   { index: 0, path: "/proj", name: "proj" },
@@ -90,6 +90,13 @@ describe("tab paths", () => {
     ["/proj/app", ROOTS, ["/proj/app", "/proj", "/other"]],
   ] as const)("the servers of %s with roots %o have the folders %o", (rootPath, roots, want) => {
     expect(workspaceFolders(rootPath, [...roots])).toEqual(want);
+  });
+
+  it.each([
+    ["/proj/main.blood", "/proj", ["/proj"]],
+    ["/proj/a/b/main.blood", "/proj", ["/proj/a/b", "/proj/a", "/proj"]],
+  ])("the directories of %s up to %s are %o", (file, dir, want) => {
+    expect(directoriesUpTo(file, dir)).toEqual(want);
   });
 
   it.each([
@@ -179,6 +186,82 @@ describe("useLsp", () => {
     await start(conn);
     expect(conn.containerId).toBe("sh-1");
     expect(result.current.extension).not.toBeNull();
+  });
+
+  describe("a server that takes one project", () => {
+    const withFiles = (...present: string[]) => vi.fn(async (_channel: string, paths: string[]) => paths.map((path) => ({ path, exists: present.includes(path) })));
+    const settle = () => act(async () => {});
+
+    it.each([
+      ["its package's directory", ["/proj/hello/package.blood", "/proj/package.blood"], "0:hello/src/main.blood", "/proj/hello"],
+      ["the workspace over a nearer package", ["/proj/ws/app/package.blood", "/proj/ws/workspace.blood"], "0:ws/app/main.blood", "/proj/ws"],
+      ["a package at the channel's directory", ["/proj/package.blood"], "0:main.blood", "/proj"],
+      ["a package in an extra directory", ["/other/lib/package.blood"], "2:lib/x.blood", "/other/lib"],
+      ["the channel's directory with no package", [], "0:a/main.blood", "/proj"],
+    ])("is rooted at %s", async (_name, present, selectedPath, want) => {
+      const filesExist = withFiles(...present);
+      const { result } = render({ selectedPath, filesExist });
+      expect(result.current.connection).toBeNull();
+      await settle();
+      expect(result.current.connection!.rootPath).toBe(want);
+      expect(result.current.connection!.folders).toEqual([want]);
+      expect(result.current.extension).not.toBeNull();
+      expect(filesExist).toHaveBeenCalledTimes(1);
+    });
+
+    it("is rooted at the channel's directory when the lookup fails", async () => {
+      const { result } = render({ selectedPath: "0:a/main.blood", filesExist: vi.fn().mockRejectedValue(new Error("offline")) });
+      await settle();
+      expect(result.current.connection!.rootPath).toBe("/proj");
+    });
+
+    it("waits for the channel's directories", async () => {
+      const filesExist = withFiles("/proj/a/package.blood");
+      const { result, rerender } = render({ selectedPath: "0:a/main.blood", roots: [], filesExist });
+      await settle();
+      expect(result.current.connection).toBeNull();
+      expect(filesExist).not.toHaveBeenCalled();
+      rerender({ selectedPath: "0:a/main.blood", roots: ROOTS, filesExist });
+      await settle();
+      expect(result.current.connection!.rootPath).toBe("/proj/a");
+    });
+
+    it("runs one per project, and keeps it for a file in its container", async () => {
+      const filesExist = withFiles("/proj/a/package.blood", "/proj/b/package.blood");
+      const { result, rerender } = render({ selectedPath: "0:a/main.blood", filesExist });
+      await settle();
+      const a = result.current.connection!;
+      const dispose = vi.spyOn(a, "dispose");
+      rerender({ selectedPath: "ctr:sh-1:/usr/local/blood/std/io.blood", filesExist });
+      expect(result.current.connection).toBe(a);
+      rerender({ selectedPath: "0:b/main.blood", filesExist });
+      expect(result.current.connection).toBeNull();
+      await settle();
+      expect(result.current.connection!.rootPath).toBe("/proj/b");
+      rerender({ selectedPath: "0:a/other.blood", filesExist });
+      await settle();
+      expect(result.current.connection).toBe(a);
+      expect(dispose).not.toHaveBeenCalled();
+    });
+
+    it("takes the channel's directory for a container file shown first", () => {
+      const { result } = render({ selectedPath: "ctr:sh-1:/usr/local/blood/std/io.blood", filesExist: withFiles() });
+      expect(result.current.connection!.rootPath).toBe("/proj");
+    });
+
+    it("drops a lookup for a file no longer shown", async () => {
+      const answers: Array<() => void> = [];
+      const filesExist = vi.fn(
+        (_channel: string, paths: string[]) =>
+          new Promise<{ path: string; exists: boolean }[]>((resolve) => answers.push(() => resolve(paths.map((path) => ({ path, exists: path.endsWith("/package.blood") }))))),
+      );
+      const { result, rerender } = render({ selectedPath: "0:a/main.blood", filesExist });
+      rerender({ selectedPath: "0:b/main.blood", filesExist });
+      await act(async () => answers[1]!());
+      await act(async () => answers[0]!());
+      expect(result.current.connection!.rootPath).toBe("/proj/b");
+      expect(made).toHaveLength(1);
+    });
   });
 
   it("opens the files the server points to in tabs", () => {

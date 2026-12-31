@@ -56,7 +56,7 @@ export const REQUEST_TIMEOUT_MS = 20000;
 export interface LspConnectionDeps {
   channelId: string;
   language: string;
-  /** The channel's directory: the server's workspace root. */
+  /** The server's workspace root: the channel's directory, or a project's. */
   rootPath: string;
   /** The server's workspace folders, rootPath first: the channel's
    *  directory and its extra ones. Just rootPath when left out. */
@@ -260,7 +260,8 @@ export class LspConnection {
   }
 }
 
-/** The language server connections, one per channel and language. */
+/** The language server connections, one per channel and language, or per
+ *  project for a language whose server takes one project. */
 export class LspConnections {
   private conns = new Map<string, LspConnection>();
   private holds = new Map<string, number>();
@@ -275,6 +276,18 @@ export class LspConnections {
     if (existing && existing.rootPath === rootPath && existing.folders.join("\n") === folders.join("\n")) return existing;
     existing?.dispose();
     const conn = this.make({ channelId, language, rootPath, folders });
+    this.conns.set(key, conn);
+    return conn;
+  }
+
+  /** The channel's connection for language rooted at a project's directory:
+   *  each project has its own, so editors showing two don't stop each
+   *  other's. */
+  getForProject(channelId: string, language: string, project: string): LspConnection {
+    const key = `${channelId}\n${language}\n${project}`;
+    const existing = this.conns.get(key);
+    if (existing) return existing;
+    const conn = this.make({ channelId, language, rootPath: project });
     this.conns.set(key, conn);
     return conn;
   }

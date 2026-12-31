@@ -354,6 +354,20 @@ describe("LspConnections", () => {
     expect(conns.get("ch-1", "go", "/p")).not.toBe(go);
   });
 
+  it("keeps one connection per project until the channel's editors go", () => {
+    const conns = new LspConnections(fake);
+    const release = conns.hold("ch-1");
+    const app = conns.getForProject("ch-1", "blood", "/p/app");
+    const lib = conns.getForProject("ch-1", "blood", "/p/lib");
+    expect(app.rootPath).toBe("/p/app");
+    expect(lib).not.toBe(app);
+    expect(conns.getForProject("ch-1", "blood", "/p/app")).toBe(app);
+    expect(app.dispose).not.toHaveBeenCalled();
+    release();
+    expect(app.dispose).toHaveBeenCalledTimes(1);
+    expect(lib.dispose).toHaveBeenCalledTimes(1);
+  });
+
   it("makes real connections by default", () => {
     expect(new LspConnections().get("ch-1", "go", "/p")).toBeInstanceOf(LspConnection);
   });
