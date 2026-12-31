@@ -22,6 +22,7 @@ func (s *ServersSuite) TestLookup() {
 		env      []string
 		ok       bool
 	}{
+		{language: "blood", cmd: []string{"blood", "lsp"}, ok: true},
 		{language: "go", cmd: []string{"gopls"}, env: []string{"GOTOOLCHAIN=local"}, ok: true},
 		{language: "python", cmd: []string{"basedpyright-langserver", "--stdio"}, ok: true},
 		{language: "rust", cmd: []string{"rust-analyzer"}, ok: true},
@@ -38,7 +39,7 @@ func (s *ServersSuite) TestLookup() {
 			}
 		})
 	}
-	require.Equal(s.T(), []string{"go", "python", "rust", "typescript"}, Languages())
+	require.Equal(s.T(), []string{"blood", "go", "python", "rust", "typescript"}, Languages())
 }
 
 func (s *ServersSuite) TestWatches() {
@@ -47,6 +48,9 @@ func (s *ServersSuite) TestWatches() {
 		path     string
 		want     bool
 	}{
+		{"blood", "src/main.blood", true},
+		{"blood", "package.blood", true},
+		{"blood", "main.go", false},
 		{"go", "internal/api/server.go", true},
 		{"go", "go.mod", true},
 		{"go", "sub/go.sum", true},
@@ -76,7 +80,7 @@ func (s *ServersSuite) TestWatches() {
 
 func (s *ServersSuite) TestProbe() {
 	cmd := probeCmd()
-	require.Equal(s.T(), []string{"/bin/sh", "-c", probeScript, "sh", "gopls", "basedpyright-langserver", "rust-analyzer", "tsgo"}, cmd)
+	require.Equal(s.T(), []string{"/bin/sh", "-c", probeScript, "sh", "blood", "gopls", "basedpyright-langserver", "rust-analyzer", "tsgo"}, cmd)
 	require.Equal(s.T(), map[string]bool{"gopls": true, "rust-analyzer": true}, parseProbe("gopls\n\n rust-analyzer \n"))
 	require.Empty(s.T(), parseProbe(""))
 }

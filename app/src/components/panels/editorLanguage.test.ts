@@ -28,6 +28,8 @@ describe("langIdFor", () => {
     ["container/chrome.Dockerfile", "dockerfile"],
     ["Containerfile", "dockerfile"],
     ["test/component/features/chat.feature", "gherkin"],
+    ["hello/main.blood", "blood"],
+    ["package.blood", "blood"],
     [".dockerignore", null],
     ["Makefile", null],
     ["notes.txt", null],

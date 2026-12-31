@@ -51,9 +51,12 @@ const renderEditor = (overrides: Partial<Props> = {}) => {
 };
 
 describe("getLangExtension", () => {
-  it.each(["a.js", "a.ts", "a.tsx", "a.go", "a.py", "a.json", "a.md", "a.css", "a.html", "a.yaml", "a.rs", "a.sql", "a.toml", "a.sh", "Dockerfile", "a.feature"])("gives a language for %s", (name) => {
-    expect(getLangExtension(name)).not.toBeNull();
-  });
+  it.each(["a.js", "a.ts", "a.tsx", "a.go", "a.py", "a.json", "a.md", "a.css", "a.html", "a.yaml", "a.rs", "a.sql", "a.toml", "a.sh", "Dockerfile", "a.feature", "a.blood"])(
+    "gives a language for %s",
+    (name) => {
+      expect(getLangExtension(name)).not.toBeNull();
+    },
+  );
 
   it("gives none for an unknown file", () => {
     expect(getLangExtension("notes.txt")).toBeNull();

@@ -20,6 +20,8 @@ describe("lspLanguage", () => {
     ["a/b.py", {}, "python"],
     ["stubs.pyi", {}, "python"],
     ["lib.rs", {}, "rust"],
+    ["main.blood", {}, "blood"],
+    ["main.blood", { language_servers: { blood: false } }, null],
     ["app.ts", {}, "typescript"],
     ["lib/types.mts", {}, "typescript"],
     ["web/App.tsx", {}, "typescript"],
@@ -47,6 +49,7 @@ describe("lspDocumentLanguage", () => {
     ["/p/Button.jsx", "typescript", "javascriptreact"],
     ["/p/main.go", "go", "go"],
     ["/p/lib.rs", "rust", "rust"],
+    ["/p/main.blood", "blood", "blood"],
   ])("opens %s on the %s server as %s", (path, language, want) => {
     expect(lspDocumentLanguage(path, language)).toBe(want);
   });

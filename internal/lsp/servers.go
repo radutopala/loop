@@ -8,7 +8,7 @@ import (
 
 // Server is a language server the editor can use.
 type Server struct {
-	// Language is the editor's id for it: go, python, rust or typescript.
+	// Language is the editor's id for it: blood, go, python, rust or typescript.
 	Language string
 	// Binary is the program, looked up on the container's PATH.
 	Binary string
@@ -35,10 +35,16 @@ func (s Server) Watches(p string) bool {
 
 // servers is every supported server. The binaries come from the project's
 // image: the base image ships gopls, basedpyright and tsgo (TypeScript's
-// native compiler), and rust-analyzer is there when the project's image
-// installs it.
+// native compiler), and blood and rust-analyzer are there when the
+// project's image installs them.
 func servers() []Server {
 	return []Server{
+		{
+			Language: "blood",
+			Binary:   "blood",
+			Args:     []string{"lsp"},
+			Exts:     []string{".blood"},
+		},
 		{
 			Language: "go",
 			Binary:   "gopls",

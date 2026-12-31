@@ -9,11 +9,12 @@ import { lspEditorExtension } from "./editorExtension";
 import { pathToUri } from "./uri";
 
 /** The languages the editor has servers for, and their servers. */
-export const LSP_SERVER_NAMES: Record<string, string> = { go: "gopls", python: "basedpyright", rust: "rust-analyzer", typescript: "tsgo" };
+export const LSP_SERVER_NAMES: Record<string, string> = { blood: "blood lsp", go: "gopls", python: "basedpyright", rust: "rust-analyzer", typescript: "tsgo" };
 
 /** The server language of each editor language with one: one server takes
  *  TypeScript and JavaScript. */
 const SERVER_LANGUAGES: Partial<Record<LangId, string>> = {
+  blood: "blood",
   go: "go",
   python: "python",
   rust: "rust",

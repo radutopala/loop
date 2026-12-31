@@ -88,7 +88,7 @@ func (s *ManagerSuite) startCalls() []startCall {
 func (s *ManagerSuite) TestStatus() {
 	got, err := s.manager.Status(context.Background(), "c1")
 	require.NoError(s.T(), err)
-	require.Equal(s.T(), map[string]string{"go": Available, "python": NotInstalled, "rust": NotInstalled, "typescript": NotInstalled}, got)
+	require.Equal(s.T(), map[string]string{"blood": NotInstalled, "go": Available, "python": NotInstalled, "rust": NotInstalled, "typescript": NotInstalled}, got)
 
 	// The probe runs once per container.
 	_, err = s.manager.Status(context.Background(), "c1")
