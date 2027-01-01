@@ -209,7 +209,7 @@ func (s *TaskExecutorSuite) TestStreamingOnToolUseTaskCreate() {
 		}
 		req.OnTurn("Turn 1", agent.TurnRef{})
 		req.OnToolUse("toolu_t", "TaskCreate", taskInput)
-		req.OnToolResult("toolu_t", "Task #1 created successfully: Fix bug", false)
+		req.OnToolResult("toolu_t", "Task #1 created successfully: Fix bug", false, nil)
 		return true
 	})).Return(&agent.AgentResponse{Response: "Turn 1", SessionID: "sess-task"}, nil)
 
@@ -447,6 +447,9 @@ func (s *TaskExecutorSuite) TestStreamingOnCompactingPersistsRow() {
 func (s *TaskExecutorSuite) TestStreamingOnThinkingAndToolResultBroadcasts() {
 	eb := new(MockEventBroadcaster)
 	s.executor.SetEventBroadcaster(eb)
+	images := new(mockToolImages)
+	images.On("Save", "thread-28", "c2hvdA==").Return("shot.png", nil).Once()
+	s.executor.SetToolImages(images)
 	allowStatusBroadcasts(eb)
 
 	task := &db.ScheduledTask{
@@ -470,10 +473,10 @@ func (s *TaskExecutorSuite) TestStreamingOnThinkingAndToolResultBroadcasts() {
 		}
 		// Fires before and after the first turn both target the thread
 		req.OnThinking("pre-turn plan")
-		req.OnToolResult("toolu_x", "pre-out", false)
+		req.OnToolResult("toolu_x", "pre-out", false, []string{"c2hvdA=="})
 		req.OnTurn("Turn 1", agent.TurnRef{})
 		req.OnThinking("post-turn plan")
-		req.OnToolResult("toolu_y", "post-out", true)
+		req.OnToolResult("toolu_y", "post-out", true, nil)
 		return true
 	})).Return(&agent.AgentResponse{
 		Response: "Turn 1", SessionID: "sess-think-tr",
@@ -484,7 +487,7 @@ func (s *TaskExecutorSuite) TestStreamingOnThinkingAndToolResultBroadcasts() {
 	eb.On("BroadcastChannelCreated", "ch28", "thread-28").Once()
 	eb.On("BroadcastMessageCreated", "thread-28", mock.Anything).Maybe()
 	eb.On("BroadcastAgentThinking", "thread-28", events.AgentThinkingEventData{Text: "pre-turn plan"}).Once()
-	eb.On("BroadcastToolResult", "thread-28", events.ToolResultEventData{ToolUseID: "toolu_x", Output: "pre-out"}).Once()
+	eb.On("BroadcastToolResult", "thread-28", events.ToolResultEventData{ToolUseID: "toolu_x", Output: "pre-out", Images: []string{"shot.png"}}).Once()
 	eb.On("BroadcastAgentThinking", "thread-28", events.AgentThinkingEventData{Text: "post-turn plan"}).Once()
 	eb.On("BroadcastToolResult", "thread-28", events.ToolResultEventData{ToolUseID: "toolu_y", Output: "post-out", IsError: true}).Once()
 

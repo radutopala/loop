@@ -41,7 +41,7 @@ const resolveAskMock = vi.mocked(resolveAsk);
 const resolvePlanMock = vi.mocked(resolvePlan);
 const clipboardMock = vi.mocked(writeClipboard);
 
-type Result = { text: string; is_error: boolean; truncated: boolean };
+type Result = { text: string; is_error: boolean; truncated: boolean; images?: string[] };
 
 function msg(over: Partial<Message> = {}): Message {
   return {
@@ -188,6 +188,7 @@ describe("sameToolRun", () => {
     { name: "own result skipped no more", next: props({ skippedToolResultIDs: new Set() }), same: false },
     { name: "own result text changed", next: props({ resultsByToolUseID: new Map([["t1", res({ text: "new" })]]) }), same: false },
     { name: "own result errored", next: props({ resultsByToolUseID: new Map([["t1", res({ is_error: true })]]) }), same: false },
+    { name: "own result got images", next: props({ resultsByToolUseID: new Map([["t1", res({ images: ["a.png"] })]]) }), same: false },
     { name: "own result truncated", next: props({ resultsByToolUseID: new Map([["t1", res({ truncated: true })]]) }), same: false },
   ])("$name: same=$same", ({ next, same }) => {
     expect(sameToolRun(props(), next)).toBe(same);

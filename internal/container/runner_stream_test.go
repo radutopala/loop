@@ -609,7 +609,7 @@ func TestScanStreamJSONOnActivity(t *testing.T) {
 {"type":"result","result":"ok"}
 `
 		var results []string
-		cb := streamCallbacks{onToolResult: func(id, out string, _ bool) { results = append(results, id) }}
+		cb := streamCallbacks{onToolResult: func(id, out string, _ bool, _ []string) { results = append(results, id) }}
 		_, err := scanStreamJSON(strings.NewReader(input), cb)
 		require.NoError(t, err)
 		require.Equal(t, []string{"t1"}, results, "tool results still reach their listener")
@@ -1068,7 +1068,7 @@ func TestScanStreamJSONOnToolResult(t *testing.T) {
 		onToolUse: func(toolUseID, name, input string) {
 			tools = append(tools, toolUseID+":"+name)
 		},
-		onToolResult: func(toolUseID, output string, isError bool) {
+		onToolResult: func(toolUseID, output string, isError bool, _ []string) {
 			results = append(results, capturedResult{toolUseID, output, isError})
 		},
 	}
@@ -1085,7 +1085,7 @@ func TestScanStreamJSONOnToolResultIsError(t *testing.T) {
 `
 	var gotErr bool
 	cb := streamCallbacks{
-		onToolResult: func(toolUseID, output string, isError bool) {
+		onToolResult: func(toolUseID, output string, isError bool, _ []string) {
 			gotErr = isError
 		},
 	}
@@ -1101,7 +1101,7 @@ func TestScanStreamJSONToolResultTruncated(t *testing.T) {
 `
 	var output string
 	cb := streamCallbacks{
-		onToolResult: func(toolUseID, out string, isError bool) {
+		onToolResult: func(toolUseID, out string, isError bool, _ []string) {
 			output = out
 		},
 	}
@@ -1119,7 +1119,7 @@ func TestScanStreamJSONOversizedUserEventStillCompletes(t *testing.T) {
 `
 	var dispatched bool
 	cb := streamCallbacks{
-		onToolResult: func(string, string, bool) { dispatched = true },
+		onToolResult: func(string, string, bool, []string) { dispatched = true },
 	}
 	resp, err := scanStreamJSON(strings.NewReader(input), cb)
 	require.NoError(t, err)
@@ -1135,7 +1135,7 @@ func TestScanStreamJSONOversizedUserEventNoTrailingNewline(t *testing.T) {
 		strings.Repeat("z", userEventMaxBytes+1) + `"}]}}`
 	var dispatched bool
 	cb := streamCallbacks{
-		onToolResult: func(string, string, bool) { dispatched = true },
+		onToolResult: func(string, string, bool, []string) { dispatched = true },
 	}
 	resp, err := scanStreamJSON(strings.NewReader(input), cb)
 	require.NoError(t, err)
@@ -1151,7 +1151,7 @@ func TestScanStreamJSONUserMessageMalformed(t *testing.T) {
 `
 	var dispatched bool
 	cb := streamCallbacks{
-		onToolResult: func(string, string, bool) { dispatched = true },
+		onToolResult: func(string, string, bool, []string) { dispatched = true },
 	}
 	resp, err := scanStreamJSON(strings.NewReader(input), cb)
 	require.NoError(t, err)
@@ -1166,7 +1166,7 @@ func TestScanStreamJSONUserNonToolResultBlocksSkipped(t *testing.T) {
 `
 	var dispatched bool
 	cb := streamCallbacks{
-		onToolResult: func(string, string, bool) { dispatched = true },
+		onToolResult: func(string, string, bool, []string) { dispatched = true },
 	}
 	resp, err := scanStreamJSON(strings.NewReader(input), cb)
 	require.NoError(t, err)
@@ -1223,4 +1223,21 @@ func TestScanStreamJSONTurnRef(t *testing.T) {
 			require.Equal(t, []agent.TurnRef{tc.want}, refs)
 		})
 	}
+}
+
+func TestScanStreamJSONToolResultImages(t *testing.T) {
+	// A screenshot larger than any text result still comes through.
+	shot := strings.Repeat("A", 1024*1024)
+	input := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"Page"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + shot + `"}},{"type":"image","source":{"type":"url","url":"https://example.com/a.png"}}]}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"plain"}]}}
+{"type":"result","result":"OK","session_id":"s1","is_error":false}
+`
+	texts := map[string]string{}
+	images := map[string][]string{}
+	_, err := scanStreamJSON(strings.NewReader(input), streamCallbacks{
+		onToolResult: func(id, out string, _ bool, imgs []string) { texts[id], images[id] = out, imgs },
+	})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"t1": "Page", "t2": "plain"}, texts)
+	require.Equal(t, map[string][]string{"t1": {shot}, "t2": nil}, images)
 }

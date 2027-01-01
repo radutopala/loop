@@ -196,6 +196,10 @@ const (
 	MessageKindFork MessageKind = "fork"
 )
 
+// TagImages is the tag of a tool result's row that names the saved images it
+// carries, separated by commas.
+const TagImages = "images"
+
 // Message represents either a chat message or an agent event row. Agent event
 // rows (kind != "message") carry inline content captured from the docker
 // stream at run time; ToolName / IsError add the metadata that doesn't fit in

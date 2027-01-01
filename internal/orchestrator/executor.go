@@ -43,6 +43,7 @@ type TaskExecutor struct {
 	tasks            *taskRegistry
 	parker           cardParker
 	live             liveEnder
+	toolImages       ToolImages // keeps the images tools return; nil keeps none
 }
 
 // liveEnder ends a channel's live session. The Orchestrator implements it.
@@ -87,6 +88,11 @@ func (e *TaskExecutor) refreshConfig() time.Duration {
 // SetEventBroadcaster sets the event broadcaster for real-time updates.
 func (e *TaskExecutor) SetEventBroadcaster(eb events.Broadcaster) {
 	e.events = eb
+}
+
+// SetToolImages configures where the images tools return are kept.
+func (e *TaskExecutor) SetToolImages(t ToolImages) {
+	e.toolImages = t
 }
 
 // SetWorktreeCreator sets the worktree creator for tasks with worktree=true.
@@ -546,17 +552,19 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 			}, e.logger.Warn)
 			e.events.BroadcastAgentThinking(targetID, events.AgentThinkingEventData{Text: text, ContainerID: ctr.get()})
 		}
-		req.OnToolResult = func(toolUseID, output string, isError bool) {
+		req.OnToolResult = func(toolUseID, output string, isError bool, images []string) {
 			targetID := threadID
 			if targetID == "" {
 				targetID = task.ChannelID
 			}
+			names := saveToolImages(e.toolImages, targetID, images, e.logger)
 			storeAgentEvent(ctx, e.store, resolveTargetChatID(targetID), targetID, &db.Message{
 				ContainerID: ctr.get(),
 				Kind:        db.MessageKindToolResult,
 				ToolUseID:   toolUseID,
 				Content:     output,
 				IsError:     isError,
+				Tags:        imageTags(names),
 			}, e.logger.Warn)
 			if inputRaw, ok := pendingTaskCreates.LoadAndDelete(toolUseID); ok && !isError {
 				if list, ok := e.tasks.applyCreate(targetID, inputRaw.(string), output); ok {
@@ -573,6 +581,7 @@ func (e *TaskExecutor) ExecuteTask(ctx context.Context, task *db.ScheduledTask) 
 				ToolUseID:   toolUseID,
 				Output:      output,
 				IsError:     isError,
+				Images:      names,
 			})
 		}
 		activityTarget := func() string {

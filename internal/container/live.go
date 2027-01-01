@@ -955,9 +955,9 @@ func (r *DockerRunner) liveCallbacks(s *liveSession) streamCallbacks {
 				c.onToolUseRaw(id, name, raw)
 			}
 		},
-		onToolResult: func(id, out string, isErr bool) {
+		onToolResult: func(id, out string, isErr bool, images []string) {
 			if c := current(); c.onToolResult != nil {
-				c.onToolResult(id, out, isErr)
+				c.onToolResult(id, out, isErr, images)
 			}
 		},
 		onSuggestion: func(text string) {

@@ -73,7 +73,8 @@ Create a new terminal session. Detaches any currently attached session first.
   "target": "agent",
   "rows": 24,
   "cols": 80,
-  "open_mode": "fork"
+  "open_mode": "fork",
+  "terminal_id": "0123456789abcdef0123456789abcdef"
 }
 ```
 
@@ -87,6 +88,9 @@ Create a new terminal session. Detaches any currently attached session first.
 | `rows`         | uint     | no       | Initial terminal rows; applied via resize after creation |
 | `cols`         | uint     | no       | Initial terminal columns |
 | `open_mode`    | string   | no       | Agent session boot mode: `"resume"`, `"fork"`, `"fresh"`. Empty preserves legacy auto-fork heuristic. |
+| `terminal_id`  | string   | no       | ID the new session gets, picked by the client: 16 to 64 lowercase hex characters, otherwise `invalid_input`. Empty lets the server pick one |
+
+With a `terminal_id` the client knows the session before it's `created`. An `attach` or `close` naming a session that's still starting, on any connection, waits for it. So a pane left while its container starts is back in the same shell when you return, with whatever you typed there already run.
 
 **Agent target behavior:**
 - If `container_id` is empty and `channel_id` is provided, resolves the container via `ContainerFinder.FindContainerByChannel`.
@@ -133,6 +137,7 @@ Re-attach to an existing session. Provides ring buffer history replay.
 **Behavior:**
 - Detaches any currently attached session first.
 - Attaches only through the `target` manager, the agent one if `target` is empty. A host session needs `"target": "host"`; any other value is an `invalid_input` error.
+- A session still starting under its `terminal_id` is waited for.
 - On success, replays the ring buffer contents as binary output before streaming live output.
 
 ---
@@ -317,7 +322,7 @@ create ──> readLoop starts ──> fan-out to attached clients
 2. **Read loop:** Reads from the exec connection in 4096-byte chunks. Each chunk is written to the ring buffer and fanned out to all attached client channels (buffered, capacity 64). Slow consumers have output dropped with a warning log.
 3. **Attach:** Registers a new client channel on the session. The ring buffer contents are replayed immediately, followed by live output streaming.
 4. **Detach on WS close:** When the WebSocket disconnects, the session is detached (not stopped). The exec process and ring buffer continue running so the session can be reattached later.
-5. **Reattach:** A new WebSocket connection can attach to the same session ID. The ring buffer provides the scrollback history. The app keeps each pane's session ID in `sessionStorage`, so a reload reattaches too.
+5. **Reattach:** A new WebSocket connection can attach to the same session ID. The ring buffer provides the scrollback history. The app keeps each pane's session ID in `sessionStorage`, from the moment it asks for the session, so a reload reattaches too, and so does a pane left before its shell was ready.
 6. **Kill on explicit close:** Only `stop`, `close`, or `kill` messages terminate the exec process. `StopSession` closes the exec connection, closes all client channels, and removes the session from the manager. For a Docker session, `close` first kills every process in the shell's session inside the container, its background jobs included.
 7. **Reaping:** Every app window claims the sessions it holds, on tabs it isn't showing too, through [`POST /api/terminal/claims`](api.md#post-apiterminalclaims) once a minute. A session no client is attached to and no window has claimed for 5 minutes, one of a closed or crashed window say, is closed as `close` would close it. A session is never reaped while a client is attached, and a sweep gap far longer than a minute (the machine slept) counts every session as held.
 
@@ -381,7 +386,7 @@ When data larger than the buffer is written, only the last `size` bytes are kept
 
 ## Session Registry
 
-Sessions are stored in a `map[string]*Session` within the `Manager`, keyed by randomly generated 8-character hex IDs (4 random bytes).
+Sessions are stored in a `map[string]*Session` within the `Manager`, keyed by the `terminal_id` the client picked, or by a randomly generated 8-character hex ID (4 random bytes) when it named none.
 
 The `ManagerAdapter` bridges the internal `terminal.Manager` to the `api.TerminalManager` interface:
 

@@ -51,6 +51,7 @@ import (
 	"github.com/radutopala/loop/internal/review"
 	"github.com/radutopala/loop/internal/scheduler"
 	"github.com/radutopala/loop/internal/terminal"
+	"github.com/radutopala/loop/internal/toolimage"
 	"github.com/radutopala/loop/internal/tunnel"
 	"github.com/radutopala/loop/internal/types"
 	"github.com/radutopala/loop/internal/workflow"
@@ -691,6 +692,8 @@ func (a *app) serve() error {
 	agentReg := agentregistry.New()
 
 	executor := orchestrator.NewTaskExecutor(runner, chatBot, store, logger, cfg.ContainerTimeout, reloadConfig)
+	toolImages := toolimage.NewStore(filepath.Join(cfg.LoopDir, "tool-images"))
+	executor.SetToolImages(toolImages)
 	executor.SetWorktreeCreator(&worktree.Creator{
 		Sys: osutil.RealSystem{},
 		Run: worktree.ExecCommandRunner,
@@ -776,6 +779,7 @@ func (a *app) serve() error {
 	serverOpts := []api.Option{
 		api.WithGitHubLookup(ghClient),
 		api.WithGitLabLookup(glClient),
+		api.WithToolImages(toolImages),
 		api.WithTunnel(tunnel.NewManager(filepath.Join(cfg.LoopDir, "bin"), logger)),
 		api.WithReview(ghClient, review.NewStore(), &review.GitPR{Run: worktree.ExecCommandRunnerWithEnv(hostProxyEnv), Token: ghClient.TokenEnv}),
 		api.WithReviewAgent(&review.Runner{Agent: runner}, "", reviewPrompt),
@@ -1020,6 +1024,7 @@ func (a *app) serve() error {
 
 	orch := orchestrator.New(store, chatBot, runner, sched, logger, *cfg, reloadConfig)
 	orch.SetEventBroadcaster(eventsHub)
+	orch.SetToolImages(toolImages)
 	orch.SetWorkflowEngine(wfEngine)
 	executor.SetActiveRuns(orch.ActiveRunsMap())
 	executor.SetActiveTaskRuns(orch.ActiveTaskRunsMap())

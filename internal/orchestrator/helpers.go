@@ -3,6 +3,8 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -147,6 +149,40 @@ func storeAgentEvent(ctx context.Context, store db.Store, chatID int64, channelI
 	if err := store.InsertAgentEvent(ctx, evt); err != nil && logFn != nil {
 		logFn("inserting agent event", "error", err, "kind", evt.Kind, "channel_id", channelID)
 	}
+}
+
+// ToolImages keeps the images tools return, for the chat to show.
+type ToolImages interface {
+	// Save keeps a base64-encoded image of the channel and returns its name.
+	Save(channelID, data string) (string, error)
+	// Sweep deletes the images of channels that no longer exist.
+	Sweep(ctx context.Context, exists func(ctx context.Context, channelID string) (bool, error)) error
+}
+
+// saveToolImages saves a tool result's images and returns their names. One
+// that can't be saved is left out: the result still shows its text.
+func saveToolImages(store ToolImages, channelID string, images []string, logger *slog.Logger) []string {
+	if store == nil {
+		return nil
+	}
+	var names []string
+	for _, img := range images {
+		name, err := store.Save(channelID, img)
+		if err != nil {
+			logger.Warn("saving tool image", "error", err, "channel_id", channelID)
+			continue
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+// imageTags are the tags of a tool result's row with these images.
+func imageTags(names []string) map[string]string {
+	if len(names) == 0 {
+		return nil
+	}
+	return map[string]string{db.TagImages: strings.Join(names, ",")}
 }
 
 // runContainer is the container a run's agent runs in, as the runner

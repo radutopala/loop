@@ -116,6 +116,7 @@ type Orchestrator struct {
 	pluginBudgetMu    sync.Mutex            // makes counting a plugin's daily runs and queuing one a single step
 	pluginNotifier    PluginRunNotifier     // tells a plugin its run ended; nil skips it
 	pluginRunStore    PluginRunStore        // keeps plugin runs across restarts; nil keeps them in memory only
+	toolImages        ToolImages            // keeps the images tools return; nil keeps none
 	live              LiveRunner            // runs the channels' live sessions; nil disables them
 	livePublish       func(channelID, eventType string, data any)
 	liveSystem        func(channelID, subtype string, event json.RawMessage)

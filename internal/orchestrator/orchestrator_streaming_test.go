@@ -335,7 +335,7 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingAskUserQuestion() {
 		// The permission_prompt deny closes the tool_use; the run is
 		// cancelled only once this result has landed (so it persists in the
 		// session transcript before teardown).
-		req.OnToolResult("toolu_q", "denied: wait for the user", true)
+		req.OnToolResult("toolu_q", "denied: wait for the user", true, nil)
 		return true
 	})).Run(func(args mock.Arguments) {
 		capturedCtx = args.Get(0).(context.Context)
@@ -403,7 +403,7 @@ func (s *OrchestratorSuite) TestAskUserQuestionBroadcastOrder() {
 			return false
 		}
 		req.OnToolUse("toolu_q", "AskUserQuestion", askInput)
-		req.OnToolResult("toolu_q", "denied: wait for the user", true)
+		req.OnToolResult("toolu_q", "denied: wait for the user", true, nil)
 		return true
 	})).Return((*agent.AgentResponse)(nil), context.Canceled)
 
@@ -463,7 +463,7 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingReadOnlyNoCards() {
 			s.runner.On("Run", mock.Anything, mock.MatchedBy(func(req *agent.AgentRequest) bool {
 				req.ReadOnly = true
 				req.OnToolUse("toolu_1", tc.tool, tc.input)
-				req.OnToolResult("toolu_1", "No such tool available", true)
+				req.OnToolResult("toolu_1", "No such tool available", true, nil)
 				return true
 			})).Return(&agent.AgentResponse{Response: "done"}, nil)
 			s.bot.On("SendMessage", mock.Anything, mock.Anything).Return(nil).Maybe()
@@ -519,7 +519,7 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingExitPlanMode() {
 			return false
 		}
 		req.OnToolUse("toolu_p", "ExitPlanMode", exitInput)
-		req.OnToolResult("toolu_p", "denied: plan under review", true)
+		req.OnToolResult("toolu_p", "denied: plan under review", true, nil)
 		return true
 	})).Run(func(args mock.Arguments) {
 		capturedCtx = args.Get(0).(context.Context)
@@ -594,7 +594,7 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingExitPlanModeSelfInitiated(
 		}
 		req.OnSession("sess-plan")
 		req.OnToolUse("toolu_p", "ExitPlanMode", exitInput)
-		req.OnToolResult("toolu_p", "denied: plan under review", true)
+		req.OnToolResult("toolu_p", "denied: plan under review", true, nil)
 		return true
 	})).Run(func(args mock.Arguments) {
 		capturedCtx = args.Get(0).(context.Context)
@@ -657,7 +657,7 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingTaskCreate() {
 			return false
 		}
 		req.OnToolUse("toolu_t", "TaskCreate", taskInput)
-		req.OnToolResult("toolu_t", "Task #1 created successfully: Fix bug", false)
+		req.OnToolResult("toolu_t", "Task #1 created successfully: Fix bug", false, nil)
 		req.OnTurn("done", agent.TurnRef{})
 		return true
 	})).Return(&agent.AgentResponse{Response: "done", SessionID: "sess-task"}, nil)
@@ -861,6 +861,9 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingOnCompactingPersistsRow() 
 func (s *OrchestratorSuite) TestHandleMessageStreamingOnThinkingAndToolResultBroadcasts() {
 	eb := new(MockEventBroadcaster)
 	s.orch.SetEventBroadcaster(eb)
+	images := new(mockToolImages)
+	images.On("Save", "ch1", "c2hvdA==").Return("shot.png", nil).Once()
+	s.orch.SetToolImages(images)
 
 	msg := &bot.IncomingMessage{
 		ChannelID:    "ch1",
@@ -887,8 +890,8 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingOnThinkingAndToolResultBro
 			return false
 		}
 		req.OnThinking("planning a step")
-		req.OnToolResult("toolu_q", "ok-output", false)
-		req.OnToolResult("toolu_e", "boom", true)
+		req.OnToolResult("toolu_q", "ok-output", false, []string{"c2hvdA=="})
+		req.OnToolResult("toolu_e", "boom", true, nil)
 		req.OnTurn("done", agent.TurnRef{})
 		return true
 	})).Return(&agent.AgentResponse{
@@ -907,11 +910,15 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingOnThinkingAndToolResultBro
 	eb.On("BroadcastMessageCreated", "ch1", mock.Anything).Return()
 	eb.On("BroadcastAgentStatus", "ch1", mock.Anything).Return()
 	eb.On("BroadcastAgentThinking", "ch1", events.AgentThinkingEventData{Text: "planning a step"}).Once()
-	eb.On("BroadcastToolResult", "ch1", events.ToolResultEventData{ToolUseID: "toolu_q", Output: "ok-output"}).Once()
+	eb.On("BroadcastToolResult", "ch1", events.ToolResultEventData{ToolUseID: "toolu_q", Output: "ok-output", Images: []string{"shot.png"}}).Once()
 	eb.On("BroadcastToolResult", "ch1", events.ToolResultEventData{ToolUseID: "toolu_e", Output: "boom", IsError: true}).Once()
 
 	s.orch.HandleMessage(s.ctx, msg)
 
+	images.AssertExpectations(s.T())
+	s.store.AssertCalled(s.T(), "InsertAgentEvent", mock.Anything, mock.MatchedBy(func(m *db.Message) bool {
+		return m.ToolUseID == "toolu_q" && m.Tags[db.TagImages] == "shot.png"
+	}))
 	eb.AssertNumberOfCalls(s.T(), "BroadcastAgentThinking", 1)
 	eb.AssertNumberOfCalls(s.T(), "BroadcastToolResult", 2)
 	eb.AssertExpectations(s.T())

@@ -1549,7 +1549,11 @@ export const WorkspaceLayout = forwardRef<WorkspaceLayoutRef, WorkspaceLayoutPro
           );
         case "docker-shell":
           return (
-            <div key={`layout-docker-shell-${channelId}-${leaf.id}`} style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", backgroundColor: colors.sidebar }}>
+            <div
+              key={`layout-docker-shell-${channelId}-${leaf.id}`}
+              data-testid="docker-shell-pane"
+              style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", backgroundColor: colors.sidebar }}
+            >
               <Terminal
                 channelId={channelId}
                 target="agent"

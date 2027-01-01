@@ -46,7 +46,7 @@ export function useTerminalWs({
   const getTerminalSizeRef = useRef(getTerminalSize);
   getTerminalSizeRef.current = getTerminalSize;
 
-  const { sessionIdRef, setSessionId, killedRef, handleOpen, markKilled, getStartTime } = useSessionPersistence(
+  const { sessionIdRef, setSessionId, killedRef, createMessage, handleOpen, markKilled, getStartTime } = useSessionPersistence(
     channelId,
     target,
     getTerminalSizeRef,
@@ -69,23 +69,9 @@ export function useTerminalWs({
   const onSessionFailed = useCallback(() => {
     if (channelId && !killedRef.current && !retriedRef.current) {
       retriedRef.current = true;
-      const size = getTerminalSizeRef.current?.();
-      sendRef.current(
-        JSON.stringify({
-          type: "create",
-          channel_id: channelId,
-          target,
-          ...(target === "agent" && instanceId ? { agent_id: instanceId, leaf_id: instanceId } : {}),
-          ...(claudeSessionId ? { session_id: claudeSessionId } : {}),
-          ...(newSession ? { new_session: true } : {}),
-          ...(openMode ? { open_mode: openMode } : {}),
-          ...(rootIndex ? { root_index: rootIndex } : {}),
-          ...(cmd && cmd.length > 0 ? { cmd } : {}),
-          ...size,
-        }),
-      );
+      sendRef.current(createMessage());
     }
-  }, [channelId, target, instanceId, claudeSessionId, newSession, openMode, rootIndex, cmd, killedRef]);
+  }, [channelId, createMessage, killedRef]);
 
   /** When a session is confirmed, send the current terminal dimensions.
    *  This handles the race where xterm wasn't ready when the create message was sent. */
@@ -152,22 +138,8 @@ export function useTerminalWs({
   const sendCreate = useCallback(() => {
     if (!channelId) return;
     killedRef.current = false;
-    const size = getTerminalSizeRef.current?.();
-    send(
-      JSON.stringify({
-        type: "create",
-        channel_id: channelId,
-        target,
-        ...(target === "agent" && instanceId ? { agent_id: instanceId, leaf_id: instanceId } : {}),
-        ...(claudeSessionId ? { session_id: claudeSessionId } : {}),
-        ...(newSession ? { new_session: true } : {}),
-        ...(openMode ? { open_mode: openMode } : {}),
-        ...(rootIndex ? { root_index: rootIndex } : {}),
-        ...(cmd && cmd.length > 0 ? { cmd } : {}),
-        ...size,
-      }),
-    );
-  }, [channelId, target, instanceId, claudeSessionId, newSession, openMode, rootIndex, cmd, send, killedRef]);
+    send(createMessage());
+  }, [channelId, createMessage, send, killedRef]);
 
   /** Close: stop the exec session but keep the container alive.
    *  Does NOT set killedRef — only explicit Kill should prevent auto-create. */

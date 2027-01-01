@@ -78,6 +78,25 @@ func (s *AdapterSuite) TestCreateSessionWithEnvError() {
 	require.Error(s.T(), err)
 }
 
+func (s *AdapterSuite) TestCreateSessionAs() {
+	s.mock.execID = "exec-1"
+	s.mock.conn = newFakeConn()
+
+	output, _, done, err := s.adapter.CreateSessionAs(context.Background(), "picked", "container-1", nil, []string{"K=V"})
+	require.NoError(s.T(), err)
+	require.NotNil(s.T(), output)
+	require.NotNil(s.T(), done)
+	require.Equal(s.T(), []string{"K=V"}, s.mock.envSeen)
+	require.Equal(s.T(), map[string]bool{"picked": true}, s.adapter.Sessions())
+
+	// The ID is taken until the session is stopped.
+	_, _, _, err = s.adapter.CreateSessionAs(context.Background(), "picked", "container-1", nil, nil)
+	require.ErrorIs(s.T(), err, ErrSessionExists)
+
+	_, err = s.adapter.StopSession("picked")
+	require.NoError(s.T(), err)
+}
+
 func (s *AdapterSuite) TestAttachSession() {
 	s.mock.execID = "exec-1"
 	s.mock.conn = newFakeConn()

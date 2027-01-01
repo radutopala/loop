@@ -125,14 +125,35 @@ describe("useSessionPersistence", () => {
     expect(heldSessionIds()).toEqual([]);
   });
 
+  it("attaches to a shell still starting when its pane was left", async () => {
+    const storage = fakeStorage();
+    const { useSessionPersistence, heldSessionIds, takeStoredSession } = await load(storage);
+    const left = renderHook(() => useSessionPersistence("ch", "host", undefined, "pane-1"));
+    const first = fakeWs();
+    left.result.current.handleOpen(first.ws);
+    const id = (first.sent[0] as { terminal_id: string }).terminal_id;
+    left.unmount();
+
+    // Held meanwhile, so the server doesn't close it, and after a reload too.
+    expect(heldSessionIds()).toEqual([id]);
+    expect(JSON.parse(storage.data.get(KEY)!)).toEqual({ ids: [["ch:host:pane-1", id]], starts: [] });
+
+    const { result } = renderHook(() => useSessionPersistence("ch", "host", undefined, "pane-1"));
+    const second = fakeWs();
+    result.current.handleOpen(second.ws);
+    expect(second.sent).toEqual([{ type: "attach", session_id: id, target: "host", channel_id: "ch" }]);
+    expect(takeStoredSession("ch", "host", "pane-1")).toBe(id);
+  });
+
   it("sends a plain create for a host pane, and nothing once killed", async () => {
     const { useSessionPersistence } = await load(fakeStorage());
     const { result } = renderHook(() => useSessionPersistence("ch", "host", undefined, "pane-1", undefined, false, []));
     const first = fakeWs();
     result.current.handleOpen(first.ws);
-    expect(first.sent).toEqual([{ type: "create", channel_id: "ch", target: "host" }]);
+    expect(first.sent).toEqual([{ type: "create", terminal_id: expect.stringMatching(/^[0-9a-f]{32}$/), channel_id: "ch", target: "host" }]);
 
     result.current.markKilled();
+    result.current.setSessionId(null);
     expect(result.current.killedRef.current).toBe(true);
     const second = fakeWs();
     result.current.handleOpen(second.ws);
@@ -144,7 +165,7 @@ describe("useSessionPersistence", () => {
     const { result } = renderHook(() => useSessionPersistence("ch", "agent", { current: () => null }));
     const { ws, sent } = fakeWs();
     result.current.handleOpen(ws);
-    expect(sent).toEqual([{ type: "create", channel_id: "ch", target: "agent" }]);
+    expect(sent).toEqual([{ type: "create", terminal_id: expect.stringMatching(/^[0-9a-f]{32}$/), channel_id: "ch", target: "agent" }]);
   });
 
   it("reattaches to the session a reload left behind and claims it", async () => {

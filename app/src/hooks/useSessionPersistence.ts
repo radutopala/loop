@@ -46,6 +46,12 @@ function sessionKey(channelId: string, target: TerminalTarget, instanceId?: stri
   return instanceId ? `${base}:${instanceId}` : base;
 }
 
+/** A random session ID. getRandomValues, unlike randomUUID, also works on a
+ *  page served over plain http. */
+function newTerminalId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Removes and returns the session stored for a terminal pane, so a pane
  *  that isn't mounted can still have its session closed. */
 export function takeStoredSession(channelId: string, target: TerminalTarget, instanceId?: string): string | null {
@@ -125,6 +131,34 @@ export function useSessionPersistence(
     killedRef.current = true;
   }, []);
 
+  /** Builds the message that starts the pane's session. The session's ID is
+   *  picked and kept here, not taken from the server's reply, so a pane left
+   *  while its shell still starts attaches to that shell when it's back. */
+  const createMessage = useCallback((): string => {
+    // A pane resuming a picked Claude session ends it on disconnect, so
+    // there's nothing to come back to.
+    let terminalId: string | null = null;
+    if (key && !claudeSessionId) {
+      terminalId = newTerminalId();
+      sessionIdRef.current = terminalId;
+      sessionsByChannel.set(key, terminalId);
+      saveSessions();
+    }
+    return JSON.stringify({
+      type: "create",
+      channel_id: channelId,
+      target,
+      ...(terminalId ? { terminal_id: terminalId } : {}),
+      ...(target === "agent" && instanceId ? { agent_id: instanceId, leaf_id: instanceId } : {}),
+      ...(claudeSessionId ? { session_id: claudeSessionId } : {}),
+      ...(newSession ? { new_session: true } : {}),
+      ...(openMode ? { open_mode: openMode } : {}),
+      ...(rootIndex ? { root_index: rootIndex } : {}),
+      ...(cmd && cmd.length > 0 ? { cmd } : {}),
+      ...getTerminalSizeRef?.current?.(),
+    });
+  }, [key, channelId, target, instanceId, claudeSessionId, newSession, openMode, rootIndex, cmd, getTerminalSizeRef]);
+
   /** Sends the correct handshake message when the WebSocket opens. */
   const handleOpen = useCallback(
     (ws: WebSocket) => {
@@ -139,25 +173,11 @@ export function useSessionPersistence(
           }),
         );
       } else if (channelId && !killedRef.current) {
-        const size = getTerminalSizeRef?.current?.();
-        ws.send(
-          JSON.stringify({
-            type: "create",
-            channel_id: channelId,
-            target,
-            ...(target === "agent" && instanceId ? { agent_id: instanceId, leaf_id: instanceId } : {}),
-            ...(claudeSessionId ? { session_id: claudeSessionId } : {}),
-            ...(newSession ? { new_session: true } : {}),
-            ...(openMode ? { open_mode: openMode } : {}),
-            ...(rootIndex ? { root_index: rootIndex } : {}),
-            ...(cmd && cmd.length > 0 ? { cmd } : {}),
-            ...size,
-          }),
-        );
+        ws.send(createMessage());
       }
     },
-    [channelId, target, instanceId, claudeSessionId, newSession, openMode, rootIndex, cmd, getTerminalSizeRef],
+    [channelId, target, instanceId, createMessage],
   );
 
-  return { sessionIdRef, killedRef, setSessionId, handleOpen, markKilled, getStartTime };
+  return { sessionIdRef, killedRef, setSessionId, createMessage, handleOpen, markKilled, getStartTime };
 }
