@@ -1257,6 +1257,7 @@ List the channel's interleaved timeline — chat messages plus persisted agent e
 | `items[].tool_name`      | string   | Present on `tool_use` rows |
 | `items[].tool_input`     | string   | Present on `tool_use` rows; serialised tool input (truncated to 8 KiB inline) |
 | `items[].is_error`       | bool     | Present on `tool_result` rows; `true` when the tool failed |
+| `items[].images`         | string[] | Present on `tool_result` rows that carry images: the names [`/tool-images/{name}`](#get-apichannelsidtool-imagesname) takes |
 | `items[].trigger_msg_id` | string   | The `msg_id` of the user message whose agent run produced this row. Present on bot replies and agent events (`thinking`, `tool_use`, `tool_result`, `compacting`). Empty/omitted on user messages and pre-feature rows. The FE uses it to group events under their triggering message, surviving out-of-order processing of priority-bumped messages. |
 | `next_cursor`            | object\|null | `{position, id}` to fetch the next page; `null` when there are no more rows |
 
@@ -1268,6 +1269,16 @@ List the channel's interleaved timeline — chat messages plus persisted agent e
 - Live `agent.thinking` / `tool.use` / `tool.result` SSE events fire alongside row inserts, so the desktop app can render them in real time and refetch the head of the timeline on run completion.
 
 **Errors:** `400` if cursor params are negative or non-numeric. `501` if the timeline service is not configured.
+
+---
+
+### `GET /api/channels/{id}/tool-images/{name}`
+
+An image a tool returned in the channel, by the name a `tool_result`'s `images` gives.
+
+**Response (200):** the image (`image/png`, `image/jpeg`, `image/gif` or `image/webp`). A name always stands for the same content, so it can be cached for good.
+
+**Errors:** `404` if there is no such image; the oldest are deleted once a channel's pass 200 MB. `501` if tool images are not configured.
 
 ---
 

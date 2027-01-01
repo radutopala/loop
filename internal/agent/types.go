@@ -111,8 +111,9 @@ type AgentRequest struct {
 	OnThinking func(text string) `json:"-"`
 	// OnToolResult is called for each tool_result block emitted on a "user"
 	// stream-json line. output is already truncated by the runner; isError
-	// reflects the upstream is_error flag.
-	OnToolResult func(toolUseID, output string, isError bool) `json:"-"`
+	// reflects the upstream is_error flag, and images are the base64-encoded
+	// images the result carries.
+	OnToolResult func(toolUseID, output string, isError bool, images []string) `json:"-"`
 	// OnSession is called with the session the run writes to, as soon as an
 	// assistant event reports it and again whenever it changes. A forked run
 	// writes to a new session before it has said anything, and a run stopped

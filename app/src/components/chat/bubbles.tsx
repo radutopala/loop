@@ -20,7 +20,9 @@ import { canForkMessage } from "./forkMessage";
 import { LearnTurnButton } from "./LearnTurnButton";
 import { MessageOrigin } from "./MessageOrigin";
 import { MarkdownContent } from "./markdown";
+import type { ToolResult } from "./pairToolResults";
 import { agentIdOf, SubagentPeekButton } from "./SubagentPeek";
+import { ToolImages } from "./ToolImages";
 import { formatMessageTimestamp } from "./timestamps";
 import { useCurrentDay } from "./useCurrentDay";
 
@@ -93,7 +95,7 @@ export function CompactingMarker() {
 
 type ToolRunBlockProps = {
   items: TimelineItem[];
-  resultsByToolUseID: Map<string, { text: string; is_error: boolean; truncated: boolean }>;
+  resultsByToolUseID: Map<string, ToolResult>;
   skippedToolResultIDs: Set<string>;
   isActive: boolean;
 };
@@ -112,7 +114,7 @@ export function sameToolRun(prev: ToolRunBlockProps, next: ToolRunBlockProps): b
     if (prev.skippedToolResultIDs.has(id) !== next.skippedToolResultIDs.has(id)) return false;
     const a = prev.resultsByToolUseID.get(id);
     const b = next.resultsByToolUseID.get(id);
-    if (a?.text !== b?.text || a?.is_error !== b?.is_error || a?.truncated !== b?.truncated) return false;
+    if (a?.text !== b?.text || a?.is_error !== b?.is_error || a?.truncated !== b?.truncated || a?.images?.join() !== b?.images?.join()) return false;
   }
   return true;
 }
@@ -624,7 +626,10 @@ export function CompletionSummary({ info }: { info: { duration_ms?: number; num_
   );
 }
 
-export function ToolActivityIndicator({ toolName, input, result }: { toolName: string; input?: string; result?: { text: string; is_error: boolean; truncated: boolean } }) {
+/** The line Claude Code adds to an image result, naming the image's file. */
+const IMAGE_SOURCE_LINE = /^\[Image: source: .*\]$/gm;
+
+export function ToolActivityIndicator({ toolName, input, result }: { toolName: string; input?: string; result?: ToolResult }) {
   const { colors } = useTheme();
   const channelId = useContext(ChannelContext);
   const activityStyle = buildActivityStyle(colors);
@@ -638,7 +643,11 @@ export function ToolActivityIndicator({ toolName, input, result }: { toolName: s
   // ran is hidden.
   const canExpandInput = !isPathTool && safeInput.length > 80;
   const truncated = canExpandInput ? safeInput.slice(0, 80) + "..." : safeInput;
-  const fullText = result?.text ?? "";
+  const images = result?.images ?? [];
+  const [goneImages, setGoneImages] = useState(0);
+  const text = result?.text ?? "";
+  // The images stand in for the line naming their file, unless one is gone.
+  const fullText = images.length > 0 && goneImages === 0 ? text.replace(IMAGE_SOURCE_LINE, "").trim() : text;
   const previewText = fullText.length > 120 ? fullText.slice(0, 120) + "..." : fullText;
   const hasResult = fullText !== "";
   const canExpand = fullText.length > 120;
@@ -701,6 +710,7 @@ export function ToolActivityIndicator({ toolName, input, result }: { toolName: s
           <CopyButton text={fullText} visible={hovered} style={{ marginTop: 1 }} />
         </div>
       )}
+      {images.length > 0 && <ToolImages channelId={channelId} names={images} onGone={() => setGoneImages((n) => n + 1)} />}
     </div>
   );
 }
@@ -1300,7 +1310,7 @@ export function ExitPlanCard({ plan, channelId, setMode, onSent }: { plan: ExitP
   );
 }
 
-export function renderTimelineItem(it: TimelineItem, resultsByToolUseID: Map<string, { text: string; is_error: boolean; truncated: boolean }>, skippedToolResultIDs: Set<string>): React.ReactNode {
+export function renderTimelineItem(it: TimelineItem, resultsByToolUseID: Map<string, ToolResult>, skippedToolResultIDs: Set<string>): React.ReactNode {
   const node = renderTimelineEvent(it, resultsByToolUseID, skippedToolResultIDs);
   if (!node || !it.container_id) return node;
   // The paths an event shows are looked up in the container it ran in.
@@ -1311,7 +1321,7 @@ export function renderTimelineItem(it: TimelineItem, resultsByToolUseID: Map<str
   );
 }
 
-function renderTimelineEvent(it: TimelineItem, resultsByToolUseID: Map<string, { text: string; is_error: boolean; truncated: boolean }>, skippedToolResultIDs: Set<string>): React.ReactNode {
+function renderTimelineEvent(it: TimelineItem, resultsByToolUseID: Map<string, ToolResult>, skippedToolResultIDs: Set<string>): React.ReactNode {
   if (it.kind === "thinking") {
     return <ThinkingBubble key={`t-${it.id}`} text={it.text} truncated={it.truncated ?? false} />;
   }
@@ -1324,7 +1334,7 @@ function renderTimelineEvent(it: TimelineItem, resultsByToolUseID: Map<string, {
   }
   if (it.kind === "tool_result") {
     if (it.tool_use_id && skippedToolResultIDs.has(it.tool_use_id)) return null;
-    return <ToolActivityIndicator key={`tr-${it.id}`} toolName="result" input="" result={{ text: it.text, is_error: it.is_error ?? false, truncated: it.truncated ?? false }} />;
+    return <ToolActivityIndicator key={`tr-${it.id}`} toolName="result" input="" result={{ text: it.text, is_error: it.is_error ?? false, truncated: it.truncated ?? false, images: it.images }} />;
   }
   if (it.kind === "compacting") {
     return <CompactingMarker key={`c-${it.id}`} />;

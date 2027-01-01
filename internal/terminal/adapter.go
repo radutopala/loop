@@ -40,6 +40,16 @@ func (a *ManagerAdapter) CreateSessionWithEnv(ctx context.Context, containerID s
 	return s.ID(), output, history, s.Done(), nil
 }
 
+// CreateSessionAs is CreateSessionWithEnv with an ID the caller picked.
+func (a *ManagerAdapter) CreateSessionAs(ctx context.Context, sessionID, containerID string, cmd, env []string) (<-chan []byte, []byte, <-chan struct{}, error) {
+	s, err := a.mgr.CreateSessionAs(ctx, sessionID, containerID, cmd, env)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	output, history := s.Attach()
+	return output, history, s.Done(), nil
+}
+
 // AttachSession re-attaches to an existing session.
 func (a *ManagerAdapter) AttachSession(sessionID string) (<-chan []byte, []byte, <-chan struct{}, error) {
 	s, err := a.mgr.GetSession(sessionID)

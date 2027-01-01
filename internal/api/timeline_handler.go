@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/radutopala/loop/internal/db"
 )
@@ -18,17 +19,19 @@ const timelineInlineCap = 8 * 1024
 // kinds; empty for user messages and pre-feature rows. The FE groups items
 // by this id to keep reply chains intact when messages process out of order.
 type timelineItem struct {
-	Kind         string           `json:"kind"`
-	Position     int64            `json:"position"`
-	ID           int64            `json:"id"`
-	Data         *messageResponse `json:"data,omitempty"`        // kind == "message"
-	Text         string           `json:"text,omitempty"`        // thinking, tool_result
-	Truncated    bool             `json:"truncated,omitempty"`   // thinking, tool_result
-	ToolUseID    string           `json:"tool_use_id,omitempty"` // tool_use, tool_result
-	ToolName     string           `json:"tool_name,omitempty"`   // tool_use
-	ToolInput    string           `json:"tool_input,omitempty"`  // tool_use
-	IsError      bool             `json:"is_error,omitempty"`    // tool_result
-	TriggerMsgID string           `json:"trigger_msg_id,omitempty"`
+	Kind      string           `json:"kind"`
+	Position  int64            `json:"position"`
+	ID        int64            `json:"id"`
+	Data      *messageResponse `json:"data,omitempty"`        // kind == "message"
+	Text      string           `json:"text,omitempty"`        // thinking, tool_result
+	Truncated bool             `json:"truncated,omitempty"`   // thinking, tool_result
+	ToolUseID string           `json:"tool_use_id,omitempty"` // tool_use, tool_result
+	ToolName  string           `json:"tool_name,omitempty"`   // tool_use
+	ToolInput string           `json:"tool_input,omitempty"`  // tool_use
+	IsError   bool             `json:"is_error,omitempty"`    // tool_result
+	// Images name, for a tool_result, the saved images it carries.
+	Images       []string `json:"images,omitempty"`
+	TriggerMsgID string   `json:"trigger_msg_id,omitempty"`
 	// ContainerID is the container the run that wrote the row ran in.
 	ContainerID string `json:"container_id,omitempty"`
 	// SessionID is, for a rewind, the session the channel held before it;
@@ -116,6 +119,9 @@ func buildTimelineItem(m *db.Message) timelineItem {
 		return base
 	case db.MessageKindToolResult:
 		base.Kind = "tool_result"
+		if names := m.Tags[db.TagImages]; names != "" {
+			base.Images = strings.Split(names, ",")
+		}
 		base.ToolUseID = m.ToolUseID
 		base.IsError = m.IsError
 		base.Text, base.Truncated = capInline(m.Content)

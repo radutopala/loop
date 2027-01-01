@@ -3,11 +3,14 @@
 package component
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/url"
 	"os"
@@ -114,6 +117,7 @@ func registerBackendSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^the global config history should start with sources "([^"]*)"$`, tc.assertConfigHistoryStartsWith)
 	ctx.Step(`^I write "([^"]*)" to the global loop file "([^"]*)" outside Loop$`, tc.writeGlobalLoopFile)
 	ctx.Step(`^I delete the global loop file "([^"]*)" outside Loop$`, tc.deleteGlobalLoopFile)
+	ctx.Step(`^the channel has a saved tool image "([^"]*)"$`, tc.saveToolImage)
 	ctx.Step(`^I remember the newest revision of the global loop file "([^"]*)" as "([^"]*)"$`, tc.rememberNewestLoopFileRevision)
 	ctx.Step(`^the global loop file "([^"]*)" history should be missing$`, tc.assertLoopFileHistoryMissing)
 	ctx.Step(`^the global loop file "([^"]*)" should contain "([^"]*)"$`, tc.assertGlobalLoopFileContains)
@@ -2080,6 +2084,23 @@ func (tc *TestContext) writeGlobalLoopFile(content, file string) error {
 		return err
 	}
 	return os.WriteFile(path, []byte(content+"\n"), 0o644)
+}
+
+// saveToolImage puts an image where the daemon keeps those the channel's tools
+// returned.
+func (tc *TestContext) saveToolImage(name string) error {
+	path, err := tc.globalLoopFile(filepath.Join("tool-images", "c-"+tc.ChannelID, name))
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 640, 400))); err != nil {
+		return err
+	}
+	return os.WriteFile(path, buf.Bytes(), 0o600)
 }
 
 func (tc *TestContext) deleteGlobalLoopFile(file string) error {

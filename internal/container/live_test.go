@@ -313,7 +313,7 @@ func (s *RunnerSuite) TestLiveSessionTurns() {
 	req.OnThinking = func(text string) { record("thinking %s", text) }
 	req.OnToolUse = func(id, name, _ string) { record("tool %s %s", id, name) }
 	req.OnToolUseRaw = func(id, _, raw string) { record("raw %s %s", id, raw) }
-	req.OnToolResult = func(id, out string, isErr bool) { record("result %s %s %v", id, out, isErr) }
+	req.OnToolResult = func(id, out string, isErr bool, _ []string) { record("result %s %s %v", id, out, isErr) }
 	req.OnActivity = func(activity, detail string) { record("activity %s=%s", activity, detail) }
 	req.OnBackgroundTasks = func(tasks []agent.BackgroundTask) {
 		record("activity background_tasks=%s", agent.BackgroundSummary(tasks))

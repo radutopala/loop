@@ -279,7 +279,24 @@ func (m *Manager) CreateSession(ctx context.Context, containerID string, cmd []s
 // (e.g. terminal panes stamping LOOP_TERMINAL_LEAF for approval-source
 // attribution) should rely on this contract.
 func (m *Manager) CreateSessionWithEnv(ctx context.Context, containerID string, cmd, env []string) (*Session, error) {
-	sessionID := generateID(m.randRead)
+	return m.createSession(ctx, generateID(m.randRead), containerID, cmd, env)
+}
+
+// ErrSessionExists is returned when a session is created with the ID of
+// one that exists.
+var ErrSessionExists = errors.New("session already exists")
+
+// CreateSessionAs is CreateSessionWithEnv with an ID the caller picked, so
+// it knows the session before it has started. The ID becomes part of a file
+// name and a shell command: callers must check it's plain.
+func (m *Manager) CreateSessionAs(ctx context.Context, sessionID, containerID string, cmd, env []string) (*Session, error) {
+	if _, err := m.GetSession(sessionID); err == nil {
+		return nil, ErrSessionExists
+	}
+	return m.createSession(ctx, sessionID, containerID, cmd, env)
+}
+
+func (m *Manager) createSession(ctx context.Context, sessionID, containerID string, cmd, env []string) (*Session, error) {
 	pidFile := fmt.Sprintf("%s/.loop-exec-%s.pid", pidFileDir, sessionID)
 
 	// When the client supports PID-file tracking (container-based), wrap

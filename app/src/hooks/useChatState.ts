@@ -361,7 +361,7 @@ export function useChatState(channelId: string | null, initialRunningBot?: boole
       }
       if (event.type === "tool.result") {
         const data = event.data as ToolResultData;
-        appendLiveToolResult(data.tool_use_id, data.output, data.is_error ?? false, processingMsgIdRef.current ?? undefined, data.container_id);
+        appendLiveToolResult(data.tool_use_id, data.output, data.is_error ?? false, processingMsgIdRef.current ?? undefined, data.container_id, data.images);
         // The tool may have made files its own call, or earlier ones, name.
         revalidateMissing(event.channel_id);
         return;

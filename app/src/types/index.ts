@@ -139,7 +139,7 @@ export type TimelineItem =
   | { kind: "message"; position: number; id: number; data: Message; trigger_msg_id?: string; container_id?: string }
   | { kind: "thinking"; position: number; id: number; text: string; truncated?: boolean; trigger_msg_id?: string; container_id?: string }
   | { kind: "tool_use"; position: number; id: number; tool_use_id: string; tool_name: string; tool_input: string; truncated?: boolean; trigger_msg_id?: string; container_id?: string }
-  | { kind: "tool_result"; position: number; id: number; tool_use_id: string; text: string; is_error?: boolean; truncated?: boolean; trigger_msg_id?: string; container_id?: string }
+  | { kind: "tool_result"; position: number; id: number; tool_use_id: string; text: string; is_error?: boolean; truncated?: boolean; images?: string[]; trigger_msg_id?: string; container_id?: string }
   | { kind: "compacting"; position: number; id: number; trigger_msg_id?: string; container_id?: string }
   | { kind: "rewind"; position: number; id: number; text: string; session_id?: string; trigger_msg_id?: string; container_id?: string }
   | { kind: "fork"; position: number; id: number; session_id?: string; tags?: Record<string, string>; trigger_msg_id?: string; container_id?: string };
@@ -237,6 +237,8 @@ export interface ToolResultData {
   tool_use_id?: string;
   output: string;
   is_error?: boolean;
+  // Names of the saved images the result carries.
+  images?: string[];
   // The container the run's agent runs in.
   container_id?: string;
 }

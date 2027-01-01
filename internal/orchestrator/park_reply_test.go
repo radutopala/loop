@@ -299,7 +299,7 @@ func (s *OrchestratorSuite) TestHandleMessageStreamingParkSendsCard() {
 					return false
 				}
 				req.OnToolUse("toolu_x", tc.tool, tc.input)
-				req.OnToolResult("toolu_x", "denied", true)
+				req.OnToolResult("toolu_x", "denied", true, nil)
 				return true
 			})).Return((*agent.AgentResponse)(nil), context.Canceled)
 

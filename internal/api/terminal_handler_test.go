@@ -55,6 +55,14 @@ func (m *MockTerminalManager) CreateSessionWithEnv(ctx context.Context, containe
 	return args.String(0), outCh, history, doneCh, args.Error(4)
 }
 
+func (m *MockTerminalManager) CreateSessionAs(ctx context.Context, sessionID, containerID string, cmd, env []string) (<-chan []byte, []byte, <-chan struct{}, error) {
+	args := m.Called(ctx, sessionID, containerID, cmd, env)
+	if err := args.Error(1); err != nil {
+		return nil, nil, nil, err
+	}
+	return args.Get(0).(<-chan []byte), nil, make(chan struct{}), nil
+}
+
 func (m *MockTerminalManager) AttachSession(sessionID string) (<-chan []byte, []byte, <-chan struct{}, error) {
 	args := m.Called(sessionID)
 	var outCh <-chan []byte

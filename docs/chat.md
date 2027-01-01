@@ -274,6 +274,8 @@ When the agent invokes a tool (`tool.use` event), an indicator is appended to th
 
 When the matching `tool.result` event arrives (paired by `tool_use_id`), the indicator collapses into a `tool_use` + `tool_result` pair rendered together — the result is shown as a dimmed second line beneath the tool call, itself click-expandable past 120 chars. Tool calls and their results are persisted as timeline rows, so reloading the channel replays them in chain order alongside the surrounding messages.
 
+**Images:** the images a tool returns, such as a browser screenshot or an image file the agent reads, show as thumbnails beneath the call; click one to see it larger, and press Esc or click again to close it. The daemon keeps them in `~/.loop/tool-images`, up to 200 MB per channel, deleting the oldest past that, and deletes a channel's with the channel. An image that is gone leaves the result's text. Results from before Loop kept images show their text only, as do a subagent's in its pane.
+
 **Copy buttons:** hovering the indicator fades in a small square-on-square copy button at the end of the command line and another at the result — each copies the raw text to the clipboard and briefly flips to a check.
 
 ### Thinking Bubble

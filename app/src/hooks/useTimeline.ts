@@ -26,7 +26,7 @@ interface UseTimelineResult {
   appendLiveMessage: (msg: Message) => void;
   appendLiveThinking: (text: string, triggerMsgId?: string, containerId?: string) => void;
   appendLiveToolUse: (toolUseID: string | undefined, toolName: string, input: string, triggerMsgId?: string, containerId?: string) => void;
-  appendLiveToolResult: (toolUseID: string | undefined, output: string, isError: boolean, triggerMsgId?: string, containerId?: string) => void;
+  appendLiveToolResult: (toolUseID: string | undefined, output: string, isError: boolean, triggerMsgId?: string, containerId?: string, images?: string[]) => void;
   appendLiveCompacting: (triggerMsgId?: string) => void;
   // Mutators for chat-row events that already affected DB state.
   markProcessed: (msgIds: string[]) => void;
@@ -177,7 +177,7 @@ export function useTimeline(channelId: string | null, cache: TimelineCache = las
   );
 
   const appendLiveToolResult = useCallback(
-    (toolUseID: string | undefined, output: string, isError: boolean, triggerMsgId?: string, containerId?: string) => {
+    (toolUseID: string | undefined, output: string, isError: boolean, triggerMsgId?: string, containerId?: string, images?: string[]) => {
       setLiveTail((prev) => [
         ...prev,
         {
@@ -187,6 +187,7 @@ export function useTimeline(channelId: string | null, cache: TimelineCache = las
           tool_use_id: toolUseID ?? "",
           text: output,
           is_error: isError,
+          images,
           trigger_msg_id: triggerMsgId,
           container_id: containerId,
         },

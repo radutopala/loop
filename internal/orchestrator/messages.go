@@ -779,13 +779,15 @@ func (o *Orchestrator) executeAgentRun(ctx context.Context, msg *bot.IncomingMes
 			}, o.logger.Warn)
 			o.events.BroadcastAgentThinking(msg.ChannelID, events.AgentThinkingEventData{Text: text, ContainerID: ctr.get()})
 		}
-		req.OnToolResult = func(toolUseID, output string, isError bool) {
+		req.OnToolResult = func(toolUseID, output string, isError bool, images []string) {
+			names := saveToolImages(o.toolImages, msg.ChannelID, images, o.logger)
 			storeAgentEvent(ctx, o.store, chatID, msg.ChannelID, &db.Message{
 				ContainerID:  ctr.get(),
 				Kind:         db.MessageKindToolResult,
 				ToolUseID:    toolUseID,
 				Content:      output,
 				IsError:      isError,
+				Tags:         imageTags(names),
 				TriggerMsgID: o.turnTrigger(msg),
 			}, o.logger.Warn)
 			if inputRaw, ok := pendingTaskCreates.LoadAndDelete(toolUseID); ok && !isError {
@@ -803,6 +805,7 @@ func (o *Orchestrator) executeAgentRun(ctx context.Context, msg *bot.IncomingMes
 				ToolUseID:   toolUseID,
 				Output:      output,
 				IsError:     isError,
+				Images:      names,
 			})
 		}
 		req.OnActivity = func(activity, detail string) {

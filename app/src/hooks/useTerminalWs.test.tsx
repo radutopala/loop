@@ -15,6 +15,8 @@ vi.mock("../api/terminal", () => ({ claimTerminalSessions: vi.fn(() => Promise.r
 
 type Options = Parameters<typeof useTerminalWs>[0];
 
+const TERMINAL_ID = expect.stringMatching(/^[0-9a-f]{32}$/);
+
 // Session ids outlive a hook (they're kept per pane across remounts), so
 // each test gets channels of its own.
 let seq = 0;
@@ -120,6 +122,9 @@ describe("useTerminalWs", () => {
     const { ws, sent, result } = setup();
     act(() => ws().open());
     act(() => result.current.sendKill());
+    // The session still starting is named, then there's none left to name.
+    expect(sent().at(-1)).toEqual({ type: "stop", session_id: sent()[0].terminal_id });
+    act(() => result.current.sendKill());
     expect(sent().at(-1)).toEqual({ type: "stop" });
   });
 
@@ -139,7 +144,7 @@ describe("useTerminalWs", () => {
     act(() => ws().open());
     act(() => result.current.sendKill());
     act(() => result.current.sendCreate());
-    expect(sent().at(-1)).toEqual({ type: "create", channel_id: ch, target: "agent", cols: 10, rows: 5 });
+    expect(sent().at(-1)).toEqual({ type: "create", terminal_id: TERMINAL_ID, channel_id: ch, target: "agent", cols: 10, rows: 5 });
   });
 
   it("creates nothing without a channel", () => {
@@ -150,7 +155,7 @@ describe("useTerminalWs", () => {
 
   it.each<[string, Partial<Options>, object]>([
     ["an agent instance", { target: "agent", instanceId: "i1" }, { agent_id: "i1", leaf_id: "i1" }],
-    ["a resumed claude session", { claudeSessionId: "cs" }, { session_id: "cs" }],
+    ["a resumed claude session", { claudeSessionId: "cs" }, { session_id: "cs", terminal_id: undefined }],
     ["a new session", { newSession: true }, { new_session: true }],
     ["an open mode", { openMode: "fork" }, { open_mode: "fork" }],
     ["a workspace root", { target: "shell" as TerminalTarget, rootIndex: 2 }, { root_index: 2, target: "shell" }],
@@ -160,7 +165,7 @@ describe("useTerminalWs", () => {
     const { ws, sent, result } = setup({ channelId: ch, ...opts });
     act(() => ws().open());
     act(() => result.current.sendCreate());
-    expect(sent().at(-1)).toEqual({ type: "create", channel_id: ch, target: "agent", ...want });
+    expect(sent().at(-1)).toEqual({ type: "create", terminal_id: TERMINAL_ID, channel_id: ch, target: "agent", ...want });
   });
 
   it.each<[string, Partial<Options>]>([
@@ -172,7 +177,7 @@ describe("useTerminalWs", () => {
     const { ws, sent, result } = setup({ channelId: ch, ...opts });
     act(() => ws().open());
     act(() => result.current.sendCreate());
-    expect(Object.keys(sent().at(-1)).sort()).toEqual(["channel_id", "target", "type"]);
+    expect(Object.keys(sent().at(-1)).sort()).toEqual(["channel_id", "target", "terminal_id", "type"]);
   });
 
   it("retries a failed attach once with a create carrying the pane's options", () => {
@@ -218,7 +223,7 @@ describe("useTerminalWs", () => {
     const { ws, sent, receive } = setup({ channelId: ch, target: "shell" as TerminalTarget, instanceId: "i1", cmd: [] });
     act(() => ws().open());
     receive({ type: "error", message: "gone", error_code: "session_gone" });
-    expect(sent().at(-1)).toEqual({ type: "create", channel_id: ch, target: "shell" });
+    expect(sent().at(-1)).toEqual({ type: "create", terminal_id: TERMINAL_ID, channel_id: ch, target: "shell" });
   });
 
   it("doesn't retry once the channel is gone", () => {

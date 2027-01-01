@@ -350,6 +350,7 @@ A tool call finished. Pairs with the prior `tool.use` event by `tool_use_id`. Mi
 | `tool_use_id` | string | Pairs this event with the originating `tool.use` event (and with the persisted timeline rows). |
 | `output`      | string | Tool output, already truncated at 8 KiB by the runner. |
 | `is_error`    | bool   | `true` when the tool reported a failure. |
+| `images`      | string[] | Names of the images the result carries, for [`GET /api/channels/{id}/tool-images/{name}`](api.md#get-apichannelsidtool-imagesname). Omitted when there are none. |
 
 ---
 

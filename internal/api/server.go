@@ -155,11 +155,12 @@ type serverSystem interface {
 // service aliases &Server.serverDeps, giving services an explicit, narrow
 // dependency contract instead of a back-pointer to the whole server.
 type serverDeps struct {
-	store     ChannelLister
-	eventsHub *EventsHub
-	loopDir   string
-	logger    *slog.Logger
-	sys       serverSystem
+	store      ChannelLister
+	eventsHub  *EventsHub
+	loopDir    string
+	toolImages ToolImageReader // the images tools returned; nil serves none
+	logger     *slog.Logger
+	sys        serverSystem
 	// workspace resolves dir_path/channel_id to workspace directories;
 	// configs answers layered-config questions. Value types so a zero
 	// Server (test literals) keeps the pre-extraction default behavior.
@@ -212,6 +213,7 @@ type Server struct {
 	lspSessions             map[string]int // shell container id → editor language servers running in it, under shellMu
 	reviewStarting          sync.Map       // channel id → struct{} while handleReviewStart runs
 	termClaims              terminalClaims // when the app last held each terminal session
+	termStarts              terminalStarts // terminal sessions still being created
 	activeChatLister        ActiveChatLister
 	branchPoller            *BranchPoller
 	msgHandler              IncomingMessageHandler
@@ -773,6 +775,7 @@ func (s *Server) registerSystemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/channels/{id}/audit", s.handleListAuditFiles)
 	mux.HandleFunc("DELETE /api/channels/{id}/audit/{date}", s.handleDeleteAuditFile)
 	mux.HandleFunc("GET /api/channels/{id}/timeline", s.handleTimeline)
+	mux.HandleFunc("GET /api/channels/{id}/tool-images/{name}", s.handleToolImage)
 	mux.HandleFunc("POST /api/browser/action", s.browser.handleBrowserAction)
 	mux.HandleFunc("POST /api/browser/mode", s.browser.handleBrowserMode)
 	mux.HandleFunc("POST /api/browser/profile/reset", s.browser.handleBrowserProfileReset)

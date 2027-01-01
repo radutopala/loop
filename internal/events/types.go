@@ -220,6 +220,9 @@ type ToolResultEventData struct {
 	ToolUseID string `json:"tool_use_id,omitempty"`
 	Output    string `json:"output"`
 	IsError   bool   `json:"is_error,omitempty"`
+	// Images name the saved images the result carries, which
+	// GET /api/channels/{id}/tool-images/{name} returns.
+	Images []string `json:"images,omitempty"`
 	// ContainerID is the container the run's agent runs in: a path in this
 	// event names a file there.
 	ContainerID string `json:"container_id,omitempty"`

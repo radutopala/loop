@@ -297,6 +297,9 @@ func (s *TaskExecutorSuite) TestStreamingFinalSentWhenDifferent() {
 func (s *TaskExecutorSuite) TestStreamingThreadCreationFailsFallsBack() {
 	eb := new(MockEventBroadcaster)
 	s.executor.SetEventBroadcaster(eb)
+	images := new(mockToolImages)
+	images.On("Save", "ch12", "c2hvdA==").Return("shot.png", nil).Once()
+	s.executor.SetToolImages(images)
 
 	task := &db.ScheduledTask{
 		ID:        12,
@@ -314,7 +317,8 @@ func (s *TaskExecutorSuite) TestStreamingThreadCreationFailsFallsBack() {
 	s.bot.On("CreateSimpleThread", s.ctx, "ch12", "task #12 (`0 * * * *`) fallback task", "").Return("", errors.New("thread error")).Once()
 	for _, kind := range []db.MessageKind{db.MessageKindToolUse, db.MessageKindThinking, db.MessageKindToolResult, db.MessageKindCompacting} {
 		s.store.On("InsertAgentEvent", mock.Anything, mock.MatchedBy(func(m *db.Message) bool {
-			return m.ChannelID == "ch12" && m.ChatID == 120 && m.Kind == kind && m.ContainerID == "ctr-12"
+			return m.ChannelID == "ch12" && m.ChatID == 120 && m.Kind == kind && m.ContainerID == "ctr-12" &&
+				(m.Tags[db.TagImages] == "shot.png") == (kind == db.MessageKindToolResult)
 		})).Return(nil).Once()
 	}
 
@@ -325,7 +329,7 @@ func (s *TaskExecutorSuite) TestStreamingThreadCreationFailsFallsBack() {
 		req.OnContainer("ctr-12")
 		req.OnToolUse("toolu_f", "Read", "/x")
 		req.OnThinking("plan")
-		req.OnToolResult("toolu_f", "contents", false)
+		req.OnToolResult("toolu_f", "contents", false, []string{"c2hvdA=="})
 		req.OnActivity("compacting", "")
 		req.OnTurn("Turn 1", agent.TurnRef{})
 		req.OnTurn("Turn 2", agent.TurnRef{})
@@ -351,7 +355,7 @@ func (s *TaskExecutorSuite) TestStreamingThreadCreationFailsFallsBack() {
 	})).Twice()
 	eb.On("BroadcastToolUse", "ch12", mock.Anything).Once()
 	eb.On("BroadcastAgentThinking", "ch12", events.AgentThinkingEventData{Text: "plan", ContainerID: "ctr-12"}).Once()
-	eb.On("BroadcastToolResult", "ch12", events.ToolResultEventData{ToolUseID: "toolu_f", Output: "contents", ContainerID: "ctr-12"}).Once()
+	eb.On("BroadcastToolResult", "ch12", events.ToolResultEventData{ToolUseID: "toolu_f", Output: "contents", ContainerID: "ctr-12", Images: []string{"shot.png"}}).Once()
 	eb.On("BroadcastAgentActivity", "ch12", events.AgentActivityEventData{Activity: "compacting"}).Once()
 	eb.On("BroadcastMessageCreated", "ch12", mock.MatchedBy(func(d events.MessageEventData) bool {
 		return d.IsBot && d.ContainerID == "ctr-12"

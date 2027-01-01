@@ -281,7 +281,7 @@ type streamCallbacks struct {
 	// that set changes.
 	onBackgroundTasks func(tasks []agent.BackgroundTask)
 	onThinking        func(text string)
-	onToolResult      func(toolUseID, output string, isError bool)
+	onToolResult      func(toolUseID, output string, isError bool, images []string)
 	onSession         func(sessionID string)
 	// onTurnStart is called when a turn starts (a "system" "init" event),
 	// before any of the turn's other events.
@@ -336,10 +336,10 @@ func requestCallbacks(req *agent.AgentRequest) streamCallbacks {
 }
 
 // userEventMaxBytes caps the size of "user" stream-json lines we will fully
-// read. Above this we drain the line (without buffering it) — this protects
-// against multi-MB screenshot tool_results. Below it, we parse the line so
-// non-image tool_result blocks (Read/Bash/Grep output) reach the chat.
-const userEventMaxBytes = 256 * 1024
+// read. Above this we drain the line (without buffering it), so one runaway
+// result can't exhaust memory. It leaves room for screenshots, which take
+// several MB and reach the chat with the rest of the result.
+const userEventMaxBytes = 32 * 1024 * 1024
 
 // toolResultMaxInline caps the live tool_result output we forward over SSE
 // and persist via OnToolResult. Anything above is truncated at this boundary;
@@ -400,7 +400,8 @@ func replayedPrompt(line []byte) (string, bool) {
 
 // parseToolResultContent extracts the textual body of a tool_result content
 // field. The field is polymorphic: a plain string OR an array of {type, text}
-// or {type, image} blocks. Image blocks are dropped; text blocks are joined.
+// or {type, image} blocks. Text blocks are joined; image blocks are left to
+// toolResultImages.
 func parseToolResultContent(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
@@ -428,6 +429,28 @@ func parseToolResultContent(raw json.RawMessage) string {
 	return sb.String()
 }
 
+// toolResultImages returns the base64-encoded images of a tool_result content
+// field.
+func toolResultImages(raw json.RawMessage) []string {
+	var blocks []struct {
+		Type   string `json:"type"`
+		Source struct {
+			Type string `json:"type"`
+			Data string `json:"data"`
+		} `json:"source"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return nil
+	}
+	var images []string
+	for _, b := range blocks {
+		if b.Type == "image" && b.Source.Type == "base64" {
+			images = append(images, b.Source.Data)
+		}
+	}
+	return images
+}
+
 // truncateInline trims s to maxBytes and reports whether it was truncated.
 func truncateInline(s string, maxBytes int) (string, bool) {
 	if len(s) <= maxBytes {
@@ -439,7 +462,7 @@ func truncateInline(s string, maxBytes int) (string, bool) {
 // readLineOrSkip reads a line from the buffered reader. For "user" events
 // (tool results), it caps the buffered bytes at userEventMaxBytes — over the
 // cap, the rest of the line is drained without buffering and the function
-// returns nil (typically a screenshot). Under the cap, the full line is
+// returns nil. Under the cap, the full line is
 // returned so callers can dispatch tool_result blocks live. Non-user lines
 // are returned in full.
 func readLineOrSkip(br *bufio.Reader) ([]byte, error) {
@@ -791,7 +814,7 @@ func (st *streamState) dispatch(line []byte, cb streamCallbacks) *claudeResponse
 			st.noteOutputPath(body, cb)
 			if cb.onToolResult != nil {
 				out, _ := truncateInline(body, toolResultMaxInline)
-				cb.onToolResult(blk.ToolUseID, out, blk.IsError)
+				cb.onToolResult(blk.ToolUseID, out, blk.IsError, toolResultImages(blk.Content))
 			}
 		}
 	case "system":

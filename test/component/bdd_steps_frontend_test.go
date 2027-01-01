@@ -274,6 +274,7 @@ func registerFrontendSteps(ctx *godog.ScenarioContext, tc *TestContext) {
 	ctx.Step(`^I type "([^"]*)" into "([^"]*)"$`, tc.typeInto)
 	ctx.Step(`^I type "([^"]*)" into the agent terminal$`, tc.typeIntoAgentTerminal)
 	ctx.Step(`^I submit the agent terminal$`, tc.submitAgentTerminal)
+	ctx.Step(`^I run "([^"]*)" in the Docker Shell pane$`, tc.runInDockerShell)
 	ctx.Step(`^I paste an image into "([^"]*)"$`, tc.pasteImageIntoSelector)
 	ctx.Step(`^I paste an image into the agent terminal$`, tc.pasteImageIntoAgentTerminal)
 	ctx.Step(`^I clear and type "([^"]*)" into "([^"]*)"$`, tc.clearAndTypeInto)
@@ -819,6 +820,20 @@ func (tc *TestContext) typeIntoAgentTerminal(text string) error {
 	if err := tc.clickAgentTerminalToFocus(); err != nil {
 		return fmt.Errorf("type into agent terminal: %w", err)
 	}
+	return tc.typeChars(text)
+}
+
+// runInDockerShell types a command into the Docker Shell pane and presses
+// Enter. It doesn't wait for the shell to be up.
+func (tc *TestContext) runInDockerShell(command string) error {
+	if err := tc.clickTerminalToFocus("docker-shell-pane"); err != nil {
+		return fmt.Errorf("run in Docker shell: %w", err)
+	}
+	return tc.typeChars(command + "\r")
+}
+
+// typeChars types text into the focused element, a character at a time.
+func (tc *TestContext) typeChars(text string) error {
 	return chromedp.Run(tc.chromeTab.ctx, chromedp.ActionFunc(func(ctx context.Context) error {
 		for _, r := range text {
 			// CDP "char" events deliver one character through the keypress/input
@@ -899,27 +914,32 @@ func (tc *TestContext) pasteImageIntoAgentTerminal() error {
 }
 
 func (tc *TestContext) clickAgentTerminalToFocus() error {
+	return tc.clickTerminalToFocus("docker-agent-pane")
+}
+
+// clickTerminalToFocus clicks the terminal in the pane with that test ID.
+func (tc *TestContext) clickTerminalToFocus(paneTestID string) error {
+	scope := fmt.Sprintf("[data-testid='%s'] ", paneTestID)
 	var box struct {
 		X  float64 `json:"x"`
 		Y  float64 `json:"y"`
 		OK bool    `json:"ok"`
 	}
-	rectJS := `(() => {
-		const pane = document.querySelector('[data-testid="docker-agent-pane"]');
-		if (!pane) return null;
-		const el = pane.querySelector('.xterm-screen') || pane.querySelector('.xterm');
+	rectJS := fmt.Sprintf(`(() => {
+		const scope = %q;
+		const el = document.querySelector(scope + '.xterm-screen') || document.querySelector(scope + '.xterm');
 		if (!el) return null;
 		const r = el.getBoundingClientRect();
 		return { x: r.left + r.width / 2, y: r.top + r.height / 2, ok: true };
-	})()`
+	})()`, scope)
 	if err := chromedp.Run(tc.chromeTab.ctx,
-		chromedp.Poll(`!!document.querySelector('[data-testid="docker-agent-pane"] .xterm-helper-textarea')`, nil, chromedp.WithPollingTimeout(20*time.Second)),
+		chromedp.Poll(fmt.Sprintf(`!!document.querySelector(%q)`, scope+".xterm-helper-textarea"), nil, chromedp.WithPollingTimeout(20*time.Second)),
 		chromedp.Evaluate(rectJS, &box),
 	); err != nil {
 		return err
 	}
 	if !box.OK {
-		return fmt.Errorf("docker-agent pane xterm not found")
+		return fmt.Errorf("%s terminal not found", paneTestID)
 	}
 	return chromedp.Run(tc.chromeTab.ctx,
 		chromedp.MouseClickXY(box.X, box.Y),

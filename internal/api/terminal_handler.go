@@ -63,6 +63,8 @@ const (
 type TerminalManager interface {
 	CreateSession(ctx context.Context, containerID string, cmd []string) (sessionID string, output <-chan []byte, history []byte, done <-chan struct{}, err error)
 	CreateSessionWithEnv(ctx context.Context, containerID string, cmd, env []string) (sessionID string, output <-chan []byte, history []byte, done <-chan struct{}, err error)
+	// CreateSessionAs is CreateSessionWithEnv with an ID the caller picked.
+	CreateSessionAs(ctx context.Context, sessionID, containerID string, cmd, env []string) (output <-chan []byte, history []byte, done <-chan struct{}, err error)
 	AttachSession(sessionID string) (output <-chan []byte, history []byte, done <-chan struct{}, err error)
 	DetachSession(sessionID string, output <-chan []byte) error
 	SendInput(sessionID string, data []byte) error
@@ -88,14 +90,19 @@ type wsControlMessage struct {
 	// present on a create message it is stamped onto the exec as the
 	// LOOP_TERMINAL_LEAF env var so the in-container dockerproxy can
 	// attribute approval prompts back to this specific pane.
-	LeafID     string   `json:"leaf_id,omitempty"`
-	Cmd        []string `json:"cmd,omitempty"`
-	SessionID  string   `json:"session_id,omitempty"`
-	Data       string   `json:"data,omitempty"` // base64-encoded input
-	Rows       uint     `json:"rows,omitempty"`
-	Cols       uint     `json:"cols,omitempty"`
-	Target     string   `json:"target,omitempty"` // "host", "chat" or "agent" (default)
-	NewSession bool     `json:"new_session,omitempty"`
+	LeafID    string   `json:"leaf_id,omitempty"`
+	Cmd       []string `json:"cmd,omitempty"`
+	SessionID string   `json:"session_id,omitempty"`
+	// TerminalID is the ID a create gives its terminal session, picked by
+	// the client so it can attach to or close the session even if it left
+	// before the "created" reply. SessionID can't carry it: on a create
+	// that's the Claude session to resume. Empty lets the server pick.
+	TerminalID string `json:"terminal_id,omitempty"`
+	Data       string `json:"data,omitempty"` // base64-encoded input
+	Rows       uint   `json:"rows,omitempty"`
+	Cols       uint   `json:"cols,omitempty"`
+	Target     string `json:"target,omitempty"` // "host", "chat" or "agent" (default)
+	NewSession bool   `json:"new_session,omitempty"`
 	// OpenMode explicitly selects how an agent terminal boots Claude relative
 	// to the channel's stored session:
 	//   "resume" — continue the channel session in place (no fork).
@@ -202,6 +209,9 @@ type terminalWSConn struct {
 	relaunchAgentID   string
 
 	delays terminalDelays
+
+	// starts are the sessions still being created, on any connection.
+	starts *terminalStarts
 }
 
 // terminalDelays are how long a pane waits before it acts on its output.
@@ -250,6 +260,7 @@ func newTerminalWSConn(conn *websocket.Conn, manager TerminalManager, hostManage
 		delays:            delays,
 		logger:            logger,
 		stopCh:            make(chan struct{}),
+		starts:            &terminalStarts{},
 	}
 }
 
@@ -654,7 +665,7 @@ func (t *terminalWSConn) handleCreateHost(ctx context.Context, msg wsControlMess
 
 	t.detachCurrent()
 
-	sid, output, history, done, err := t.hostManager.CreateSessionWithEnv(ctx, dirPath, nil, t.shellHistoryEnv(msg.ChannelID))
+	sid, output, history, done, err := createSession(ctx, t.hostManager, msg.TerminalID, dirPath, nil, t.shellHistoryEnv(msg.ChannelID))
 	if err != nil {
 		t.sendError(err.Error(), wsErrCodeSessionFailed)
 		return
@@ -669,7 +680,30 @@ func (t *terminalWSConn) handleCreateHost(ctx context.Context, msg wsControlMess
 	}
 }
 
+// createSession creates a session under the ID the client picked, or under
+// one the manager picks when it named none.
+func createSession(ctx context.Context, mgr TerminalManager, terminalID, containerID string, cmd, env []string) (string, <-chan []byte, []byte, <-chan struct{}, error) {
+	if terminalID == "" {
+		return mgr.CreateSessionWithEnv(ctx, containerID, cmd, env)
+	}
+	output, history, done, err := mgr.CreateSessionAs(ctx, terminalID, containerID, cmd, env)
+	return terminalID, output, history, done, err
+}
+
 func (t *terminalWSConn) handleCreate(ctx context.Context, msg wsControlMessage) {
+	if msg.TerminalID != "" {
+		if !terminalIDRe.MatchString(msg.TerminalID) {
+			t.sendError("invalid terminal_id", wsErrCodeInvalidInput)
+			return
+		}
+		started, ok := t.starts.begin(msg.TerminalID)
+		if !ok {
+			t.sendError("terminal_id is already starting", wsErrCodeInvalidInput)
+			return
+		}
+		defer started()
+	}
+
 	switch msg.Target {
 	case "host":
 		t.handleCreateHost(ctx, msg)
@@ -757,9 +791,12 @@ func (t *terminalWSConn) handleCreate(ctx context.Context, msg wsControlMessage)
 	var history []byte
 	var done <-chan struct{}
 	var err error
-	if msg.LeafID != "" {
-		env := []string{"LOOP_TERMINAL_LEAF=" + msg.LeafID}
-		sid, output, history, done, err = t.manager.CreateSessionWithEnv(ctx, msg.ContainerID, msg.Cmd, env)
+	if msg.LeafID != "" || msg.TerminalID != "" {
+		var env []string
+		if msg.LeafID != "" {
+			env = []string{"LOOP_TERMINAL_LEAF=" + msg.LeafID}
+		}
+		sid, output, history, done, err = createSession(ctx, t.manager, msg.TerminalID, msg.ContainerID, msg.Cmd, env)
 	} else {
 		sid, output, history, done, err = t.manager.CreateSession(ctx, msg.ContainerID, msg.Cmd)
 	}
@@ -870,7 +907,7 @@ func (t *terminalWSConn) handleCreateChat(ctx context.Context, msg wsControlMess
 	// The mark keeps the agent from being told of the user's own denied
 	// requests (see agentgate.DenialNote).
 	env := []string{"LOOP_TERMINAL_LEAF=" + agentgate.ChatShellLeaf}
-	sid, output, history, done, err := t.manager.CreateSessionWithEnv(ctx, containerID, cmd, env)
+	sid, output, history, done, err := createSession(ctx, t.manager, msg.TerminalID, containerID, cmd, env)
 	if err != nil {
 		t.sendError(err.Error(), wsErrCodeSessionFailed)
 		return
@@ -926,6 +963,7 @@ func (t *terminalWSConn) handleAttach(msg wsControlMessage) {
 		t.sendError("no terminal manager for target "+target, wsErrCodeSessionFailed)
 		return
 	}
+	t.starts.wait(msg.SessionID)
 	output, history, done, err := mgr.AttachSession(msg.SessionID)
 	if err != nil {
 		code := wsErrCodeSessionFailed
@@ -1047,6 +1085,7 @@ func (t *terminalWSConn) handleClose(msg wsControlMessage) {
 		t.sendError("terminal not configured", wsErrCodeSessionFailed)
 		return
 	}
+	t.starts.wait(sid)
 	// Stopping only drops the attach stream, and the shell would run on in
 	// the container, where a later pane reclaims it.
 	if !isHost {
@@ -1175,6 +1214,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 
 	tc := newTerminalWSConn(conn, s.termManager, s.hostTermManager, s.containerRegistry, s.cmdBuilder, s.store, s.loopDir, s.termDelays, s.logger)
+	tc.starts = &s.termStarts
 	tc.rootDirs = s.allDirPaths
 	tc.mkdirAll = s.sys.MkdirAll
 	tc.historyEnv = s.hostHistoryEnv

@@ -1,6 +1,6 @@
 import type { TimelineItem } from "../../types";
 
-export type ToolResult = { text: string; is_error: boolean; truncated: boolean };
+export type ToolResult = { text: string; is_error: boolean; truncated: boolean; images?: string[] };
 
 /** pairToolResults pairs each tool_use with its tool_result by
  *  tool_use_id, so the two render as one pill with its output: the results
@@ -11,7 +11,7 @@ export function pairToolResults(items: TimelineItem[]): { resultsByToolUseID: Ma
   const results = new Map<string, ToolResult>();
   for (const it of items) {
     if (it.kind === "tool_result" && it.tool_use_id) {
-      results.set(it.tool_use_id, { text: it.text, is_error: it.is_error ?? false, truncated: it.truncated ?? false });
+      results.set(it.tool_use_id, { text: it.text, is_error: it.is_error ?? false, truncated: it.truncated ?? false, images: it.images });
     }
   }
   const skipped = new Set<string>();

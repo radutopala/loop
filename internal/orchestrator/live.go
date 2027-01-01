@@ -99,9 +99,30 @@ func (o *Orchestrator) EndLiveSession(channelID, reason string) error {
 	return o.live.StopLive(channelID, reason)
 }
 
+// SetToolImages configures where the images tools return are kept.
+func (o *Orchestrator) SetToolImages(t ToolImages) {
+	o.toolImages = t
+}
+
+// sweepToolImages deletes the saved images of channels that no longer exist.
+func (o *Orchestrator) sweepToolImages(ctx context.Context) {
+	if o.toolImages == nil {
+		return
+	}
+	err := o.toolImages.Sweep(ctx, func(ctx context.Context, channelID string) (bool, error) {
+		channel, err := o.store.GetChannel(ctx, channelID)
+		return channel != nil, err
+	})
+	if err != nil {
+		o.logger.Warn("deleting tool images", "error", err)
+	}
+}
+
 // SweepLiveSessions ends the live sessions of channels that no longer
-// exist, after a channel or thread was deleted.
+// exist, after a channel or thread was deleted, and deletes their saved
+// images.
 func (o *Orchestrator) SweepLiveSessions(ctx context.Context) {
+	o.sweepToolImages(ctx)
 	if o.live == nil {
 		return
 	}

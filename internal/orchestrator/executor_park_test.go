@@ -108,7 +108,7 @@ func (s *TaskExecutorSuite) TestTaskRunParksOnCard() {
 					req.OnSession(tc.session)
 				}
 				req.OnToolUse("toolu_1", tc.tool, tc.input)
-				req.OnToolResult("toolu_1", "denied", true)
+				req.OnToolResult("toolu_1", "denied", true, nil)
 				cancelled = ctx.Err()
 			}).Return(nil, context.Canceled)
 

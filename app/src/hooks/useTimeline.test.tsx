@@ -122,14 +122,14 @@ describe("useTimeline", () => {
         result.current.appendLiveThinking("hmm", "u1", "c1");
         result.current.appendLiveToolUse("tu1", "Bash", "ls", "u1", "c1");
         result.current.appendLiveToolUse(undefined, "Read", "f");
-        result.current.appendLiveToolResult("tu1", "out", false, "u1", "c1");
+        result.current.appendLiveToolResult("tu1", "out", false, "u1", "c1", ["a.png"]);
         result.current.appendLiveToolResult(undefined, "err", true);
       });
       expect(result.current.liveTail).toEqual([
         { kind: "thinking", position: 0, id: -1, text: "hmm", truncated: false, trigger_msg_id: "u1", container_id: "c1" },
         { kind: "tool_use", position: 0, id: -2, tool_use_id: "tu1", tool_name: "Bash", tool_input: "ls", trigger_msg_id: "u1", container_id: "c1" },
         { kind: "tool_use", position: 0, id: -3, tool_use_id: "", tool_name: "Read", tool_input: "f", trigger_msg_id: undefined },
-        { kind: "tool_result", position: 0, id: -4, tool_use_id: "tu1", text: "out", is_error: false, trigger_msg_id: "u1", container_id: "c1" },
+        { kind: "tool_result", position: 0, id: -4, tool_use_id: "tu1", text: "out", is_error: false, images: ["a.png"], trigger_msg_id: "u1", container_id: "c1" },
         { kind: "tool_result", position: 0, id: -5, tool_use_id: "", text: "err", is_error: true, trigger_msg_id: undefined },
       ]);
     });

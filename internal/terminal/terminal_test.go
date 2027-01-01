@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/mock"
@@ -742,39 +743,47 @@ func (s *TerminalSuite) TestIdleTimeout() {
 }
 
 func (s *TerminalSuite) TestIdleTimeoutResetOnOutput() {
-	client := new(mockExecClient)
-	pr, pw := io.Pipe()
-	conn := &mockConn{r: pr, w: io.Discard}
+	// On a simulated clock, so a busy machine can't fire the timer early.
+	synctest.Test(s.T(), func(t *testing.T) {
+		client := new(mockExecClient)
+		pr, pw := io.Pipe()
+		defer pw.Close()
+		conn := &mockConn{r: pr, w: io.Discard}
 
-	client.On("ExecCreate", mock.Anything, "ctr-1", mock.Anything, true).Return("exec-1", nil)
-	client.On("ExecAttach", mock.Anything, "exec-1").Return(conn, nil)
+		client.On("ExecCreate", mock.Anything, "ctr-1", mock.Anything, true).Return("exec-1", nil)
+		client.On("ExecAttach", mock.Anything, "exec-1").Return(conn, nil)
 
-	mgr := NewManager(client, testLogger)
-	mgr.SetIdleTimeout(200 * time.Millisecond)
+		mgr := NewManager(client, testLogger)
+		mgr.SetIdleTimeout(200 * time.Millisecond)
 
-	sess, err := mgr.CreateSession(context.Background(), "ctr-1", nil)
-	require.NoError(s.T(), err)
+		sess, err := mgr.CreateSession(t.Context(), "ctr-1", nil)
+		require.NoError(t, err)
 
-	// Write data before timeout expires to reset the timer.
-	time.Sleep(100 * time.Millisecond)
-	_, _ = pw.Write([]byte("keep alive"))
+		// Output before the timeout restarts it.
+		time.Sleep(150 * time.Millisecond)
+		_, err = pw.Write([]byte("keep alive"))
+		require.NoError(t, err)
 
-	// Session should still be active right after the write.
-	select {
-	case <-sess.Done():
-		s.T().Fatal("session closed too early")
-	case <-time.After(50 * time.Millisecond):
-		// Good — still alive.
-	}
+		// Past the first timeout, the session is still up.
+		time.Sleep(150 * time.Millisecond)
+		synctest.Wait()
+		select {
+		case <-sess.Done():
+			t.Fatal("session closed too early")
+		default:
+		}
 
-	// Now let it idle out.
-	select {
-	case <-sess.Done():
-	case <-time.After(2 * time.Second):
-		s.T().Fatal("timeout waiting for idle session to close")
-	}
+		// Without more output it idles out.
+		time.Sleep(50 * time.Millisecond)
+		synctest.Wait()
+		select {
+		case <-sess.Done():
+		default:
+			t.Fatal("idle session still open")
+		}
 
-	client.AssertExpectations(s.T())
+		client.AssertExpectations(t)
+	})
 }
 
 func (s *TerminalSuite) TestNoIdleTimeoutByDefault() {

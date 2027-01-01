@@ -108,7 +108,7 @@ func (s *RunnerSuite) TestStreamCallbacksAny() {
 		{"onToolUseRaw", streamCallbacks{onToolUseRaw: func(_, _, _ string) {}}, true},
 		{"onActivity", streamCallbacks{onActivity: func(_, _ string) {}}, true},
 		{"onThinking", streamCallbacks{onThinking: func(string) {}}, true},
-		{"onToolResult", streamCallbacks{onToolResult: func(_, _ string, _ bool) {}}, true},
+		{"onToolResult", streamCallbacks{onToolResult: func(_, _ string, _ bool, _ []string) {}}, true},
 		{"onSession", streamCallbacks{onSession: func(string) {}}, true},
 		{"onPrompt", streamCallbacks{onPrompt: func(string) {}}, true},
 		{"onSuggestion", streamCallbacks{onSuggestion: func(string) {}}, true},
