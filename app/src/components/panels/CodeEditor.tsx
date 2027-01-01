@@ -20,6 +20,7 @@ import { Annotation, Compartment, EditorSelection, EditorState, type Extension }
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { isPdfPath, isVideoPath } from "../../api/files";
+import bloodGrammar from "../../assets/grammars/blood/blood.tmLanguage.json";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import { renderMarkdownSafe } from "../../utils/markdownSafe";
@@ -30,6 +31,7 @@ import { GitChangeOverview } from "./editorGitOverview";
 import { indentExtension } from "./editorIndent";
 import { langIdFor } from "./editorLanguage";
 import { clampTabView, type TabView } from "./editorTabViews";
+import { textMateLanguage } from "./editorTextMate";
 import { buildEditorTheme } from "./editorTheme";
 import {
   selectedRange,
@@ -86,6 +88,8 @@ export function getLangExtension(filename: string, content = "") {
       return StreamLanguage.define(dockerFile);
     case "gherkin":
       return StreamLanguage.define(gherkin);
+    case "blood":
+      return textMateLanguage(bloodGrammar);
     default:
       return null;
   }

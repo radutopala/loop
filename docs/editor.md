@@ -77,6 +77,7 @@ Language extensions are selected based on the file's name:
 | `.sh`, `.bash`, `.zsh`, `.bashrc`, `.bash_profile`, `.zshrc`, `.zprofile`, `.profile` | Shell |
 | `Dockerfile`, `Containerfile`, `Dockerfile.*`, `*.Dockerfile`, `.containerfile` | Dockerfile |
 | `.feature` | Gherkin |
+| `.blood` | Blood |
 
 A file whose name doesn't say, such as a script with no extension, is highlighted from its `#!` line: `sh`, `bash`, `zsh`, `ksh` and `dash` as Shell, `python` as Python and `node` as JavaScript, named directly or through `env` (`#!/usr/bin/env bash`). Other files are opened without syntax highlighting.
 
@@ -84,10 +85,11 @@ A file whose name doesn't say, such as a script with no extension, is highlighte
 
 ## Code Intelligence
 
-Go, Python, Rust, TypeScript and JavaScript files get go-to-definition, references, hover, completion, signature help and diagnostics from a language server:
+Go, Python, Rust, TypeScript and JavaScript files get go-to-definition, references, hover, completion, signature help and diagnostics from a language server. Blood files get go-to-definition, hover and diagnostics, which is what its server offers:
 
 | Language | Server | In the base image |
 |----------|--------|-------------------|
+| Blood | `blood lsp` | No: a project's image installs it |
 | Go | `gopls` | Yes |
 | Python | `basedpyright-langserver` | Yes |
 | Rust | `rust-analyzer` | No: a project's image installs it |
@@ -107,13 +109,23 @@ RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile min
     && chmod -R a+rwX "$RUSTUP_HOME" "$CARGO_HOME"
 ```
 
-The server runs as your user, not root, so the directories are left writable: `cargo` writes the crates it downloads there.
+`rust-analyzer` runs as your user, not root, so the directories are left writable: `cargo` writes the crates it downloads there.
 
-The server runs in the channel's shell container, the one the terminal uses, built from the project's image. It runs in the channel's directory, which the container mounts at the same path, so it sees the project's toolchain, modules and virtualenv as the agent does. The project's [extra directories](#multi-root-file-tree) are folders of its workspace too, so a file in any of the channel's roots gets code intelligence, with that directory's own configuration (a `pyrightconfig.json`, for example). The editor talks to it over [`GET /api/channels/{id}/lsp?language=`](api.md#get-apichannelsidlsplanguage), a WebSocket carrying one JSON-RPC message per text frame; the daemon tells it about files changed on disk under the channel's directory and its extra directories, so a module created after the server started resolves without a restart.
+Blood isn't in the base image either. A Blood project adds the toolchain, and Clang, which `blood` needs to build and run programs:
+
+```dockerfile
+FROM loop-agent:latest
+ENV PATH=/usr/local/blood/bin:$PATH
+RUN apt-get update && apt-get install -y --no-install-recommends clang \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL https://blood-lang.org/install.sh | sh -s -- --root /usr/local/blood
+```
+
+The server runs in the channel's shell container, the one the terminal uses, built from the project's image. It runs in the channel's directory, which the container mounts at the same path, so it sees the project's toolchain, modules and virtualenv as the agent does. The project's [extra directories](#multi-root-file-tree) are folders of its workspace too, so a file in any of the channel's roots gets code intelligence, with that directory's own configuration (a `pyrightconfig.json`, for example). `blood lsp` reads only the project at its root, so it's rooted at the open file's instead: the nearest directory above it with a `workspace.blood`, else with a `package.blood`, and one server runs per project. It also misses changes on disk, and has no answers at all when it starts while a file in the project has a syntax error, so the editor has it read the project again when a definition or hover comes back empty (for hovers, at most every 10 seconds). The editor talks to it over [`GET /api/channels/{id}/lsp?language=`](api.md#get-apichannelsidlsplanguage), a WebSocket carrying one JSON-RPC message per text frame; the daemon tells it about files changed on disk under the channel's directory and its extra directories, so a module created after the server started resolves without a restart.
 
 - **Starting:** a server starts when the editor first shows a file in its language, and runs while an editor pane for the channel is open. It holds the shell container like a terminal pane does: a closed terminal doesn't remove the container while a server runs in it.
 - **While it's busy:** a spinner at the end of the tab bar shows while the server starts, which includes starting the shell container, and while it reports work, such as loading packages or indexing. Hovering over it says which.
-- **Going to a definition:** a definition in another project file opens in a tab. A definition outside the project, in the Go root or the module cache for example, opens read-only, read from the shell container.
+- **Going to a definition:** a definition in another project file opens in a tab. A definition outside the project, in the Go root or the module cache for example, opens read-only, read from the shell container. When the server has none, a "No definition found" note shows at the cursor; `blood lsp` has none for the standard library.
 - **When it stops:** a line above the editor says so when the project's image doesn't have the server, or when the server stopped, with **Restart** for the latter.
 - **Resources:** each server is a process in the shell container, using its CPU and memory. `gopls`, `rust-analyzer` and `tsgo` load the whole workspace when they start, which takes a while, and `tsgo` a lot of memory, on a big project.
 
@@ -525,7 +537,7 @@ The `editor` section of the global config (`~/.loop/config.json`) and of a proje
 | `auto_save_on_blur` | `false` | The open tabs [save](#auto-save-on-blur) when the window loses focus. |
 | `preview_tabs` | `true` | A click opens a file in a preview tab, which the next file opened replaces; a double-click or an edit keeps it. Off, every file opens in its own tab. |
 | `code_intelligence` | `true` | Run [language servers](#code-intelligence) for the editor. |
-| `language_servers` | `{}` | Per language (`go`, `python`, `rust`, `typescript`: TypeScript and JavaScript), `false` turns its server off while `code_intelligence` is on. A project's entries go over the global ones, language by language. |
+| `language_servers` | `{}` | Per language (`blood`, `go`, `python`, `rust`, `typescript`: TypeScript and JavaScript), `false` turns its server off while `code_intelligence` is on. A project's entries go over the global ones, language by language. |
 
 The save cleanups run in the daemon before the formatter, on the editor's saves only; when they change the file, the editor shows the saved content. A project sets each flag and `tab_size` over the global value; a key it leaves out inherits it. The daemon reports the result, with the layer each value came from, at `GET /api/channels/{id}/editor-config`, which the editor reads on open and on window focus.
 

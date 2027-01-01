@@ -552,6 +552,7 @@ func buildSchema(goos string) *ConfigSchema {
 						Title:       "Language Servers",
 						Description: "Turn single languages' servers off (or back on): a project's entries override the global ones. A language not listed is on.",
 						Properties: map[string]*SchemaProperty{
+							"blood":      {Type: "boolean", Title: "Blood (blood lsp)", Default: true},
 							"go":         {Type: "boolean", Title: "Go (gopls)", Default: true},
 							"python":     {Type: "boolean", Title: "Python (basedpyright)", Default: true},
 							"rust":       {Type: "boolean", Title: "Rust (rust-analyzer)", Default: true},

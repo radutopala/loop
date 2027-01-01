@@ -429,7 +429,7 @@ type EditorConfig struct {
 	CodeIntelligence     bool
 	CodeIntelligenceFrom string
 	// LanguageServers turns single languages' servers on or off, by
-	// language (go, python, rust); a project's entries override the
+	// language (blood, go, python, rust, typescript); a project's entries override the
 	// global ones. A language not listed is on.
 	LanguageServers map[string]bool
 }

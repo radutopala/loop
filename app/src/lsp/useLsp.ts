@@ -1,6 +1,6 @@
 import type { Extension } from "@codemirror/state";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { EditorConfig, RootEntry } from "../api/files";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { checkFilesExist, type EditorConfig, type RootEntry } from "../api/files";
 import { makePathKey, parsePathKey } from "../components/panels/EditorFileTree";
 import { type LangId, langIdFor } from "../components/panels/editorLanguage";
 import { makeContainerKey, parseContainerKey } from "../utils/containerFileKey";
@@ -9,11 +9,12 @@ import { lspEditorExtension } from "./editorExtension";
 import { pathToUri } from "./uri";
 
 /** The languages the editor has servers for, and their servers. */
-export const LSP_SERVER_NAMES: Record<string, string> = { go: "gopls", python: "basedpyright", rust: "rust-analyzer", typescript: "tsgo" };
+export const LSP_SERVER_NAMES: Record<string, string> = { blood: "blood lsp", go: "gopls", python: "basedpyright", rust: "rust-analyzer", typescript: "tsgo" };
 
 /** The server language of each editor language with one: one server takes
  *  TypeScript and JavaScript. */
 const SERVER_LANGUAGES: Partial<Record<LangId, string>> = {
+  blood: "blood",
   go: "go",
   python: "python",
   rust: "rust",
@@ -21,6 +22,11 @@ const SERVER_LANGUAGES: Partial<Record<LangId, string>> = {
   tsx: "typescript",
   javascript: "typescript",
 };
+
+/** The files that mark a project's directory, for a server that reads only
+ *  the project at its workspace root and finds none in the directories
+ *  below it. The first name found wins, whichever is nearer the file. */
+const PROJECT_FILES: Record<string, string[]> = { blood: ["workspace.blood", "package.blood"] };
 
 /** The LSP languageId of files whose extension says more than their
  *  server's language; any other file's is its server's language. */
@@ -67,6 +73,30 @@ export function workspaceFolders(rootPath: string, roots: RootEntry[]): string[]
   return out;
 }
 
+/** The directories from the file's up to dir, which holds it. */
+export function directoriesUpTo(file: string, dir: string): string[] {
+  const out: string[] = [];
+  let d = file;
+  while (d !== dir) {
+    d = d.slice(0, d.lastIndexOf("/"));
+    out.push(d);
+  }
+  return out;
+}
+
+/** The directory of the project holding a file, no higher than dir: the
+ *  nearest with the first of the names given, else with the next one.
+ *  Null when there is none. */
+async function findProject(channelId: string, file: string, dir: string, names: string[], filesExist: typeof checkFilesExist): Promise<string | null> {
+  const dirs = directoriesUpTo(file, dir);
+  const results = await filesExist(
+    channelId,
+    names.flatMap((name) => dirs.map((d) => `${d}/${name}`)),
+  );
+  const found = results.find((r) => r.exists);
+  return found ? found.path.slice(0, found.path.lastIndexOf("/")) : null;
+}
+
 /** The tab key for a path the server points to: under a root (the deepest
  *  one holding it), else a file in its shell container. */
 export function tabForServerPath(path: string, roots: RootEntry[], containerId: string | null): string | null {
@@ -82,7 +112,8 @@ const noop = () => () => {};
 
 export interface UseLspOptions {
   channelId: string;
-  /** The channel's directory: the servers' workspace root. */
+  /** The channel's directory: the servers' workspace root, but for those
+   *  rooted at the shown file's project. */
   rootPath: string;
   roots: RootEntry[];
   config: EditorConfig;
@@ -91,6 +122,7 @@ export interface UseLspOptions {
   openFile: (tab: string) => void;
   navRecord: () => void;
   connections?: LspConnections;
+  filesExist?: typeof checkFilesExist;
 }
 
 export interface LspView {
@@ -114,15 +146,45 @@ export function lspActivity(server: string, state: LspConnectionState | null, pr
   return text;
 }
 
+/** The directory of the project the shown file is in, for a language whose
+ *  server needs it: the channel's when the file is in none, null until it's
+ *  known. A file in the server's container keeps the last one. */
+function useProject(channelId: string, names: string[] | undefined, selectedPath: string | null, rootPath: string, roots: RootEntry[], filesExist: typeof checkFilesExist): string | null {
+  const [project, setProject] = useState<{ file: string; path: string } | null>(null);
+  const inContainer = !!selectedPath && !!parseContainerKey(selectedPath);
+  const file = names && selectedPath && !inContainer ? tabServerPath(selectedPath, roots, null) : null;
+  const dir = file && selectedPath ? file.slice(0, -(parsePathKey(selectedPath).relativePath.length + 1)) : null;
+  useEffect(() => {
+    if (!names || !file || !dir) return;
+    let stale = false;
+    findProject(channelId, file, dir, names, filesExist)
+      .catch(() => null)
+      .then((path) => {
+        if (!stale) setProject({ file, path: path ?? rootPath });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [channelId, names, file, dir, rootPath, filesExist]);
+  if (inContainer) return project?.path ?? rootPath;
+  return project && project.file === file ? project.path : null;
+}
+
 /** Code intelligence for an editor pane's shown file. */
-export function useLsp({ channelId, rootPath, roots, config, selectedPath, openFile, navRecord, connections = lspConnections }: UseLspOptions): LspView {
+export function useLsp({ channelId, rootPath, roots, config, selectedPath, openFile, navRecord, connections = lspConnections, filesExist = checkFilesExist }: UseLspOptions): LspView {
   useEffect(() => connections.hold(channelId), [connections, channelId]);
 
   const ctr = selectedPath ? parseContainerKey(selectedPath) : null;
   const fileName = selectedPath ? (ctr ? ctr.path : parsePathKey(selectedPath).relativePath) : "";
   const language = selectedPath ? lspLanguage(fileName, config) : null;
   const folders = useMemo(() => workspaceFolders(rootPath, roots), [rootPath, roots]);
-  const connection = useMemo(() => (language ? connections.get(channelId, language, rootPath, folders) : null), [connections, channelId, language, rootPath, folders]);
+  const projectFiles = language ? PROJECT_FILES[language] : undefined;
+  const project = useProject(channelId, projectFiles, selectedPath, rootPath, roots, filesExist);
+  const connection = useMemo(() => {
+    if (!language) return null;
+    if (!projectFiles) return connections.get(channelId, language, rootPath, folders);
+    return project ? connections.getForProject(channelId, language, project) : null;
+  }, [connections, channelId, language, projectFiles, project, rootPath, folders]);
   const subscribe = useMemo(() => (connection ? (l: () => void) => connection.subscribe(l) : noop), [connection]);
   useSyncExternalStore(subscribe, () => connection?.version ?? -1);
   const state = connection?.state ?? null;

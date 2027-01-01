@@ -19,6 +19,7 @@ Feature: Code intelligence configuration
     Then the response status should be 200
     And the response JSON "languages.rust" should be "disabled"
     And the response JSON "languages.go" should be "unknown"
+    And the response JSON "languages.blood" should be "unknown"
     When I send a GET request to "/api/channels/{channel_id}/lsp?language=rust"
     Then the response status should be 403
 
@@ -31,6 +32,7 @@ Feature: Code intelligence configuration
     And the response JSON "code_intelligence_from" should be "project"
     When I send a GET request to "/api/channels/{channel_id}/lsp/status"
     Then the response JSON "languages.go" should be "disabled"
+    And the response JSON "languages.blood" should be "disabled"
     And the response JSON "languages.python" should be "disabled"
     And the response JSON "languages.rust" should be "disabled"
     When I send a GET request to "/api/channels/{channel_id}/lsp?language=go"

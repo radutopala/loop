@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LspStatus } from "../api/lsp";
 import { asWebSocket, FakeSocket } from "../test/lsp-fake-socket";
 import { LspConnection, type LspConnectionDeps, LspConnections, REQUEST_TIMEOUT_MS } from "./connection";
+import { RereadClient } from "./rereadClient";
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -264,6 +265,14 @@ describe("LspConnection", () => {
     expect(conn.state).toBe("ready");
   });
 
+  it.each([
+    ["blood", true],
+    ["go", false],
+  ])("has the %s server re-read the project when it has no answer: %s", (language, rereads) => {
+    const c = new LspConnection({ channelId: "ch-1", language, rootPath: "/proj" });
+    expect(c.client instanceof RereadClient).toBe(rereads);
+  });
+
   it("stops for good", async () => {
     conn.ensure();
     await initialize();
@@ -352,6 +361,20 @@ describe("LspConnections", () => {
     expect(go.dispose).toHaveBeenCalledTimes(1);
     expect(other.dispose).not.toHaveBeenCalled();
     expect(conns.get("ch-1", "go", "/p")).not.toBe(go);
+  });
+
+  it("keeps one connection per project until the channel's editors go", () => {
+    const conns = new LspConnections(fake);
+    const release = conns.hold("ch-1");
+    const app = conns.getForProject("ch-1", "blood", "/p/app");
+    const lib = conns.getForProject("ch-1", "blood", "/p/lib");
+    expect(app.rootPath).toBe("/p/app");
+    expect(lib).not.toBe(app);
+    expect(conns.getForProject("ch-1", "blood", "/p/app")).toBe(app);
+    expect(app.dispose).not.toHaveBeenCalled();
+    release();
+    expect(app.dispose).toHaveBeenCalledTimes(1);
+    expect(lib.dispose).toHaveBeenCalledTimes(1);
   });
 
   it("makes real connections by default", () => {

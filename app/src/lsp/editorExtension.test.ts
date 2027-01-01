@@ -8,10 +8,11 @@ import { LspConnection } from "./connection";
 import { isDefinitionClick, lspEditorExtension, PULL_DELAY_MS } from "./editorExtension";
 
 const lsp = vi.hoisted(() => ({
-  jumpToDefinition: vi.fn(() => true),
   findReferences: vi.fn(() => true),
   closeReferencePanel: vi.fn(() => true),
 }));
+const definition = vi.hoisted(() => ({ goToDefinition: vi.fn(() => true) }));
+vi.mock("./definition", async (orig) => ({ ...(await orig<object>()), ...definition }));
 vi.mock("@codemirror/lsp-client", async (orig) => ({ ...(await orig<object>()), ...lsp }));
 
 const click = (init: MouseEventInit) => new MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true, ...init });
@@ -61,16 +62,16 @@ describe("lspEditorExtension", () => {
   });
 
   it.each([
-    ["F12", {}, "jumpToDefinition"],
+    ["F12", {}, "goToDefinition"],
     // jsdom isn't a Mac, so Mod is Ctrl.
-    ["b", { ctrlKey: true }, "jumpToDefinition"],
+    ["b", { ctrlKey: true }, "goToDefinition"],
     ["F12", { shiftKey: true }, "findReferences"],
     ["F7", { altKey: true }, "findReferences"],
     ["Escape", {}, "closeReferencePanel"],
   ] as const)("binds %s %o to %s", (k, init, fn) => {
     key(k, init);
-    expect(lsp[fn]).toHaveBeenCalledTimes(1);
-    expect(onJump).toHaveBeenCalledTimes(fn === "jumpToDefinition" ? 1 : 0);
+    expect({ ...lsp, ...definition }[fn]).toHaveBeenCalledTimes(1);
+    expect(onJump).toHaveBeenCalledTimes(fn === "goToDefinition" ? 1 : 0);
   });
 
   it("jumps from a Cmd-click at the clicked place", () => {
@@ -80,7 +81,7 @@ describe("lspEditorExtension", () => {
     expect(e.defaultPrevented).toBe(true);
     expect(view.state.selection.main.head).toBe(3);
     expect(onJump).toHaveBeenCalled();
-    expect(lsp.jumpToDefinition).toHaveBeenCalledWith(view);
+    expect(definition.goToDefinition).toHaveBeenCalledWith(view);
   });
 
   it("leaves other clicks, and clicks off the text, alone", () => {
@@ -88,11 +89,11 @@ describe("lspEditorExtension", () => {
     view.contentDOM.dispatchEvent(click({ metaKey: true }));
     view.contentDOM.dispatchEvent(click({}));
     expect(pos).toHaveBeenCalledTimes(1);
-    expect(lsp.jumpToDefinition).not.toHaveBeenCalled();
+    expect(definition.goToDefinition).not.toHaveBeenCalled();
   });
 
   it("takes the platform from the browser by default", () => {
-    expect(lspEditorExtension(conn, "file:///p/b.go", "go", onJump)).toHaveLength(5);
+    expect(lspEditorExtension(conn, "file:///p/b.go", "go", onJump)).toHaveLength(6);
   });
 });
 

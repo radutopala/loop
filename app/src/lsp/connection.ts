@@ -1,5 +1,6 @@
 import { hoverTooltips, LSPClient, serverCompletion, serverDiagnostics, signatureHelp } from "@codemirror/lsp-client";
 import { fetchLspStatus, openLspSocket } from "../api/lsp";
+import { RereadClient } from "./rereadClient";
 import { type SocketTransport, socketTransport } from "./transport";
 import { pathToUri } from "./uri";
 import { EditorWorkspace } from "./workspace";
@@ -23,6 +24,10 @@ const INFO_MESSAGE = 3;
 /** Servers that report a file's diagnostics only when asked
  *  (textDocument/diagnostic), not by publishing them. */
 const PULLS_DIAGNOSTICS = new Set(["typescript"]);
+
+/** Servers that miss changes to the project's files on disk until a file is
+ *  saved. */
+const REREADS_ON_SAVE = new Set(["blood"]);
 
 /** Settings a server gets once it's up (workspace/didChangeConfiguration;
  *  the client doesn't answer workspace/configuration). basedpyright's own
@@ -56,7 +61,7 @@ export const REQUEST_TIMEOUT_MS = 20000;
 export interface LspConnectionDeps {
   channelId: string;
   language: string;
-  /** The channel's directory: the server's workspace root. */
+  /** The server's workspace root: the channel's directory, or a project's. */
   rootPath: string;
   /** The server's workspace folders, rootPath first: the channel's
    *  directory and its extra ones. Just rootPath when left out. */
@@ -83,7 +88,8 @@ export class LspConnection {
   constructor(private deps: LspConnectionDeps) {
     this.openSocket = deps.openSocket ?? openLspSocket;
     this.fetchStatus = deps.fetchStatus ?? fetchLspStatus;
-    this.client = new LSPClient({
+    const Client = REREADS_ON_SAVE.has(deps.language) ? RereadClient : LSPClient;
+    this.client = new Client({
       rootUri: pathToUri(deps.rootPath),
       timeout: REQUEST_TIMEOUT_MS,
       workspace: (client) => new EditorWorkspace(client, (path) => this.opener?.(path) ?? false),
@@ -260,7 +266,8 @@ export class LspConnection {
   }
 }
 
-/** The language server connections, one per channel and language. */
+/** The language server connections, one per channel and language, or per
+ *  project for a language whose server takes one project. */
 export class LspConnections {
   private conns = new Map<string, LspConnection>();
   private holds = new Map<string, number>();
@@ -275,6 +282,18 @@ export class LspConnections {
     if (existing && existing.rootPath === rootPath && existing.folders.join("\n") === folders.join("\n")) return existing;
     existing?.dispose();
     const conn = this.make({ channelId, language, rootPath, folders });
+    this.conns.set(key, conn);
+    return conn;
+  }
+
+  /** The channel's connection for language rooted at a project's directory:
+   *  each project has its own, so editors showing two don't stop each
+   *  other's. */
+  getForProject(channelId: string, language: string, project: string): LspConnection {
+    const key = `${channelId}\n${language}\n${project}`;
+    const existing = this.conns.get(key);
+    if (existing) return existing;
+    const conn = this.make({ channelId, language, rootPath: project });
     this.conns.set(key, conn);
     return conn;
   }

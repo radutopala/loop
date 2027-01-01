@@ -1,4 +1,4 @@
-export type LangId = "javascript" | "typescript" | "tsx" | "go" | "python" | "json" | "markdown" | "css" | "html" | "yaml" | "rust" | "sql" | "toml" | "shell" | "dockerfile" | "gherkin";
+export type LangId = "javascript" | "typescript" | "tsx" | "go" | "python" | "json" | "markdown" | "css" | "html" | "yaml" | "rust" | "sql" | "toml" | "shell" | "dockerfile" | "gherkin" | "blood";
 
 const BY_EXTENSION: Record<string, LangId> = {
   js: "javascript",
@@ -32,6 +32,7 @@ const BY_EXTENSION: Record<string, LangId> = {
   dockerfile: "dockerfile",
   containerfile: "dockerfile",
   feature: "gherkin",
+  blood: "blood",
 };
 
 const SHELL_FILES = new Set([".bashrc", ".bash_profile", ".zshrc", ".zprofile", ".profile"]);

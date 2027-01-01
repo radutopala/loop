@@ -2385,7 +2385,7 @@ For each language the editor has a server for, whether it runs. Owner only. It l
 
 **Response:**
 ```json
-{"languages": {"go": "available", "python": "not_installed", "rust": "disabled", "typescript": "available"}, "container_id": "3f2a..."}
+{"languages": {"blood": "not_installed", "go": "available", "python": "not_installed", "rust": "disabled", "typescript": "available"}, "container_id": "3f2a..."}
 ```
 
 A language is `available` or `not_installed` (the project's image has its server or not), `disabled` (the config's `editor.code_intelligence` or `editor.language_servers` turns it off) or `unknown` (no shell container runs). `container_id` is the running shell container, absent when none runs; the servers run in it.
@@ -2396,7 +2396,7 @@ A language is `available` or `not_installed` (the project's image has its server
 
 ### `GET /api/channels/{id}/lsp?language=`
 
-WebSocket to the language's server (`go`, `python`, `rust` or `typescript`, which also serves JavaScript), run in the channel's shell container, started if needed, in the channel's directory. Owner only. Each text frame carries one JSON-RPC message, either way. The shell container isn't removed while a server runs in it.
+WebSocket to the language's server (`blood`, `go`, `python`, `rust` or `typescript`, which also serves JavaScript), run in the channel's shell container, started if needed, in the channel's directory. Owner only. Each text frame carries one JSON-RPC message, either way. The shell container isn't removed while a server runs in it.
 
 The socket closes with `4404` when the project's image doesn't have the server, `4500` when the server exited, `4501` when it couldn't run, and a normal close when the client left.
 

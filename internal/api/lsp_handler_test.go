@@ -292,14 +292,14 @@ func (s *LSPHandlerSuite) TestStatus() {
 				{ContainerID: "sh-1", ChannelID: "ch-1", Type: container.ContainerTypeShell, Status: container.ContainerStatusPendingRemoval},
 			}
 			s.editor.LanguageServers = map[string]bool{"rust": false}
-		}, want: map[string]string{"go": lspUnknown, "python": lspUnknown, "rust": lspDisabled, "typescript": lspUnknown}},
+		}, want: map[string]string{"blood": lspUnknown, "go": lspUnknown, "python": lspUnknown, "rust": lspDisabled, "typescript": lspUnknown}},
 		{name: "running shell", setup: func() {
-			s.servers.On("Status", mock.Anything, "sh-1").Return(map[string]string{"go": lsp.Available, "python": lsp.NotInstalled, "rust": lsp.Available, "typescript": lsp.Available}, nil)
+			s.servers.On("Status", mock.Anything, "sh-1").Return(map[string]string{"blood": lsp.NotInstalled, "go": lsp.Available, "python": lsp.NotInstalled, "rust": lsp.Available, "typescript": lsp.Available}, nil)
 			s.editor.LanguageServers = map[string]bool{"rust": false}
-		}, want: map[string]string{"go": lsp.Available, "python": lsp.NotInstalled, "rust": lspDisabled, "typescript": lsp.Available}, container: "sh-1"},
+		}, want: map[string]string{"blood": lsp.NotInstalled, "go": lsp.Available, "python": lsp.NotInstalled, "rust": lspDisabled, "typescript": lsp.Available}, container: "sh-1"},
 		{name: "probe fails", setup: func() {
 			s.servers.On("Status", mock.Anything, "sh-1").Return(nil, errors.New("exec failed"))
-		}, want: map[string]string{"go": lspUnknown, "python": lspUnknown, "rust": lspUnknown, "typescript": lspUnknown}, container: "sh-1"},
+		}, want: map[string]string{"blood": lspUnknown, "go": lspUnknown, "python": lspUnknown, "rust": lspUnknown, "typescript": lspUnknown}, container: "sh-1"},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
