@@ -46,12 +46,12 @@ jobs:
         run: make sdk-gen-check
       # Pinned to the version make lint runs, so a new release's checks
       # don't fail CI on code that passed locally.
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
-          version: v2.14.0
-      - uses: golangci/golangci-lint-action@v9
+          version: v2.16.0
+      - uses: golangci/golangci-lint-action@v10
         with:
-          version: v2.14.0
+          version: v2.16.0
           working-directory: pluginsdk
 
   build:
