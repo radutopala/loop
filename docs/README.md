@@ -24,6 +24,7 @@ End-to-end walkthrough — a guided tour of every panel, recorded in one continu
 - [**Multi-Agent**](multi-agent.md) — Multiple Claude Code agents in one channel, MCP discovery, inter-agent messaging
 - [**Containers**](containers.md) — Docker container lifecycle, container registry with status tracking, environment, mounts, MCP config, scheduled removal
 - [**Security Model**](security.md) — Owner vs agent, API tokens, content links, gate tokens, host-side file and git hardening, project config trust
+- [**Code Signing Policy**](code-signing.md) — How release files are signed, who approves signatures, privacy policy, uninstalling
 - [**Security Gate**](gates.md) — Seccomp filter + Docker HTTP proxy for agent containers, default policy, approval UI, project-merge semantics
 - [**MCP Server**](mcpserver.md) — MCP tools for task scheduling, communication, and memory search
 - [**Browser**](browser.md) — Chrome sidecar containers, CDP client, screencast, input dispatch, tabs

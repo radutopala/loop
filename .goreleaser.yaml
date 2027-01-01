@@ -56,7 +56,7 @@ brews:
     directory: Formula
     homepage: https://github.com/radutopala/loop
     description: Discord bot powered by Claude that runs AI agents in Docker containers
-    license: GPL-3.0
+    license: Apache-2.0
     commit_author:
       name: Radu Topala
       email: radu.topala@trisoft.ro

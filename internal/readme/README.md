@@ -1014,7 +1014,7 @@ Loop includes a cross-platform desktop app for macOS, Windows, and Linux, built 
 | Linux (x64) | `.AppImage`, `.deb` | AppImage only |
 | Linux (ARM64) | `.AppImage`, `.deb` | AppImage only |
 
-Release builds for macOS are signed with a Developer ID Application certificate and notarized by Apple.
+Release builds for macOS are signed with a Developer ID Application certificate and notarized by Apple. The Windows installers aren't signed yet. See the [code signing policy](docs/code-signing.md).
 
 Every release asset has a [build provenance attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations) from the release workflow. Verify a download with `gh attestation verify <file> --repo radutopala/loop`.
 
