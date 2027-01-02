@@ -21,6 +21,7 @@ import { LearnTurnButton } from "./LearnTurnButton";
 import { MessageOrigin } from "./MessageOrigin";
 import { MarkdownContent } from "./markdown";
 import type { ToolResult } from "./pairToolResults";
+import { RebuildImageButton } from "./RebuildImageButton";
 import { agentIdOf, SubagentPeekButton } from "./SubagentPeek";
 import { ToolImages } from "./ToolImages";
 import { formatMessageTimestamp } from "./timestamps";
@@ -327,6 +328,7 @@ export const MessageBubble = memo(function MessageBubble({
             <MarkdownContent content={message.content} />
           </ContainerContext.Provider>
         </div>
+        {!isUser && <RebuildImageButton content={message.content} />}
         {/* The turn's Explain and Learn actions, below its reply, and
             +fork on any reply the conversation can fork at. They carry the
             row's top margin, so it takes no room without them. */}

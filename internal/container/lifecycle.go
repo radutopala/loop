@@ -1,8 +1,9 @@
 package container
 
 import (
+	"cmp"
 	"context"
-	"fmt"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -37,6 +38,23 @@ type ImageBuildStatus struct {
 	// browser images, and the project images built on the agent image,
 	// which go on after State says "completed".
 	Images []string `json:"images,omitempty"`
+	// Failed are the project images whose last build failed, sorted by
+	// image, without those being built again.
+	Failed []events.ImageBuildFailure `json:"failed,omitempty"`
+}
+
+var (
+	// ErrBuildInProgress refuses a rebuild of an image being built already,
+	// or, for a project image, while the agent image under it is.
+	ErrBuildInProgress = errors.New("build already in progress")
+	// ErrNoProjectImage refuses a rebuild of an image Loop doesn't build.
+	ErrNoProjectImage = errors.New("no project builds this image from a .loop/container/Dockerfile FROM Loop's agent image")
+)
+
+// failedBuild is a project image's failed build, with what it printed.
+type failedBuild struct {
+	events.ImageBuildFailure
+	log string
 }
 
 // ImageVersions stores the versions baked into the Docker image.
@@ -71,7 +89,8 @@ type ImageLifecycleManager struct {
 	imageName           string
 	loopVersion         string
 	latestClaudeVersion func() string
-	childRebuilder      func(ctx context.Context, handoff func()) // optional child-image cascade; see SetChildRebuilder
+	childRebuilder      func(ctx context.Context, handoff func())     // optional child-image cascade; see SetChildRebuilder
+	projectRebuilder    func(ctx context.Context, image string) error // optional; see SetProjectRebuilder
 	sidecarRebuilder    func(context.Context) error
 	sidecarImage        string
 	reclaimScope        func(context.Context) (ReclaimScope, error) // optional; see SetReclaimScope
@@ -82,6 +101,9 @@ type ImageLifecycleManager struct {
 	buildsMu sync.Mutex
 	builds   map[string]int
 	changed  chan struct{}
+	// failures are the project images whose last build failed, keyed by
+	// normalized ref; buildsMu guards it too.
+	failures map[string]failedBuild
 
 	// publishMu keeps status events in the order their snapshots were
 	// taken, as builds begin and end on several goroutines.
@@ -132,6 +154,68 @@ func (m *ImageLifecycleManager) BeginBuild(images ...string) (end func()) {
 			m.broadcastStatus()
 		}
 	})
+}
+
+// RecordBuild records how a build of a project image, for the project in dir,
+// went: err is nil when it succeeded. Call it before the build's end, whose
+// status event then tells the UI.
+func (m *ImageLifecycleManager) RecordBuild(image, dir string, err error) {
+	m.buildsMu.Lock()
+	defer m.buildsMu.Unlock()
+	ref := normalizeImageRef(image)
+	if err == nil {
+		delete(m.failures, ref)
+		return
+	}
+	m.failures[ref] = failedBuild{
+		ImageBuildFailure: events.ImageBuildFailure{
+			Image:     ref,
+			Reason:    buildFailureReason(err),
+			DirPath:   dir,
+			Untrusted: errors.Is(err, errUntrustedBuild),
+			FailedAt:  time.Now(),
+		},
+		log: buildLog(err),
+	}
+}
+
+// ForgetFailures drops the recorded failures, before a cascade that builds
+// every project image still in use that needs it: one whose project is gone
+// would otherwise stay failed for good.
+func (m *ImageLifecycleManager) ForgetFailures() {
+	m.buildsMu.Lock()
+	defer m.buildsMu.Unlock()
+	clear(m.failures)
+}
+
+// BuildFailure returns why image's last build failed, or "" when it didn't.
+func (m *ImageLifecycleManager) BuildFailure(image string) string {
+	m.buildsMu.Lock()
+	defer m.buildsMu.Unlock()
+	return m.failures[normalizeImageRef(image)].Reason
+}
+
+// BuildLog returns what image's last build printed, when it failed.
+func (m *ImageLifecycleManager) BuildLog(image string) (log string, ok bool) {
+	m.buildsMu.Lock()
+	defer m.buildsMu.Unlock()
+	f, ok := m.failures[normalizeImageRef(image)]
+	return f.log, ok
+}
+
+// failedImages returns the failed builds of images not being built again,
+// sorted by image.
+func (m *ImageLifecycleManager) failedImages() []events.ImageBuildFailure {
+	m.buildsMu.Lock()
+	defer m.buildsMu.Unlock()
+	var failed []events.ImageBuildFailure
+	for ref, f := range m.failures {
+		if m.builds[ref] == 0 {
+			failed = append(failed, f.ImageBuildFailure)
+		}
+	}
+	slices.SortFunc(failed, func(a, b events.ImageBuildFailure) int { return cmp.Compare(a.Image, b.Image) })
+	return failed
 }
 
 // buildingImages returns the images being built, sorted.
@@ -206,6 +290,30 @@ func (m *ImageLifecycleManager) SetChildRebuilder(fn func(ctx context.Context, h
 	m.childRebuilder = fn
 }
 
+// SetProjectRebuilder wires the rebuild of one project image; see
+// RebuildImage.
+func (m *ImageLifecycleManager) SetProjectRebuilder(fn func(ctx context.Context, image string) error) {
+	m.projectRebuilder = fn
+}
+
+// RebuildImage starts a rebuild of one image: a project image on the agent
+// image as it is, or the agent image itself, which Rebuild handles.
+func (m *ImageLifecycleManager) RebuildImage(ctx context.Context, image string) error {
+	if imageRefEquals(image, m.imageName) {
+		return m.Rebuild(ctx)
+	}
+	if m.projectRebuilder == nil {
+		return ErrNoProjectImage
+	}
+	m.buildsMu.Lock()
+	busy := m.builds[normalizeImageRef(image)] > 0 || m.builds[normalizeImageRef(m.imageName)] > 0
+	m.buildsMu.Unlock()
+	if busy {
+		return ErrBuildInProgress
+	}
+	return m.projectRebuilder(ctx, image)
+}
+
 // RebuildChildren runs the child-image cascade if one is wired, calling
 // handoff (the base build's end) once the project images it rebuilds are
 // marked as building, so a container can't start on one in between. Without
@@ -248,6 +356,7 @@ func NewImageLifecycleManager(
 		latestClaudeVersion: latestClaudeVersion,
 		status:              ImageBuildStatus{State: "idle"},
 		builds:              map[string]int{},
+		failures:            map[string]failedBuild{},
 	}
 	return m
 }
@@ -258,6 +367,7 @@ func (m *ImageLifecycleManager) Status() ImageBuildStatus {
 	s := m.status
 	m.mu.Unlock()
 	s.Images = m.buildingImages()
+	s.Failed = m.failedImages()
 	return s
 }
 
@@ -321,7 +431,7 @@ func (m *ImageLifecycleManager) Rebuild(ctx context.Context) error {
 	m.mu.Lock()
 	if m.status.State == "building" {
 		m.mu.Unlock()
-		return fmt.Errorf("build already in progress")
+		return ErrBuildInProgress
 	}
 	m.status = ImageBuildStatus{State: "building", Phase: "building", StartedAt: time.Now()}
 	m.mu.Unlock()
@@ -506,5 +616,6 @@ func (m *ImageLifecycleManager) broadcastStatus() {
 		Phase:  s.Phase,
 		Error:  s.Error,
 		Images: s.Images,
+		Failed: s.Failed,
 	})
 }

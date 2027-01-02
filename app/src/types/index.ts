@@ -457,6 +457,20 @@ export interface ImageBuildStatusData {
   error?: string;
   /** The images still being built: project images go on after "completed". */
   images?: string[];
+  /** The project images whose last build failed, without those being built again. */
+  failed?: ImageBuildFailure[];
+}
+
+/** A project image whose last build failed. */
+export interface ImageBuildFailure {
+  image: string;
+  /** The few lines of the build's output that tell why. */
+  reason: string;
+  /** The project the image was built for. */
+  dir_path: string;
+  /** The build was refused: the owner hasn't trusted the project's .loop/container as it is now. */
+  untrusted?: boolean;
+  failed_at: string;
 }
 
 export interface ImageUpdateAvailableData {

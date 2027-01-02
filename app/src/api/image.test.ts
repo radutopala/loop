@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getImageStatus, getReclaimable, rebuildImage, reclaimDockerSpace, removeImage } from "./image";
+import { getImageBuildLog, getImageStatus, getReclaimable, rebuildImage, reclaimDockerSpace, removeImage } from "./image";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -73,11 +73,32 @@ describe("rebuildImage", () => {
     await rebuildImage();
     expect(fetchMock.mock.calls[0]![0]).toBe("http://localhost:8222/api/image/rebuild");
     expect(fetchMock.mock.calls[0]![1].method).toBe("POST");
+    expect(fetchMock.mock.calls[0]![1].body).toBeUndefined();
+  });
+
+  it("posts a rebuild of one image", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
+    await rebuildImage("proj:latest");
+    expect(fetchMock.mock.calls[0]![1].method).toBe("POST");
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ image: "proj:latest" });
   });
 
   it("throws the server's error", async () => {
     fetchMock.mockResolvedValue(new Response("busy", { status: 409 }));
     await expect(rebuildImage()).rejects.toThrow("busy");
+  });
+});
+
+describe("getImageBuildLog", () => {
+  it("returns the log", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ log: "E: no patch" })));
+    await expect(getImageBuildLog("reg/proj:latest")).resolves.toBe("E: no patch");
+    expect(fetchMock.mock.calls[0]![0]).toBe("http://localhost:8222/api/image/build-log?image=reg%2Fproj%3Alatest");
+  });
+
+  it("throws the server's error", async () => {
+    fetchMock.mockResolvedValue(new Response("no failed build", { status: 404 }));
+    await expect(getImageBuildLog("x")).rejects.toThrow("no failed build");
   });
 });
 

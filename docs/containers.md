@@ -41,7 +41,13 @@ rebuild from the UI/API — so they never linger on an old base:
 - Staleness is tracked precisely with a `loop.parent_id` label stamped at
   build time: a child is rebuilt exactly when its label differs from the
   current base image ID (pre-existing unlabeled images rebuild once).
-- Failures are logged per image and never block the daemon or other children.
+- A failure never blocks the daemon or other children. The app's sidebar says
+  "N project images failed to build" until each of them builds; click it for
+  the reason, the build's full output and a **Rebuild** button per image,
+  which builds just that one. A run stopped by such an image says why in the
+  chat, with the same button. `loop image:rebuild` waits for the project
+  images too, and lists those that failed. Failures are kept in memory, so a
+  daemon restart forgets them.
 - A child image that doesn't exist yet, say right after a project sets
   `container_image`, is built by the first agent run that needs it, before its
   container is created. A worktree uses its own Dockerfile, or else its
@@ -72,7 +78,7 @@ The `createAndStartContainer` method orchestrates the full creation pipeline:
 
 1. **Resolve work directory** -- defaults to `~/.loop/{channelID}/work`, overridden by the channel's `dirPath` if set.
 2. **Load project config** -- merges `{workDir}/.loop/config.json` with the global config (see [Configuration: Project Config](configuration.md#project-config)).
-3. **Wait for the image** -- while the container's own image or the base agent image is being built (the base, then the [custom project images](#custom-project-images) rebuilt on it), creation waits for it to finish; the chat shows "Waiting for the `<image>` image build to finish", naming the image it waits for. Builds of other images -- another project's image, the Chrome sidecar image -- don't hold it. The Chrome image is built between the base and the project images (on a UI/API rebuild, and at startup when it is missing or out of date), so a run waiting for the base waits out that step too. Then the image's `loop.version` label is checked: an image built by an older Loop release than the running daemon is refused with an "out of date" error that asks for a rebuild, instead of starting a container whose in-image binaries may not understand the policy the daemon hands them (the Docker proxy exits on an unknown rule op). Images without the label, and non-release versions, are not compared.
+3. **Wait for the image** -- while the container's own image or the base agent image is being built (the base, then the [custom project images](#custom-project-images) rebuilt on it), creation waits for it to finish; the chat shows "Waiting for the `<image>` image build to finish", naming the image it waits for. Builds of other images -- another project's image, the Chrome sidecar image -- don't hold it. The Chrome image is built between the base and the project images (on a UI/API rebuild, and at startup when it is missing or out of date), so a run waiting for the base waits out that step too. Then the image's `loop.version` label is checked: an image built by an older Loop release than the running daemon is refused with an "out of date" error that gives the reason its rebuild failed, or asks for a rebuild when none ran, instead of starting a container whose in-image binaries may not understand the policy the daemon hands them (the Docker proxy exits on an unknown rule op). Images without the label, and non-release versions, are not compared.
 4. **Build environment variables** -- see [Environment Variables](#environment-variables).
 5. **Build mounts** -- see [Mount Processing](#mount-processing).
 6. **Write MCP config** -- see [MCP Config Generation](#mcp-config-generation).

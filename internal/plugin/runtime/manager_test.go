@@ -112,6 +112,8 @@ type mockGate struct {
 	mock.Mock
 }
 
+func (*mockGate) BuildFailure(string) string { return "" }
+
 func (m *mockGate) WaitBuilds(ctx context.Context, images []string, onWait func(string)) error {
 	onWait(images[0])
 	return m.Called(ctx, images).Error(0)

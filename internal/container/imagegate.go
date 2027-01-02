@@ -11,6 +11,9 @@ import (
 // container creation while a build of an image it depends on runs.
 type ImageGate interface {
 	WaitBuilds(ctx context.Context, images []string, onWait func(image string)) error
+	// BuildFailure returns why image's last build failed, or "" when it
+	// didn't.
+	BuildFailure(image string) string
 }
 
 // MissingImageBuilder builds a project image that doesn't exist yet; see
@@ -85,7 +88,13 @@ func (r *DockerRunner) awaitImage(ctx context.Context, image string, autobuild b
 		return nil // a missing image fails the create with its own error
 	}
 	if built := labels["loop.version"]; versionOlder(built, r.loopVersion) {
-		return fmt.Errorf("image %s is out of date: it was built by loop %s, but loop %s is running; its rebuild failed or hasn't run, so rebuild the image and try again", image, built, r.loopVersion)
+		why := "its rebuild hasn't run, so rebuild the image and try again"
+		if reason := r.imageGate.BuildFailure(image); reason != "" {
+			why = "its rebuild failed:\n" + reason
+		}
+		// The app's chat finds the image in this text, to offer a rebuild
+		// (failedImageIn in app/src/utils/imageBuild.ts).
+		return fmt.Errorf("image %s is out of date: it was built by loop %s, but loop %s is running; %s", image, built, r.loopVersion, why)
 	}
 	return nil
 }

@@ -4110,6 +4110,52 @@ List all tracked containers across all channels. Returns containers sorted with 
 
 ---
 
+## Agent Image
+
+Owner only: an agent's token can't call these. See [Custom Project Images](containers.md#custom-project-images).
+
+### `GET /api/image/status`
+
+The state of the agent image and the project images built on it.
+
+**Response:** `200 OK`
+
+```json
+{
+  "status": {
+    "state": "completed",
+    "images": ["a-agent:latest"],
+    "failed": [
+      {
+        "image": "b-agent:latest",
+        "reason": "E: Unable to locate package example",
+        "dir_path": "/home/user/b",
+        "failed_at": "2027-01-02T10:00:00Z"
+      }
+    ]
+  },
+  "versions": { "loop_version": "2027.1.4", "claude_version": "2.1.0" }
+}
+```
+
+`state` is the agent image's: `idle`, `building`, `completed` or `failed`. `images` are all the images being built. `failed` are the project images whose last build failed and aren't being built again; `untrusted` is `true` when Loop refused to build a `.loop/container` you haven't trusted.
+
+### `POST /api/image/rebuild`
+
+Starts a rebuild of the agent image and then of the project images on it. With a body, it builds just one project image, on the agent image as it is.
+
+**Request body (optional):** `{"image": "b-agent:latest"}`
+
+**Response:** `202 Accepted`. `404` when no project builds that image, `409` when it, or the agent image, is being built.
+
+### `GET /api/image/build-log`
+
+What the last build of `image` (a query parameter) printed, when it failed: the last 64 KB.
+
+**Response:** `200 OK` with `{"log": "..."}`, or `404` when its last build didn't fail.
+
+---
+
 ## Plugins
 
 Owner only, except the run and tool routes below. Every route answers `501` while `plugins.enabled` is off in the global config.

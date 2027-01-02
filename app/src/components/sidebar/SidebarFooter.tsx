@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useTheme } from "../../ThemeContext";
 import { fonts } from "../../theme";
 import type { ImageBuildStatusData, ImageUpdateAvailableData, UpdateStatus } from "../../types";
+import { ImageFailuresDialog } from "./ImageFailuresDialog";
 import { InfoPopup } from "./InfoPopup";
 
 interface SidebarFooterProps {
@@ -39,6 +40,8 @@ export function SidebarFooter({
   // Project images are built after the agent image, which "completed" is
   // about, so a build goes on as long as images are listed.
   const buildingImages = imageBuildStatus?.images ?? [];
+  const failedImages = imageBuildStatus?.failed ?? [];
+  const [failuresOpen, setFailuresOpen] = useState(false);
   const building = imageBuildStatus?.state === "building" || buildingImages.length > 0;
 
   const footerBtnStyle: React.CSSProperties = {
@@ -112,6 +115,27 @@ export function SidebarFooter({
           Image build failed
         </div>
       )}
+      {failedImages.length > 0 && (
+        <button
+          data-testid="image-build-failures"
+          onClick={() => setFailuresOpen(true)}
+          style={{ ...footerBtnStyle, color: colors.error, textAlign: "left" }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = colors.hoverBg;
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = "transparent";
+          }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+          {failedImages.length} project image{failedImages.length === 1 ? "" : "s"} failed to build
+        </button>
+      )}
+      {failuresOpen && <ImageFailuresDialog failed={failedImages} onClose={() => setFailuresOpen(false)} />}
       {imageUpdateAvailable && !building && imageBuildStatus?.state !== "failed" && (
         <button
           onClick={onRebuildImage}

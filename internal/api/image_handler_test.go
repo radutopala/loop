@@ -44,6 +44,15 @@ func (m *MockImageManager) Rebuild(ctx context.Context) error {
 	return m.Called(ctx).Error(0)
 }
 
+func (m *MockImageManager) RebuildImage(ctx context.Context, image string) error {
+	return m.Called(ctx, image).Error(0)
+}
+
+func (m *MockImageManager) BuildLog(image string) (string, bool) {
+	args := m.Called(image)
+	return args.String(0), args.Bool(1)
+}
+
 func (m *MockImageManager) Reclaimable(ctx context.Context, volumeSizes bool) (container.Reclaimable, error) {
 	args := m.Called(ctx, volumeSizes)
 	return args.Get(0).(container.Reclaimable), args.Error(1)
@@ -160,6 +169,71 @@ func (s *ServerSuite) TestImageRebuildNotConfigured() {
 
 	require.Equal(s.T(), http.StatusNotImplemented, rec.Code)
 	require.Contains(s.T(), rec.Body.String(), "image management not configured")
+}
+
+func (s *ServerSuite) TestImageRebuildOne() {
+	const body = `{"image":"proj-agent:latest"}`
+	tests := []struct {
+		name     string
+		body     string
+		err      error
+		wantCode int
+		wantBody string
+	}{
+		{name: "started", body: body, wantCode: http.StatusAccepted},
+		{name: "in progress", body: body, err: container.ErrBuildInProgress, wantCode: http.StatusConflict, wantBody: "already in progress"},
+		{name: "not a project image", body: body, err: container.ErrNoProjectImage, wantCode: http.StatusNotFound, wantBody: "no project builds this image"},
+		{name: "fails", body: body, err: errors.New("daemon down"), wantCode: http.StatusInternalServerError, wantBody: "daemon down"},
+		{name: "invalid body", body: "{", wantCode: http.StatusBadRequest, wantBody: "invalid request body"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			mgr := new(MockImageManager)
+			s.srv.imageManager = mgr
+			if tt.wantCode != http.StatusBadRequest {
+				mgr.On("RebuildImage", mock.Anything, "proj-agent:latest").Return(tt.err)
+			}
+			s.mux.HandleFunc("POST /api/image/rebuild", s.srv.handleImageRebuild)
+			rec := s.testRequest("POST", "/api/image/rebuild", tt.body)
+
+			require.Equal(s.T(), tt.wantCode, rec.Code)
+			require.Contains(s.T(), rec.Body.String(), tt.wantBody)
+			mgr.AssertExpectations(s.T())
+		})
+	}
+}
+
+// --- GET /api/image/build-log ---
+
+func (s *ServerSuite) TestImageBuildLog() {
+	tests := []struct {
+		name     string
+		mgr      bool
+		ok       bool
+		wantCode int
+		wantBody string
+	}{
+		{name: "failed build", mgr: true, ok: true, wantCode: http.StatusOK, wantBody: `{"log":"E: no patch"}`},
+		{name: "no failed build", mgr: true, wantCode: http.StatusNotFound, wantBody: "no failed build of this image"},
+		{name: "not configured", wantCode: http.StatusNotImplemented, wantBody: "image management not configured"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			mgr := new(MockImageManager)
+			if tt.mgr {
+				s.srv.imageManager = mgr
+				mgr.On("BuildLog", "proj-agent:latest").Return("E: no patch", tt.ok)
+			}
+			s.mux.HandleFunc("GET /api/image/build-log", s.srv.handleImageBuildLog)
+			rec := s.testRequest("GET", "/api/image/build-log?image=proj-agent:latest", "")
+
+			require.Equal(s.T(), tt.wantCode, rec.Code)
+			require.Contains(s.T(), rec.Body.String(), tt.wantBody)
+			mgr.AssertExpectations(s.T())
+		})
+	}
 }
 
 // --- DELETE /api/image ---

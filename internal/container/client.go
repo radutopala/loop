@@ -606,7 +606,7 @@ func (c *Client) gitconfigSecretPath() string {
 func (c *Client) ImageBuild(ctx context.Context, contextDir, tag string) error {
 	output, err := c.dockerBuildCmd(ctx, contextDir, tag)
 	if err != nil {
-		return fmt.Errorf("building image: %s: %w", strings.TrimSpace(string(output)), err)
+		return newImageBuildError(output, err)
 	}
 	return nil
 }
@@ -617,7 +617,7 @@ func (c *Client) ImageBuild(ctx context.Context, contextDir, tag string) error {
 func (c *Client) ImageBuildFileLabels(ctx context.Context, contextDir, dockerfile, tag string, labels map[string]string) error {
 	output, err := c.dockerBuildFileLabelsCmd(ctx, contextDir, dockerfile, tag, labels)
 	if err != nil {
-		return fmt.Errorf("building image: %s: %w", strings.TrimSpace(string(output)), err)
+		return newImageBuildError(output, err)
 	}
 	return nil
 }
@@ -628,7 +628,7 @@ func (c *Client) ImageBuildFileLabels(ctx context.Context, contextDir, dockerfil
 func (c *Client) ImageBuildFileFresh(ctx context.Context, contextDir, dockerfile, tag string, labels map[string]string) error {
 	output, err := c.dockerBuildFileFreshCmd(ctx, contextDir, dockerfile, tag, labels)
 	if err != nil {
-		return fmt.Errorf("building image: %s: %w", strings.TrimSpace(string(output)), err)
+		return newImageBuildError(output, err)
 	}
 	return nil
 }
@@ -637,7 +637,7 @@ func (c *Client) ImageBuildFileFresh(ctx context.Context, contextDir, dockerfile
 func (c *Client) ImageBuildFile(ctx context.Context, contextDir, dockerfile, tag string) error {
 	output, err := c.dockerBuildFileCmd(ctx, contextDir, dockerfile, tag)
 	if err != nil {
-		return fmt.Errorf("building image: %s: %w", strings.TrimSpace(string(output)), err)
+		return newImageBuildError(output, err)
 	}
 	return nil
 }

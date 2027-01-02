@@ -974,3 +974,91 @@ func (s *LifecycleSuite) TestRebuildFailureReleasesImages() {
 	require.NoError(s.T(), m.WaitBuilds(context.Background(), []string{s.imageName, "loop-chrome:latest"}, nil))
 	require.Equal(s.T(), "failed", m.Status().State)
 }
+
+// --- failed project images ---
+
+func (s *LifecycleSuite) TestRecordBuild() {
+	m := s.newManager(nil)
+	s.broadcaster.On("BroadcastImageBuildStatus", mock.Anything).Return()
+	failed := func() []string {
+		var images []string
+		for _, f := range m.Status().Failed {
+			images = append(images, f.Image)
+		}
+		return images
+	}
+
+	m.RecordBuild("b-agent", "/b", newImageBuildError([]byte("ERROR: no base\n"), errors.New("exit status 1")))
+	m.RecordBuild("a-agent:latest", "/a", errUntrustedBuild)
+	require.Equal(s.T(), []string{"a-agent:latest", "b-agent:latest"}, failed())
+
+	a, b := m.Status().Failed[0], m.Status().Failed[1]
+	require.Equal(s.T(), "/a", a.DirPath)
+	require.True(s.T(), a.Untrusted)
+	require.Equal(s.T(), errUntrustedBuild.Error(), a.Reason)
+	require.False(s.T(), b.Untrusted)
+	require.Equal(s.T(), "no base", b.Reason)
+	require.WithinDuration(s.T(), time.Now(), b.FailedAt, time.Minute)
+	require.Equal(s.T(), "no base", m.BuildFailure("b-agent"))
+	log, ok := m.BuildLog("b-agent")
+	require.True(s.T(), ok)
+	require.Equal(s.T(), "ERROR: no base\nexit status 1", log)
+
+	// One being built again isn't listed, but its failure is still known.
+	end := m.BeginBuild("b-agent")
+	require.Equal(s.T(), []string{"a-agent:latest"}, failed())
+	require.Equal(s.T(), "no base", m.BuildFailure("b-agent"))
+	m.RecordBuild("b-agent", "/b", nil)
+	end()
+	require.Equal(s.T(), []string{"a-agent:latest"}, failed())
+	require.Empty(s.T(), m.BuildFailure("b-agent"))
+	_, ok = m.BuildLog("b-agent")
+	require.False(s.T(), ok)
+	last := s.broadcaster.Calls[len(s.broadcaster.Calls)-1].Arguments.Get(0).(events.ImageBuildStatusData)
+	require.Equal(s.T(), []events.ImageBuildFailure{a}, last.Failed)
+
+	m.ForgetFailures()
+	require.Empty(s.T(), failed())
+}
+
+func (s *LifecycleSuite) TestRebuildImage() {
+	tests := []struct {
+		name     string
+		image    string
+		building string
+		unwired  bool
+		wantErr  error
+		want     []string
+	}{
+		{name: "a project image", image: "proj-agent", want: []string{"proj-agent"}},
+		{name: "while another project's is built", image: "proj-agent", building: "other:latest", want: []string{"proj-agent"}},
+		{name: "being built already", image: "proj-agent", building: "proj-agent:latest", wantErr: ErrBuildInProgress},
+		{name: "while the agent image is built", image: "proj-agent", building: "loop-agent:latest", wantErr: ErrBuildInProgress},
+		{name: "without a rebuilder", image: "proj-agent", unwired: true, wantErr: ErrNoProjectImage},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.broadcaster.On("BroadcastImageBuildStatus", mock.Anything).Return()
+			m := s.newManager(nil)
+			var got []string
+			if !tc.unwired {
+				m.SetProjectRebuilder(func(_ context.Context, image string) error {
+					got = append(got, image)
+					return nil
+				})
+			}
+			if tc.building != "" {
+				defer m.BeginBuild(tc.building)()
+			}
+			require.ErrorIs(s.T(), m.RebuildImage(context.Background(), tc.image), tc.wantErr)
+			require.Equal(s.T(), tc.want, got)
+		})
+	}
+}
+
+func (s *LifecycleSuite) TestRebuildImage_AgentImage() {
+	m := s.newManager(nil)
+	m.status.State = "building"
+	require.ErrorIs(s.T(), m.RebuildImage(context.Background(), "loop-agent"), ErrBuildInProgress)
+}
