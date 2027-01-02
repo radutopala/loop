@@ -292,7 +292,7 @@ func (s *SchemaSuite) TestNonGlobalOnlyFields() {
 	nonGlobalKeys := []string{
 		"claude_model", "claude_bin_path",
 		"container_image", "container_image_autobuild",
-		"container_memory_mb", "container_cpus",
+		"container_memory_mb", "container_cpus", "shell_idle_sec",
 		"claude_batch_disallowed_tools", "claude_retry",
 		"browser", "memory", "review", "extra_dirs", "mounts", "copy_files", "envs",
 		"proxies",

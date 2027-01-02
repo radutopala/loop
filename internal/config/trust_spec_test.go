@@ -372,6 +372,7 @@ var projectFieldClasses = []fieldClass{
 	{path: "claude_retry.session_limit_auto_continue", sample: `true`, reason: "retries of the agent's own runs"},
 	{path: "claude_code_oauth_token", sample: `"own"`, reason: "the project's own credentials; they replace the global ones, never reveal them"},
 	{path: "anthropic_api_key", sample: `"own"`, reason: "the project's own credentials; they replace the global ones, never reveal them"},
+	{path: "shell_idle_sec", sample: `60`, reason: "when the channel's own idle shells close"},
 	{path: "container_memory_mb", sample: `1`, reason: "the agent container's own limits"},
 	{path: "container_cpus", sample: `1`, reason: "the agent container's own limits"},
 	{path: "keep_mcp_configs", sample: `true`, reason: "keeps the channel's MCP config files in its own dir"},

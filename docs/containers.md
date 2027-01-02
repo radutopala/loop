@@ -514,7 +514,7 @@ Both are resolved from the channel's own config layers, so a project can raise o
 Shell containers:
 - Use the same `createAndStartContainer` pipeline (same env, mounts, MCP config).
 - Are shared by every docker shell and agent pane of the channel, in any tab, as `docker exec` sessions.
-- Are marked for removal after `container_keep_alive_sec` once no live session runs in them: the last pane with one closes, or its process ends (a shell left with `exit`). Closing one pane, or a tab, shown or not, leaves the container to the panes still open elsewhere; panes on a tab never opened have no session and don't hold it. A session started while the last one is being released takes the container back. A session no app window holds any more is closed after 5 minutes (see [Session Lifecycle](terminal.md#session-lifecycle)), which releases the container the same way.
+- Are marked for removal after `container_keep_alive_sec` once no live session runs in them: the last pane with one closes, or its process ends (a shell left with `exit`). Closing one pane, or a tab, shown or not, leaves the container to the panes still open elsewhere; panes on a tab never opened have no session and don't hold it. A session started while the last one is being released takes the container back. A session no app window holds any more is closed after 5 minutes (see [Session Lifecycle](terminal.md#session-lifecycle)), which releases the container the same way, and so does a Docker shell [left idle](terminal.md#idle-docker-shells) for `shell_idle_sec`.
 - Are removed at once by the layout's **Kill** button, and marked for removal when their channel or thread is deleted.
 
 ---

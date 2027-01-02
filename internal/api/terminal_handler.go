@@ -212,6 +212,9 @@ type terminalWSConn struct {
 
 	// starts are the sessions still being created, on any connection.
 	starts *terminalStarts
+	// dockerShells are the Docker Shell panes' sessions, which close when
+	// idle.
+	dockerShells *dockerShells
 }
 
 // terminalDelays are how long a pane waits before it acts on its output.
@@ -239,6 +242,9 @@ const maxClaudeRelaunches = 2
 // beside its agent, rather than in the shell container terminal panes share.
 const targetChat = "chat"
 
+// targetAgent names a session in the channel's shared shell container.
+const targetAgent = "agent"
+
 // activeManager returns the correct manager based on the current session target.
 func (t *terminalWSConn) activeManager() TerminalManager {
 	if t.sessionTarget == "host" {
@@ -261,6 +267,7 @@ func newTerminalWSConn(conn *websocket.Conn, manager TerminalManager, hostManage
 		logger:            logger,
 		stopCh:            make(chan struct{}),
 		starts:            &terminalStarts{},
+		dockerShells:      &dockerShells{},
 	}
 }
 
@@ -703,7 +710,12 @@ func (t *terminalWSConn) handleCreate(ctx context.Context, msg wsControlMessage)
 		}
 		defer started()
 	}
+	t.create(ctx, msg, nil)
+}
 
+// create starts the session msg asks for. left, when set, is what the idle
+// shell whose place it takes left.
+func (t *terminalWSConn) create(ctx context.Context, msg wsControlMessage, left *terminal.IdleSession) {
 	switch msg.Target {
 	case "host":
 		t.handleCreateHost(ctx, msg)
@@ -716,6 +728,7 @@ func (t *terminalWSConn) handleCreate(ctx context.Context, msg wsControlMessage)
 	// Resolve channel_id to container_id via ContainerFinder.
 	var dirPath, parentDirPath, claudeSessionID string
 	var forkSession bool
+	asked := msg
 	if msg.ContainerID == "" && msg.ChannelID != "" && t.containerRegistry != nil {
 		// Look up channel's dir_path and session_id for the interactive command.
 		if t.store != nil {
@@ -791,13 +804,17 @@ func (t *terminalWSConn) handleCreate(ctx context.Context, msg wsControlMessage)
 	var history []byte
 	var done <-chan struct{}
 	var err error
-	if msg.LeafID != "" || msg.TerminalID != "" {
-		var env []string
-		if msg.LeafID != "" {
-			env = []string{"LOOP_TERMINAL_LEAF=" + msg.LeafID}
-		}
+	var env []string
+	if msg.LeafID != "" {
+		env = []string{"LOOP_TERMINAL_LEAF=" + msg.LeafID}
+	}
+	switch {
+	case left != nil:
+		sid = msg.TerminalID
+		output, history, done, err = t.manager.(idleCloser).RestoreSession(ctx, sid, msg.ContainerID, msg.Cmd, env, *left)
+	case msg.LeafID != "" || msg.TerminalID != "":
 		sid, output, history, done, err = createSession(ctx, t.manager, msg.TerminalID, msg.ContainerID, msg.Cmd, env)
-	} else {
+	default:
 		sid, output, history, done, err = t.manager.CreateSession(ctx, msg.ContainerID, msg.Cmd)
 	}
 	if err != nil {
@@ -807,12 +824,19 @@ func (t *terminalWSConn) handleCreate(ctx context.Context, msg wsControlMessage)
 	if t.claimShell != nil {
 		t.claimShell(msg.ContainerID)
 	}
+	if asked.ContainerID == "" {
+		t.trackShell(asked, dirPath, parentDirPath)
+	}
 	// Enable auto-accept BEFORE startSession begins streaming, so the scanner
-	// is ready when the prompt output arrives.
-	if msg.AgentID != "" {
+	// is ready when the prompt output arrives. A restored shell's history
+	// has no prompt waiting, and its pane asked to attach.
+	status := wsStatusCreated
+	if left != nil {
+		status = wsStatusAttached
+	} else if msg.AgentID != "" {
 		t.enableAutoAccept()
 	}
-	t.startSession(sid, output, history, done, wsStatusCreated)
+	t.startSession(sid, output, history, done, status)
 
 	// Resize the PTY to match the client's terminal dimensions if provided.
 	if msg.Rows > 0 && msg.Cols > 0 {
@@ -827,7 +851,7 @@ func (t *terminalWSConn) handleCreate(ctx context.Context, msg wsControlMessage)
 	// shells (explicit cmd) take this path; the agent boots via the interactive
 	// cmd below (len(Cmd) == 0). The dir is server-resolved from the channel's
 	// root list, not raw client input, but we shell-quote it defensively.
-	if len(msg.Cmd) > 0 && msg.RootIndex > 0 {
+	if len(msg.Cmd) > 0 && msg.RootIndex > 0 && (left == nil || left.Dir == "") {
 		if shellDir := t.resolveRootDir(ctx, msg.ChannelID, msg.RootIndex, dirPath); shellDir != "" && shellDir != dirPath {
 			if err := t.manager.SendInput(sid, []byte("cd "+shellSingleQuote(shellDir)+"\n")); err != nil {
 				t.logger.Warn("terminal ws: failed to cd shell into root", "session_id", sid, "error", err)
@@ -936,7 +960,7 @@ func (t *terminalWSConn) chatContainer(channelID string) string {
 	return ""
 }
 
-func (t *terminalWSConn) handleAttach(msg wsControlMessage) {
+func (t *terminalWSConn) handleAttach(ctx context.Context, msg wsControlMessage) {
 	if msg.SessionID == "" {
 		t.sendError("session_id required", wsErrCodeMissingField)
 		return
@@ -948,11 +972,11 @@ func (t *terminalWSConn) handleAttach(msg wsControlMessage) {
 	// asks for one.
 	target := msg.Target
 	if target == "" {
-		target = "agent"
+		target = targetAgent
 	}
 	mgr := t.manager
 	switch target {
-	case "agent", targetChat:
+	case targetAgent, targetChat:
 	case "host":
 		mgr = t.hostManager
 	default:
@@ -964,13 +988,16 @@ func (t *terminalWSConn) handleAttach(msg wsControlMessage) {
 		return
 	}
 	t.starts.wait(msg.SessionID)
-	output, history, done, err := mgr.AttachSession(msg.SessionID)
+	output, history, done, restored, err := t.attachSession(ctx, mgr, target, msg.SessionID)
 	if err != nil {
 		code := wsErrCodeSessionFailed
 		if errors.Is(err, terminal.ErrSessionNotFound) {
 			code = wsErrCodeSessionGone
 		}
 		t.sendError(err.Error(), code)
+		return
+	}
+	if restored {
 		return
 	}
 	t.sessionTarget = target
@@ -1021,6 +1048,12 @@ func (t *terminalWSConn) handleStop(ctx context.Context, msg wsControlMessage) {
 	if sid == "" {
 		t.sendError("no active session", wsErrCodeNoSession)
 		return
+	}
+	if t.sessionID == "" {
+		if _, ok := t.takeClosedShell(sid); ok {
+			t.writeJSON(wsStatusMessage{Type: wsStatusStopped})
+			return
+		}
 	}
 	isHost := t.sessionTarget == "host"
 	// Nothing removes the chat's container, so its shell is ended here.
@@ -1085,7 +1118,10 @@ func (t *terminalWSConn) handleClose(msg wsControlMessage) {
 		t.sendError("terminal not configured", wsErrCodeSessionFailed)
 		return
 	}
-	t.starts.wait(sid)
+	if _, ok := t.takeClosedShell(sid); ok {
+		t.writeJSON(wsStatusMessage{Type: wsStatusStopped})
+		return
+	}
 	// Stopping only drops the attach stream, and the shell would run on in
 	// the container, where a later pane reclaims it.
 	if !isHost {
@@ -1215,6 +1251,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 
 	tc := newTerminalWSConn(conn, s.termManager, s.hostTermManager, s.containerRegistry, s.cmdBuilder, s.store, s.loopDir, s.termDelays, s.logger)
 	tc.starts = &s.termStarts
+	tc.dockerShells = &s.dockerShells
 	tc.rootDirs = s.allDirPaths
 	tc.mkdirAll = s.sys.MkdirAll
 	tc.historyEnv = s.hostHistoryEnv
@@ -1245,7 +1282,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		case wsMsgCreate:
 			tc.handleCreate(r.Context(), msg)
 		case wsMsgAttach:
-			tc.handleAttach(msg)
+			tc.handleAttach(r.Context(), msg)
 		case wsMsgInput:
 			tc.handleInput(msg)
 		case wsMsgResize:

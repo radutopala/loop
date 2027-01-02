@@ -72,6 +72,7 @@ Both `claude_model` and `claude_effort` can additionally be **overridden per cha
 | `container_memory_mb` | `int` | `2048` | Memory limit per container (MB); `0` for no cap. Builds and test runs under the agent are what reach it. |
 | `container_cpus` | `float` | `1.0` | CPU limit per container (fractional cores). |
 | `container_keep_alive_sec` | `int` | `300` | Seconds to keep a finished container before removal (for `docker logs` debugging). |
+| `shell_idle_sec` | `int` | `1800` | Close a Docker Shell pane's shell after this many seconds off screen with no input, no output and nothing running in it; the pane starts a new one, with the same text and folder, when it's [back on screen](terminal.md#idle-docker-shells). `0` keeps it. |
 | `live_sessions` | `bool` | `true` | Run plain chat turns in a [live session](chat.md#live-sessions): one long-lived Claude process per channel that reads each turn on its input, so background tasks and the `Monitor` tool outlive a turn. `false` runs every turn in a container of its own, as a one-shot `--print` run. Learn, Explain, reviews, plugin and read-only runs, workflow steps and scheduled tasks are always one-shot. |
 | `live_session_platforms` | `[]string` | `[]` | Platforms whose channels get live sessions (`"local"`, `"discord"`, `"slack"`). Empty means all. |
 | `live_session_idle_sec` | `int` | `600` | Stop a live session after this many seconds without a turn or background task; the next message starts it again on the same session. `0` never stops it. |
@@ -852,6 +853,7 @@ Not all global fields are available in project configs. The following fields can
 | `container_image` | **Overrides** global value when set. |
 | `container_memory_mb` | **Overrides** global value when set. |
 | `container_cpus` | **Overrides** global value when set. |
+| `shell_idle_sec` | **Overrides** global value when set, `0` included. |
 | `keep_mcp_configs` | **Overrides** global value when set. |
 | `memory.paths` | **Appended** to global memory paths. |
 | `memory.max_chunk_chars` | **Overrides** global value when set (> 0). |
@@ -992,6 +994,7 @@ The AWS CLI saves a token in `~/.aws/sso/cache` or `~/.aws/cli/cache` by writing
   //"container_memory_mb": 2048,
   //"container_cpus": 1.0,
   //"container_keep_alive_sec": 300,
+  //"shell_idle_sec": 1800, // close a Docker Shell pane's shell after this long off screen with nothing running; back on screen it starts again with the same text and folder; 0 = never
   // Terminal shell history: a channel's shells, with its threads' and worktree
   // threads', share one history in Loop's database, Docker and Host shells apart.
   //"shell_history": {
@@ -1217,6 +1220,8 @@ The AWS CLI saves a token in `~/.aws/sso/cache` or `~/.aws/cli/cache` by writing
   //"container_image": "loop-agent:latest",
   //"container_memory_mb": 2048,
   //"container_cpus": 2.0,
+  // How long a Docker Shell pane off screen keeps a shell with nothing running; 0 = always
+  //"shell_idle_sec": 1800,
 
   // Preserve MCP config files after container runs for debugging
   //"keep_mcp_configs": false,

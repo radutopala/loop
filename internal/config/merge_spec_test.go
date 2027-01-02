@@ -323,6 +323,7 @@ var mergeFields = []mergeField{
 	{path: "anthropic_base_url", kind: mergeReplace, field: func(c *Config) any { return &c.AnthropicBaseURL }, global: `"https://g.example.com"`, project: `"https://p.example.com"`, worktree: `"https://w.example.com"`},
 	{path: "container_image", kind: mergeReplace, field: func(c *Config) any { return &c.ContainerImage }, global: `"g"`, project: `"p"`, worktree: `"w"`},
 	{path: "container_image_autobuild", kind: mergeReplace, field: func(c *Config) any { return &c.ContainerImageAutobuild }, global: `true`, project: `false`, worktree: `true`},
+	{path: "shell_idle_sec", kind: mergeReplace, field: func(c *Config) any { return &c.ShellIdle }, global: `60`, project: `0`, worktree: `120`, conv: seconds},
 	{path: "container_memory_mb", kind: mergeReplace, field: func(c *Config) any { return &c.ContainerMemoryMB }, global: `1`, project: `2`, worktree: `3`},
 	{path: "container_cpus", kind: mergeReplace, field: func(c *Config) any { return &c.ContainerCPUs }, global: `1`, project: `2.5`, worktree: `3`},
 	{path: "keep_mcp_configs", kind: mergeReplace, field: func(c *Config) any { return &c.KeepMCPConfigs }, global: `true`, project: `false`, worktree: `true`},

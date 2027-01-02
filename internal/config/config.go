@@ -37,6 +37,7 @@ type jsonConfig struct {
 	ContainerMemoryMB          *int64                     `json:"container_memory_mb"`
 	ContainerCPUs              *float64                   `json:"container_cpus"`
 	ContainerKeepAliveSec      *int                       `json:"container_keep_alive_sec"`
+	ShellIdleSec               *int                       `json:"shell_idle_sec"`
 	ShellHistory               *jsonShellHistoryConfig    `json:"shell_history"`
 	LiveSessionIdleSec         *int                       `json:"live_session_idle_sec"`
 	LiveSessions               *bool                      `json:"live_sessions"`
@@ -335,6 +336,7 @@ func (l *Loader) parse() (*Config, error) {
 		ContainerMemoryMB:          ptrDefault(jc.ContainerMemoryMB, defaultContainerMemoryMB),
 		ContainerCPUs:              ptrDefault(jc.ContainerCPUs, 1.0),
 		ContainerKeepAlive:         time.Duration(ptrDefault(jc.ContainerKeepAliveSec, 300)) * time.Second,
+		ShellIdle:                  time.Duration(ptrDefault(jc.ShellIdleSec, 1800)) * time.Second,
 		ShellHistory:               shellHistoryConfig(jc.ShellHistory),
 		LiveSessionIdle:            time.Duration(ptrDefault(jc.LiveSessionIdleSec, 600)) * time.Second,
 		LiveSessions:               ptrDefault(jc.LiveSessions, true),

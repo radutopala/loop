@@ -314,6 +314,7 @@ On startup, `loop serve` keeps the versioned container files (`Dockerfile`, `ent
 | `container_memory_mb` | `2048` | Memory limit per container (MB); `0` for no cap |
 | `container_cpus` | `1.0` | CPU limit per container |
 | `container_keep_alive_sec` | `300` | Keep-alive duration for idle containers |
+| `shell_idle_sec` | `1800` | Close a Docker shell left this long off screen with nothing running; its pane starts a new one, with the same text and folder; `0` = never |
 | `shell_history.docker` | `true` | Docker shells share their channel's history; `false` = each its own |
 | `shell_history.host` | `true` | Host shells share their channel's history; `false` = your own history file |
 | `shell_history.shared` | `true` | Docker and Host shells share one history; `false` = each kind its own |
@@ -489,6 +490,7 @@ Project config overrides specific global settings. Only these fields are allowed
 | `container_image` | **Overrides** global image |
 | `container_memory_mb` | **Overrides** global memory limit |
 | `container_cpus` | **Overrides** global CPU limit |
+| `shell_idle_sec` | **Overrides** global value |
 | `memory` | **Merged** — paths appended, embeddings override |
 | `browser.enabled` | **Overrides** global value when set |
 | `browser.chrome_image` | **Overrides** global value when set |

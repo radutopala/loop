@@ -64,7 +64,8 @@ func (s *Server) handleClaimTerminals(w http.ResponseWriter, r *http.Request) {
 }
 
 // RunTerminalReaper closes, every minute, the terminal sessions that no pane
-// is attached to and no app window has claimed for a few minutes.
+// is attached to and no app window has claimed for a few minutes, and the
+// Docker shells left idle.
 func (s *Server) RunTerminalReaper(ctx context.Context) {
 	s.runTerminalReaper(ctx, terminalClaimGrace, terminalReapInterval)
 }
@@ -78,6 +79,7 @@ func (s *Server) runTerminalReaper(ctx context.Context, grace, interval time.Dur
 			return
 		case <-ticker.C:
 			s.reapUnclaimedTerminals(ctx, grace, interval)
+			s.closeIdleShells(ctx)
 		}
 	}
 }
@@ -129,6 +131,17 @@ func (s *Server) reapUnclaimedTerminals(ctx context.Context, grace, interval tim
 			if now.Sub(last) > grace {
 				reap = append(reap, unclaimedTerminal{id: id, mgr: m.mgr, isHost: m.isHost})
 			}
+		}
+	}
+	// What an idle shell left goes the same way.
+	for _, id := range s.dockerShells.closedIDs() {
+		present[id] = true
+		last, seen := c.lastHeld[id]
+		switch {
+		case slept || !seen:
+			c.lastHeld[id] = now
+		case now.Sub(last) > grace:
+			s.dockerShells.takeClosed(id)
 		}
 	}
 	for id := range c.lastHeld {

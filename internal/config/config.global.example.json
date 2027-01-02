@@ -36,6 +36,7 @@
   //"container_memory_mb": 2048,
   //"container_cpus": 1.0,
   //"container_keep_alive_sec": 300,
+  //"shell_idle_sec": 1800, // close a Docker Shell pane's shell after this long off screen with nothing running; back on screen it starts again with the same text and folder; 0 = never
   // Terminal shell history: a channel's shells, with its threads' and worktree
   // threads', share one history in Loop's database.
   //"shell_history": {

@@ -213,6 +213,7 @@ type Server struct {
 	lspSessions             map[string]int // shell container id → editor language servers running in it, under shellMu
 	reviewStarting          sync.Map       // channel id → struct{} while handleReviewStart runs
 	termClaims              terminalClaims // when the app last held each terminal session
+	dockerShells            dockerShells   // the Docker Shell panes' sessions, which close when idle
 	termStarts              terminalStarts // terminal sessions still being created
 	activeChatLister        ActiveChatLister
 	branchPoller            *BranchPoller

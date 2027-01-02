@@ -28,6 +28,8 @@
   //"container_image_autobuild": true,
   //"container_memory_mb": 2048,
   //"container_cpus": 1.0,
+  // How long a Docker Shell pane off screen keeps a shell with nothing running; 0 = always
+  //"shell_idle_sec": 1800,
 
   // Preserve MCP config JSON files after container runs (useful for debugging)
   //"keep_mcp_configs": false,

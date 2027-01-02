@@ -66,6 +66,7 @@ func (s *ConfigSuite) TestLoadDefaults() {
 	require.Equal(s.T(), 1.0, cfg.ContainerCPUs)
 	require.Equal(s.T(), 300*time.Second, cfg.ContainerKeepAlive)
 	require.Equal(s.T(), 10*time.Minute, cfg.LiveSessionIdle)
+	require.Equal(s.T(), 30*time.Minute, cfg.ShellIdle)
 	require.Equal(s.T(), ShellHistoryConfig{Docker: true, Host: true, Shared: true, Size: 10000}, cfg.ShellHistory)
 	require.True(s.T(), cfg.LiveSessions)
 	require.Empty(s.T(), cfg.LiveSessionPlatforms)
@@ -471,6 +472,7 @@ func (s *ConfigSuite) TestZeroNumericValues() {
 			"container_keep_alive_sec": 0,
 			"poll_interval_sec": 0,
 			"live_session_idle_sec": 0,
+			"shell_idle_sec": 0,
 			"shell_history": {"size": 0},
 			"browser": {"memory_mb": 0, "cpus": 0}
 		}`), nil
@@ -483,6 +485,7 @@ func (s *ConfigSuite) TestZeroNumericValues() {
 	require.Equal(s.T(), 0.0, cfg.ContainerCPUs)
 	require.Equal(s.T(), time.Duration(0), cfg.ContainerKeepAlive)
 	require.Equal(s.T(), time.Duration(0), cfg.LiveSessionIdle)
+	require.Equal(s.T(), time.Duration(0), cfg.ShellIdle)
 	require.Equal(s.T(), 0, cfg.ShellHistory.Size)
 	require.Equal(s.T(), time.Duration(0), cfg.PollInterval)
 	// Zero is the documented escape hatch from the caps, so it has to survive

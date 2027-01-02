@@ -353,7 +353,7 @@ func (s *DockerSuite) TestExecInspectPidError() {
 func (s *DockerSuite) TestDefaultShellCmd() {
 	c := &DockerExecClient{}
 	cmd := c.DefaultShellCmd("/tmp/.loop-exec-abc.pid")
-	require.Equal(s.T(), []string{"/bin/bash", "-c", "echo $$ > /tmp/.loop-exec-abc.pid; exec /bin/bash --rcfile /etc/loop/bashrc -i"}, cmd)
+	require.Equal(s.T(), []string{"/bin/bash", "-c", `echo $$ > /tmp/.loop-exec-abc.pid; [ -z "$LOOP_SHELL_CWD" ] || cd -- "$LOOP_SHELL_CWD" 2>/dev/null; unset LOOP_SHELL_CWD; exec /bin/bash --rcfile /etc/loop/bashrc -i`}, cmd)
 }
 
 func (s *DockerSuite) TestPidFileCmd() {
@@ -376,7 +376,7 @@ func (s *DockerSuite) TestPidFileCmd() {
 		{
 			name: "a bare bash is the default shell, reading loop's bashrc",
 			cmd:  []string{"/bin/bash"},
-			want: []string{"/bin/bash", "-c", "echo $$ > " + pid + "; exec /bin/bash --rcfile /etc/loop/bashrc -i"},
+			want: []string{"/bin/bash", "-c", "echo $$ > " + pid + `; [ -z "$LOOP_SHELL_CWD" ] || cd -- "$LOOP_SHELL_CWD" 2>/dev/null; unset LOOP_SHELL_CWD; exec /bin/bash --rcfile /etc/loop/bashrc -i`},
 		},
 	}
 	c := &DockerExecClient{}

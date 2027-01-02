@@ -91,6 +91,14 @@ type Session struct {
 	closeOnce      sync.Once
 	idleTimeout    time.Duration
 	clientMaxBytes int
+	// lastActive is when the session last had output, input, or a client
+	// attaching or detaching, and typed is whether it ever had input. Both
+	// are under mu.
+	lastActive time.Time
+	typed      bool
+	// restored is the history the session was started with, one an idle
+	// session left (see Manager.CloseIdle).
+	restored []byte
 }
 
 // ID returns the session identifier.
@@ -110,6 +118,7 @@ func (s *Session) Attach() (<-chan []byte, []byte) {
 	history := s.buf.Bytes()
 	p := newOutputPump(s.logger, s.id, s.clientMaxBytes)
 	s.clients[p] = struct{}{}
+	s.lastActive = time.Now()
 	return p.out, history
 }
 
@@ -128,6 +137,7 @@ func (s *Session) Detach(ch <-chan []byte) error {
 		if (<-chan []byte)(p.out) == ch {
 			delete(s.clients, p)
 			p.close()
+			s.lastActive = time.Now()
 			return nil
 		}
 	}
@@ -181,6 +191,7 @@ func (s *Session) readLoop() {
 				_, _ = s.buf.Write(res.data)
 
 				s.mu.Lock()
+				s.lastActive = time.Now()
 				for p := range s.clients {
 					p.push(res.data)
 				}
@@ -279,7 +290,7 @@ func (m *Manager) CreateSession(ctx context.Context, containerID string, cmd []s
 // (e.g. terminal panes stamping LOOP_TERMINAL_LEAF for approval-source
 // attribution) should rely on this contract.
 func (m *Manager) CreateSessionWithEnv(ctx context.Context, containerID string, cmd, env []string) (*Session, error) {
-	return m.createSession(ctx, generateID(m.randRead), containerID, cmd, env)
+	return m.createSession(ctx, generateID(m.randRead), containerID, cmd, env, nil)
 }
 
 // ErrSessionExists is returned when a session is created with the ID of
@@ -293,10 +304,10 @@ func (m *Manager) CreateSessionAs(ctx context.Context, sessionID, containerID st
 	if _, err := m.GetSession(sessionID); err == nil {
 		return nil, ErrSessionExists
 	}
-	return m.createSession(ctx, sessionID, containerID, cmd, env)
+	return m.createSession(ctx, sessionID, containerID, cmd, env, nil)
 }
 
-func (m *Manager) createSession(ctx context.Context, sessionID, containerID string, cmd, env []string) (*Session, error) {
+func (m *Manager) createSession(ctx context.Context, sessionID, containerID string, cmd, env []string, history []byte) (*Session, error) {
 	pidFile := fmt.Sprintf("%s/.loop-exec-%s.pid", pidFileDir, sessionID)
 
 	// When the client supports PID-file tracking (container-based), wrap
@@ -342,6 +353,12 @@ func (m *Manager) createSession(ctx context.Context, sessionID, containerID stri
 		done:           make(chan struct{}),
 		idleTimeout:    m.idleTimeout,
 		clientMaxBytes: m.clientMaxBytes,
+		lastActive:     time.Now(),
+		restored:       history,
+	}
+	if len(history) > 0 {
+		_, _ = s.buf.Write(history)
+		_, _ = s.buf.Write([]byte(restoredBreak))
 	}
 
 	go func() {
@@ -382,6 +399,10 @@ func (m *Manager) SendInput(id string, data []byte) error {
 	if err != nil {
 		return fmt.Errorf("writing input: %w", err)
 	}
+	s.mu.Lock()
+	s.lastActive = time.Now()
+	s.typed = true
+	s.mu.Unlock()
 	return nil
 }
 
@@ -408,7 +429,11 @@ func (m *Manager) StopSession(id string) (string, error) {
 	}
 	delete(m.sessions, id)
 	m.mu.Unlock()
+	return s.containerID, s.end()
+}
 
+// end closes the session's exec connection and its clients.
+func (s *Session) end() error {
 	err := s.conn.Close()
 
 	// Shut down all client pumps. Each pump's drain goroutine closes its
@@ -420,8 +445,7 @@ func (m *Manager) StopSession(id string) (string, error) {
 		p.close()
 	}
 	s.mu.Unlock()
-
-	return s.containerID, err
+	return err
 }
 
 // KillProcessGroup reads the shell's PID from its PID file (written at exec
