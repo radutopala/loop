@@ -391,6 +391,13 @@ var migrations = []Migration{
 		Description: "move pr.auto_fix to pr.events.checks_failed.enabled",
 		Apply:       movePRAutoFix,
 	},
+	{
+		// Some corporate proxies refuse plain HTTP, which failed every
+		// project image that installs Debian packages: the refreshed
+		// Dockerfile points apt at the HTTPS mirror.
+		Description: "refresh container/ files: Debian packages over HTTPS",
+		Apply:       refreshContainerFiles,
+	},
 }
 
 // adoptProjectConfigs trusts the project config of every project checkout
