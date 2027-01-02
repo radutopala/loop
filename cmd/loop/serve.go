@@ -977,7 +977,9 @@ func (a *app) serve() error {
 		listChildProjects, lifecycleMgr.BeginBuild, logger)
 	childImages.SetBuildTrust(config.NewTrustStoreIn(a.userConfigDir))
 	lifecycleMgr.SetReclaimScope(reclaimScope(store, cfg, listChildProjects, pluginImagesLister(store)))
+	childImages.SetBuildRecorder(lifecycleMgr)
 	lifecycleMgr.SetChildRebuilder(childImages.RebuildStale)
+	lifecycleMgr.SetProjectRebuilder(childImages.Rebuild)
 	runner.SetImageGate(lifecycleMgr, a.version, cfg.ContainerImage)
 	runner.SetMissingImageBuilder(childImages)
 	if chromeProvider != nil {

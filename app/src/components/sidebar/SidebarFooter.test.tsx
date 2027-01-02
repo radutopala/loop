@@ -126,6 +126,22 @@ describe("SidebarFooter", () => {
       expect(screen.queryByText("Claude update available")).toBeNull();
     });
 
+    const failure = (image: string) => ({ image, reason: "E: no patch", dir_path: "/p", failed_at: "2027-01-02T10:00:00Z" });
+
+    it.each([
+      [["proj-a:latest"], "1 project image failed to build"],
+      [["proj-a:latest", "proj-b:latest"], "2 project images failed to build"],
+    ])("says %j failed to build, and lists them on click", async (images, text) => {
+      render(<SidebarFooter imageBuildStatus={{ state: "completed", images: ["proj-c:latest"], failed: images.map(failure) }} />);
+      expect(screen.getByTestId("image-build-status").textContent).toBe("Building 1 project image...");
+      const btn = button(text);
+      expectHover(btn, { backgroundColor: c.hoverBg }, { backgroundColor: "transparent" });
+      await userEvent.click(btn);
+      expect(screen.getAllByTestId("failed-image")).toHaveLength(images.length);
+      await userEvent.click(screen.getByTestId("image-failures-close"));
+      expect(screen.queryByTestId("image-failures")).toBeNull();
+    });
+
     it("shows a failed build instead of the update", () => {
       render(<SidebarFooter imageBuildStatus={{ state: "failed" }} imageUpdateAvailable={update} />);
       expect(screen.getByText("Image build failed")).toBeTruthy();

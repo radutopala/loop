@@ -59,6 +59,9 @@ type ChildImageManager struct {
 	// ImageLifecycleManager.BeginBuild by the daemon.
 	beginBuild func(images ...string) (end func())
 
+	// recorder learns how each build went; see SetBuildRecorder.
+	recorder BuildRecorder
+
 	// readFile is injectable for tests; nil → os.ReadFile.
 	readFile func(string) ([]byte, error)
 
@@ -113,6 +116,7 @@ func NewChildImageManager(client DockerClient, baseImage string, listProjects fu
 		logger:       logger,
 		listProjects: listProjects,
 		beginBuild:   beginBuild,
+		recorder:     noBuildRecorder{},
 		readFile:     os.ReadFile,
 		writeFile:    writeFileMkdir,
 		snapshot:     snapshotContext,
@@ -134,6 +138,27 @@ type BuildTrust interface {
 	// KeepBuild keeps the project in dir trusted across Loop writing the
 	// file rel of its build context.
 	KeepBuild(dir, rel string, data []byte, mode fs.FileMode) error
+}
+
+// BuildRecorder keeps how the last build of each project image went, for
+// the UI. Satisfied by *ImageLifecycleManager.
+type BuildRecorder interface {
+	// RecordBuild records a build of image for the project in dir, failed
+	// with err unless that's nil.
+	RecordBuild(image, dir string, err error)
+	// ForgetFailures drops the failures recorded so far.
+	ForgetFailures()
+}
+
+// noBuildRecorder records nothing, for a manager without a recorder.
+type noBuildRecorder struct{}
+
+func (noBuildRecorder) RecordBuild(string, string, error) {}
+func (noBuildRecorder) ForgetFailures()                   {}
+
+// SetBuildRecorder makes r learn how each project image build went.
+func (m *ChildImageManager) SetBuildRecorder(r BuildRecorder) {
+	m.recorder = r
 }
 
 // SetBuildTrust makes project images build only from the build context the
@@ -163,6 +188,15 @@ func (m *ChildImageManager) build(ctx context.Context, image, dir, contextDir st
 		return errUntrustedBuild
 	}
 	return m.client.ImageBuildFileLabels(ctx, src, "Dockerfile", image, labels)
+}
+
+// record tells the recorder how a build went. One cut short, by a stopped run
+// or the daemon shutting down, says nothing about the image.
+func (m *ChildImageManager) record(ctx context.Context, image, dir string, err error) {
+	if err != nil && ctx.Err() != nil {
+		return
+	}
+	m.recorder.RecordBuild(image, dir, err)
 }
 
 // trusted reports whether a build context with files may build: it's just
@@ -221,7 +255,8 @@ func snapshotContext(root, contextDir string) (string, buildctx.Files, func(), e
 // differs from the current base image ID. Eligible means: the project
 // overrides container_image, autobuild is not disabled, a Dockerfile exists
 // at .loop/container/Dockerfile, and that Dockerfile has a stage FROM the
-// base image. Failures are logged per child and never abort the cascade.
+// base image. Failures are recorded (see SetBuildRecorder) and logged per
+// child, and never abort the cascade.
 //
 // The stale children are all marked as building (see beginBuild) before
 // handoff is called and the first of them is built, and each stays marked
@@ -273,6 +308,7 @@ func (m *ChildImageManager) RebuildStale(ctx context.Context, handoff func()) {
 		stale = append(stale, staleChild{image: p.Image, dir: p.DirPath, contextDir: contextDir})
 	}
 
+	m.recorder.ForgetFailures()
 	for i := range stale {
 		stale[i].end = m.beginBuild(stale[i].image)
 	}
@@ -298,13 +334,57 @@ func (m *ChildImageManager) rebuildChild(ctx context.Context, image, dir, contex
 	if labels, err := m.client.ImageInspectLabels(ctx, image); err == nil && labels != nil && labels[ParentIDLabel] == parentID {
 		return
 	}
+	m.buildChild(ctx, image, dir, contextDir, parentID)
+}
+
+// buildChild builds image on base parentID. The caller holds its build lock.
+func (m *ChildImageManager) buildChild(ctx context.Context, image, dir, contextDir, parentID string) {
 	m.logger.Info("child images: rebuilding on new base",
 		"image", image, "base", m.baseImage, "parent_id", parentID)
-	if err := m.build(ctx, image, dir, contextDir, []string{dir}, map[string]string{ParentIDLabel: parentID}); err != nil {
+	err := m.build(ctx, image, dir, contextDir, []string{dir}, map[string]string{ParentIDLabel: parentID})
+	m.record(ctx, image, dir, err)
+	if err != nil {
 		m.logger.Error("child images: rebuild failed", "image", image, "error", err)
 		return
 	}
 	m.logger.Info("child images: rebuilt", "image", image)
+}
+
+// Rebuild starts a build of one project image on the current base, whether it
+// needs one or not, and returns before it ends; the build recorder learns how
+// it went. The image is built for the first project that sets it and has a
+// Dockerfile for it, as RebuildStale does, but also with autobuild off. It
+// returns ErrNoProjectImage when there's none.
+func (m *ChildImageManager) Rebuild(ctx context.Context, image string) error {
+	projects, err := m.listProjects(ctx)
+	if err != nil {
+		return fmt.Errorf("listing projects: %w", err)
+	}
+	for _, p := range projects {
+		if p.Image == "" || !imageRefEquals(p.Image, image) {
+			continue
+		}
+		contextDir, err := m.childContext(p.Image, p.DirPath)
+		if err != nil {
+			continue
+		}
+		parentIDs, err := m.client.ImageList(ctx, m.baseImage)
+		if err != nil {
+			return fmt.Errorf("finding the base image %s: %w", m.baseImage, err)
+		}
+		if len(parentIDs) == 0 {
+			return fmt.Errorf("the base image %s doesn't exist; rebuild it first", m.baseImage)
+		}
+		end := m.beginBuild(p.Image)
+		// The build outlives the request that asked for it.
+		go func(ctx context.Context) {
+			defer end()
+			defer m.lockImage(p.Image)()
+			m.buildChild(ctx, p.Image, p.DirPath, contextDir, parentIDs[0])
+		}(context.WithoutCancel(ctx))
+		return nil
+	}
+	return ErrNoProjectImage
 }
 
 // fromLineRe matches Dockerfile FROM instructions, capturing the image ref
@@ -448,8 +528,17 @@ func (m *ChildImageManager) BuildMissing(ctx context.Context, image string, auto
 	defer end()
 	m.logger.Info("child images: building missing image", "image", image, "base", m.baseImage, "parent_id", parentIDs[0])
 	trustDirs := slices.DeleteFunc(slices.Clone(dirs), func(d string) bool { return d == "" })
-	if err := m.build(ctx, image, projectDir, contextDir, trustDirs, map[string]string{ParentIDLabel: parentIDs[0]}); err != nil {
-		return fmt.Errorf("building image %s: %w", image, err)
+	err = m.build(ctx, image, projectDir, contextDir, trustDirs, map[string]string{ParentIDLabel: parentIDs[0]})
+	// A worktree's failure is its project's: that's what the owner trusts.
+	m.record(ctx, image, trustDirs[len(trustDirs)-1], err)
+	if err != nil {
+		m.logger.Error("child images: build failed", "image", image, "error", err)
+		if ctx.Err() != nil {
+			return fmt.Errorf("building image %s: %w", image, err)
+		}
+		// The app's chat finds the image in this text, to offer a rebuild
+		// (failedImageIn in app/src/utils/imageBuild.ts).
+		return fmt.Errorf("image %s failed to build: %s", image, buildFailureReason(err))
 	}
 	m.logger.Info("child images: built", "image", image)
 	return nil

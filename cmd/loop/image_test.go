@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/radutopala/loop/internal/config"
+	"github.com/radutopala/loop/internal/events"
 )
 
 // --- image:rebuild tests ---
@@ -76,6 +78,61 @@ func (s *MainSuite) TestImageRebuildPolling() {
 	err := cmd.Execute()
 	require.NoError(s.T(), err)
 	require.GreaterOrEqual(s.T(), callCount, 2)
+}
+
+func (s *MainSuite) TestImageRebuildProjectImages() {
+	failure := events.ImageBuildFailure{Image: "b-agent:latest", Reason: "E: one\nE: two"}
+	tests := []struct {
+		name    string
+		failed  []events.ImageBuildFailure
+		wantErr string
+		wantOut []string
+	}{
+		{name: "built", wantOut: []string{"building a-agent:latest, b-agent:latest...", "Done."}},
+		{
+			name: "one failed", failed: []events.ImageBuildFailure{failure},
+			wantErr: "project images that failed to build: 1",
+			wantOut: []string{"Done.", "Failed to build b-agent:latest:\n    E: one\n    E: two\n"},
+		},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			polls := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					w.WriteHeader(http.StatusAccepted)
+					return
+				}
+				polls++
+				resp := imageStatusJSON{}
+				resp.Status.State = "completed"
+				if polls == 1 {
+					resp.Status.Images = []string{"a-agent:latest", "b-agent:latest"}
+				} else {
+					resp.Status.Failed = tc.failed
+				}
+				_ = json.NewEncoder(w).Encode(resp)
+			}))
+			defer srv.Close()
+			s.app.configLoad = func() (*config.Config, error) {
+				return &config.Config{APIAddr: srv.Listener.Addr().String()}, nil
+			}
+
+			var out bytes.Buffer
+			cmd := s.app.newImageRebuildCmd()
+			cmd.SetOut(&out)
+			err := cmd.Execute()
+			if tc.wantErr == "" {
+				require.NoError(s.T(), err)
+			} else {
+				require.EqualError(s.T(), err, tc.wantErr)
+			}
+			require.Equal(s.T(), 2, polls)
+			for _, want := range tc.wantOut {
+				require.Contains(s.T(), out.String(), want)
+			}
+		})
+	}
 }
 
 func (s *MainSuite) TestImageRebuildAPIError() {

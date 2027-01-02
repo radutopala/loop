@@ -1352,6 +1352,8 @@ type stubImageGate struct {
 	images []string
 }
 
+func (*stubImageGate) BuildFailure(string) string { return "" }
+
 func (g *stubImageGate) WaitBuilds(_ context.Context, images []string, onWait func(string)) error {
 	g.images = images
 	onWait(images[0])

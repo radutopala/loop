@@ -335,6 +335,22 @@ type ImageBuildStatusData struct {
 	// Images are the images still being built, sorted; project images go
 	// on building after State says "completed".
 	Images []string `json:"images,omitempty"`
+	// Failed are the project images whose last build failed, sorted by
+	// image; one being built again isn't among them.
+	Failed []ImageBuildFailure `json:"failed,omitempty"`
+}
+
+// ImageBuildFailure is a project image whose last build failed.
+type ImageBuildFailure struct {
+	Image string `json:"image"`
+	// Reason is the few lines of the build's output that tell why.
+	Reason string `json:"reason"`
+	// DirPath is the project the image was built for.
+	DirPath string `json:"dir_path"`
+	// Untrusted says the build was refused because the owner hasn't
+	// trusted the project's .loop/container as it is now.
+	Untrusted bool      `json:"untrusted,omitempty"`
+	FailedAt  time.Time `json:"failed_at"`
 }
 
 // ImageUpdateAvailableData is the payload for image.update_available events.

@@ -15,10 +15,13 @@ import (
 // building in progress, in turn, then returns err. It records the images it
 // was asked to wait for.
 type fakeImageGate struct {
+	failure  string // BuildFailure of every image
 	building []string
 	err      error
 	images   []string
 }
+
+func (g *fakeImageGate) BuildFailure(string) string { return g.failure }
 
 func (g *fakeImageGate) WaitBuilds(_ context.Context, images []string, onWait func(string)) error {
 	g.images = images
@@ -162,7 +165,13 @@ func (s *RunnerSuite) TestRunRefusesImage() {
 			name:    "built by an older loop",
 			gate:    &fakeImageGate{},
 			labels:  map[string]string{"loop.version": "2026.9.33"},
-			wantErr: "image loop-agent:latest is out of date: it was built by loop 2026.9.33, but loop 2026.9.36 is running",
+			wantErr: "image loop-agent:latest is out of date: it was built by loop 2026.9.33, but loop 2026.9.36 is running; its rebuild hasn't run, so rebuild the image and try again",
+		},
+		{
+			name:    "its rebuild failed",
+			gate:    &fakeImageGate{failure: "E: no patch"},
+			labels:  map[string]string{"loop.version": "2026.9.33"},
+			wantErr: "image loop-agent:latest is out of date: it was built by loop 2026.9.33, but loop 2026.9.36 is running; its rebuild failed:\nE: no patch",
 		},
 	}
 	for _, tc := range tests {

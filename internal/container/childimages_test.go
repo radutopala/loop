@@ -3,6 +3,7 @@ package container
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -526,7 +527,7 @@ func (s *ChildImagesSuite) TestBuildMissing() {
 			name: "untrusted build context", image: image, autobuild: true, dirs: []string{"/proj"},
 			files:    map[string]string{"/proj": "FROM loop-agent:latest\nRUN curl example.com | sh\n"},
 			distrust: true, setup: missing,
-			wantErr:    "building image proj-agent:latest: " + errUntrustedBuild.Error(),
+			wantErr:    "image proj-agent:latest failed to build: " + errUntrustedBuild.Error(),
 			wantEvents: []string{"build", "begin " + image, "end " + image},
 		},
 		{
@@ -538,7 +539,7 @@ func (s *ChildImagesSuite) TestBuildMissing() {
 			name: "build fails", image: image, autobuild: true, dirs: []string{"/proj"},
 			files:      map[string]string{"/proj": "FROM loop-agent:latest\n"},
 			setup:      builds("/proj/.loop/container", errors.New("RUN failed")),
-			wantErr:    "building image proj-agent:latest: RUN failed",
+			wantErr:    "image proj-agent:latest failed to build: RUN failed",
 			wantEvents: []string{"build", "begin " + image, "end " + image},
 		},
 	}
@@ -574,6 +575,152 @@ func (s *ChildImagesSuite) TestBuildMissing() {
 			if tc.wantEvents == nil || tc.distrust {
 				s.client.AssertNotCalled(s.T(), "ImageBuildFileLabels", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			}
+			s.client.AssertExpectations(s.T())
+		})
+	}
+}
+
+// buildRecorder is a BuildRecorder that keeps its calls.
+type buildRecorder struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (r *buildRecorder) RecordBuild(image, dir string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, fmt.Sprintf("%s %s: %v", image, dir, err))
+}
+
+func (r *buildRecorder) ForgetFailures() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, "forget")
+}
+
+func (s *ChildImagesSuite) TestRecordsBuilds() {
+	const image = "proj-agent:latest"
+	project := []ChildProject{{DirPath: "/proj", Image: image, Autobuild: true}}
+	stale := func(ctx context.Context, m *ChildImageManager) { m.RebuildStale(ctx, func() {}) }
+	missing := func(dirs ...string) func(context.Context, *ChildImageManager) {
+		return func(ctx context.Context, m *ChildImageManager) {
+			_ = m.BuildMissing(ctx, image, true, dirs, func() {})
+		}
+	}
+	tests := []struct {
+		name     string
+		run      func(context.Context, *ChildImageManager)
+		stopped  bool
+		buildErr error
+		want     []string
+	}{
+		{name: "a stale image", run: stale, want: []string{"forget", image + " /proj: <nil>"}},
+		{name: "a stale image that fails", run: stale, buildErr: errors.New("RUN failed"), want: []string{"forget", image + " /proj: RUN failed"}},
+		{name: "a stale image cut short", run: stale, stopped: true, buildErr: context.Canceled, want: []string{"forget"}},
+		{name: "a missing image", run: missing("/proj"), want: []string{image + " /proj: <nil>"}},
+		{name: "a missing image that fails in a worktree", run: missing("/proj/wt", "/proj"), buildErr: errors.New("RUN failed"), want: []string{image + " /proj: RUN failed"}},
+		{name: "a missing image cut short", run: missing("/proj"), stopped: true, buildErr: context.Canceled},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.files[dfPath("/proj")] = []byte("FROM loop-agent:latest\n")
+			s.client.On("ImageList", mock.Anything, "loop-agent:latest").Return([]string{"sha256:p"}, nil)
+			s.client.On("ImageList", mock.Anything, image).Return([]string{}, nil).Maybe()
+			s.client.On("ImageInspectLabels", mock.Anything, image).Return(map[string]string(nil), errors.New("no such image")).Maybe()
+			s.client.On("ImageBuildFileLabels", mock.Anything, mock.Anything, mock.Anything, image, mock.Anything).Return(tc.buildErr)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.stopped {
+				cancel()
+			}
+			rec := &buildRecorder{}
+			m := s.newMgr(project, nil)
+			m.SetBuildRecorder(rec)
+			tc.run(ctx, m)
+			require.Equal(s.T(), tc.want, rec.calls)
+		})
+	}
+}
+
+func (s *ChildImagesSuite) TestBuildMissingCutShort() {
+	s.files[dfPath("/proj")] = []byte("FROM loop-agent:latest\n")
+	s.client.On("ImageList", mock.Anything, "proj-agent:latest").Return([]string{}, nil)
+	s.client.On("ImageList", mock.Anything, "loop-agent:latest").Return([]string{"sha256:p"}, nil)
+	s.client.On("ImageBuildFileLabels", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(context.Canceled)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := s.newMgr(nil, nil).BuildMissing(ctx, "proj-agent:latest", true, []string{"/proj"}, func() {})
+	require.ErrorIs(s.T(), err, context.Canceled)
+	require.EqualError(s.T(), err, "building image proj-agent:latest: context canceled")
+}
+
+func (s *ChildImagesSuite) TestRebuild() {
+	const image = "proj-agent:latest"
+	projects := []ChildProject{
+		{DirPath: "/none"},
+		{DirPath: "/other", Image: "other:latest"},
+		{DirPath: "/nofile", Image: image},
+		{DirPath: "/proj", Image: image}, // autobuild off
+	}
+	base := func(ids []string, err error) func() {
+		return func() { s.client.On("ImageList", mock.Anything, "loop-agent:latest").Return(ids, err) }
+	}
+	builds := func(err error) func() {
+		return func() {
+			base([]string{"sha256:p"}, nil)()
+			s.client.On("ImageBuildFileLabels", mock.Anything, "/proj/.loop/container", "Dockerfile", image,
+				map[string]string{ParentIDLabel: "sha256:p"}).Return(err)
+		}
+	}
+	tests := []struct {
+		name       string
+		image      string
+		dockerfile string
+		listErr    error
+		setup      func()
+		wantErr    string
+		want       []string
+	}{
+		{name: "builds", image: "proj-agent", dockerfile: "FROM loop-agent:latest\n", setup: builds(nil), want: []string{image + " /proj: <nil>"}},
+		{name: "build fails", image: image, dockerfile: "FROM loop-agent:latest\n", setup: builds(errors.New("RUN failed")), want: []string{image + " /proj: RUN failed"}},
+		{name: "listing projects fails", image: image, listErr: errors.New("db locked"), wantErr: "listing projects: db locked"},
+		{name: "no project uses it", image: "gone:latest", wantErr: ErrNoProjectImage.Error()},
+		{name: "not FROM the base", image: image, dockerfile: "FROM alpine\n", wantErr: ErrNoProjectImage.Error()},
+		{name: "base lookup fails", image: image, dockerfile: "FROM loop-agent:latest\n", setup: base(nil, errors.New("daemon down")), wantErr: "finding the base image loop-agent:latest: daemon down"},
+		{name: "no base", image: image, dockerfile: "FROM loop-agent:latest\n", setup: base(nil, nil), wantErr: "the base image loop-agent:latest doesn't exist; rebuild it first"},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			if tc.dockerfile != "" {
+				s.files[dfPath("/proj")] = []byte(tc.dockerfile)
+			}
+			if tc.setup != nil {
+				tc.setup()
+			}
+			rec := &buildRecorder{}
+			m := s.newMgr(projects, tc.listErr)
+			m.SetBuildRecorder(rec)
+			ended := make(chan struct{})
+			m.beginBuild = func(images ...string) func() {
+				s.record("begin " + strings.Join(images, ","))
+				return func() { close(ended) }
+			}
+
+			// The request that asked for the build is over before it is.
+			ctx, cancel := context.WithCancel(context.Background())
+			err := m.Rebuild(ctx, tc.image)
+			cancel()
+			if tc.wantErr != "" {
+				require.EqualError(s.T(), err, tc.wantErr)
+				require.Empty(s.T(), s.events)
+				return
+			}
+			require.NoError(s.T(), err)
+			<-ended
+			require.Equal(s.T(), []string{"begin " + image}, s.events)
+			require.Equal(s.T(), tc.want, rec.calls)
 			s.client.AssertExpectations(s.T())
 		})
 	}
