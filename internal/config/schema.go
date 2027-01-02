@@ -258,6 +258,15 @@ func buildSchema(goos string) *ConfigSchema {
 				XGlobalOnly:  true,
 				XPlaceholder: "300",
 			},
+			"shell_idle_sec": {
+				Type:         "integer",
+				Title:        "Docker Shell Idle (sec)",
+				Description:  "Seconds a Docker Shell pane that isn't on screen keeps its shell with nothing running in it (0 = always); back on screen, the pane starts a new shell with the same text and folder",
+				Default:      1800,
+				XSection:     "Container",
+				XOrder:       5,
+				XPlaceholder: "1800",
+			},
 			"live_session_idle_sec": {
 				Type:         "integer",
 				Title:        "Live Session Idle (sec)",

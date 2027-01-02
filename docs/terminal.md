@@ -21,6 +21,14 @@ In a channel with [extra directories](editor.md#multi-root-file-tree), a Docker 
 
 The terminal WebSocket is owner-only: it needs the owner API token (see [Authentication](api.md#authentication)), and an agent container's token gets a 403. That's what keeps a host shell out of an agent's reach, since a host shell runs as you, outside any container.
 
+### Idle Docker shells
+
+A Docker Shell pane starts its shell as soon as it's on screen. A shell you leave, by going to another channel or tab, runs on and is there when you come back. Once it has been off screen for `shell_idle_sec` (default 1800, half an hour) with no input or output and nothing running in it, Loop closes it, so the channel's [container](containers.md) isn't kept running for an idle prompt. A background job, a stopped one, or a daemon you started counts as running, and keeps the shell.
+
+Back on screen, the pane starts a new shell by itself, below the text the old one showed, and in the folder it was in. Its command history is there too (see [Shell History](#shell-history)). Variables and functions you set by hand are gone, and so is a command typed but not run. The old text is kept in the daemon's memory only, so it doesn't outlast a daemon restart.
+
+Set `"shell_idle_sec": 0` to keep shells open, in the global config or a project's. Chat Terminals and Host Shells never close this way.
+
 ### Image paste
 
 Paste an image into any terminal pane (⌘/Ctrl-V). Loop saves it under the workspace's `.loop/pastes/` directory and inserts the saved **absolute path** into the pane, so the in-pane Claude session (or shell) can read it. Same UX as the [chat input](chat.md#image-paste).
@@ -138,6 +146,7 @@ Re-attach to an existing session. Provides ring buffer history replay.
 - Detaches any currently attached session first.
 - Attaches only through the `target` manager, the agent one if `target` is empty. A host session needs `"target": "host"`; any other value is an `invalid_input` error.
 - A session still starting under its `terminal_id` is waited for.
+- A Docker shell closed for being idle is started again, in the channel's container, under the same session ID. The reply is `attached`, as for a session that was there, or `session_failed`.
 - On success, replays the ring buffer contents as binary output before streaming live output.
 
 ---
@@ -325,6 +334,7 @@ create ──> readLoop starts ──> fan-out to attached clients
 5. **Reattach:** A new WebSocket connection can attach to the same session ID. The ring buffer provides the scrollback history. The app keeps each pane's session ID in `sessionStorage`, from the moment it asks for the session, so a reload reattaches too, and so does a pane left before its shell was ready.
 6. **Kill on explicit close:** Only `stop`, `close`, or `kill` messages terminate the exec process. `StopSession` closes the exec connection, closes all client channels, and removes the session from the manager. For a Docker session, `close` first kills every process in the shell's session inside the container, its background jobs included.
 7. **Reaping:** Every app window claims the sessions it holds, on tabs it isn't showing too, through [`POST /api/terminal/claims`](api.md#post-apiterminalclaims) once a minute. A session no client is attached to and no window has claimed for 5 minutes, one of a closed or crashed window say, is closed as `close` would close it. A session is never reaped while a client is attached, and a sweep gap far longer than a minute (the machine slept) counts every session as held.
+8. **Closing idle shells:** The same sweep closes a [Docker Shell pane's shell](#idle-docker-shells) that no client is attached to, once it had no input or output for `shell_idle_sec` and a look at the container's `/proc` finds nothing running in it but the shell. The ring buffer's contents and the shell's folder are kept under the session ID, for the next `attach`, until a `close` or `stop` names it or no window has claimed it for 5 minutes.
 
 ---
 

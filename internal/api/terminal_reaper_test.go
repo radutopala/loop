@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/radutopala/loop/internal/container"
+	"github.com/radutopala/loop/internal/terminal"
 )
 
 // listingTerminalManager is a MockTerminalManager that lists its sessions.
@@ -217,4 +218,24 @@ func (s *TerminalReaperSuite) TestRunTerminalReaper() {
 
 	// The exported runner stops with its context.
 	s.srv.RunTerminalReaper(ctx)
+}
+
+// What an idle shell left is kept while a window claims it.
+func (s *TerminalReaperSuite) TestForgetsIdleClosedShellsNoWindowHolds() {
+	s.srv.dockerShells.put("sess-1", dockerShell{left: &terminal.IdleSession{}})
+	s.sweep(0)
+	for range 10 {
+		s.srv.termClaims.claim([]string{"sess-1"})
+		s.sweep(time.Minute)
+	}
+	for range 4 {
+		s.sweep(time.Minute)
+	}
+	require.Equal(s.T(), []string{"sess-1"}, s.srv.dockerShells.closedIDs())
+	s.sweep(time.Hour) // asleep meanwhile: no window could claim
+	require.Equal(s.T(), []string{"sess-1"}, s.srv.dockerShells.closedIDs())
+	for range 6 {
+		s.sweep(time.Minute)
+	}
+	require.Empty(s.T(), s.srv.dockerShells.closedIDs())
 }

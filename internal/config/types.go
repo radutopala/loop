@@ -749,7 +749,12 @@ type Config struct {
 	ContainerMemoryMB       int64
 	ContainerCPUs           float64
 	ContainerKeepAlive      time.Duration
-	ShellHistory            ShellHistoryConfig
+	// ShellIdle is how long a Docker Shell pane that isn't on screen keeps a
+	// shell with nothing running and no input or output. The pane gets a new
+	// one, with the same text and folder, when it's back on screen. Zero
+	// keeps the shell.
+	ShellIdle    time.Duration
+	ShellHistory ShellHistoryConfig
 	// LiveSessionIdle is how long a channel's live session may sit idle,
 	// with no turn and no background task running, before it is stopped.
 	// Zero keeps it until it is stopped by hand.

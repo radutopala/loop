@@ -49,6 +49,7 @@ type projectConfig struct {
 	AnthropicBaseURL           string                     `json:"anthropic_base_url"`
 	ContainerImage             string                     `json:"container_image"`
 	ContainerImageAutobuild    *bool                      `json:"container_image_autobuild"`
+	ShellIdleSec               *int                       `json:"shell_idle_sec"`
 	ContainerMemoryMB          *int64                     `json:"container_memory_mb"`
 	ContainerCPUs              *float64                   `json:"container_cpus"`
 	KeepMCPConfigs             *bool                      `json:"keep_mcp_configs"`
@@ -366,6 +367,9 @@ func (l *Loader) loadProjectConfig(workDir string, mainConfig *Config) (*Config,
 	}
 	if pc.ContainerImageAutobuild != nil {
 		merged.ContainerImageAutobuild = *pc.ContainerImageAutobuild
+	}
+	if pc.ShellIdleSec != nil {
+		merged.ShellIdle = time.Duration(*pc.ShellIdleSec) * time.Second
 	}
 	if pc.ContainerMemoryMB != nil {
 		merged.ContainerMemoryMB = *pc.ContainerMemoryMB

@@ -4,6 +4,7 @@ package terminal
 
 import (
 	"context"
+	"time"
 )
 
 // ManagerAdapter wraps a terminal.Manager to satisfy the
@@ -52,12 +53,27 @@ func (a *ManagerAdapter) CreateSessionAs(ctx context.Context, sessionID, contain
 
 // AttachSession re-attaches to an existing session.
 func (a *ManagerAdapter) AttachSession(sessionID string) (<-chan []byte, []byte, <-chan struct{}, error) {
-	s, err := a.mgr.GetSession(sessionID)
+	return a.mgr.AttachSession(sessionID)
+}
+
+// RestoreSession starts a session in place of one CloseIdle closed.
+func (a *ManagerAdapter) RestoreSession(ctx context.Context, sessionID, containerID string, cmd, env []string, left IdleSession) (<-chan []byte, []byte, <-chan struct{}, error) {
+	s, err := a.mgr.RestoreSession(ctx, sessionID, containerID, cmd, env, left)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	output, history := s.Attach()
 	return output, history, s.Done(), nil
+}
+
+// IdleSince returns when a session no client is attached to was last active.
+func (a *ManagerAdapter) IdleSince(sessionID string) (time.Time, bool) {
+	return a.mgr.IdleSince(sessionID)
+}
+
+// CloseIdle closes an idle shell session nothing runs in.
+func (a *ManagerAdapter) CloseIdle(ctx context.Context, sessionID string, idle time.Duration) (IdleSession, bool, error) {
+	return a.mgr.CloseIdle(ctx, sessionID, idle)
 }
 
 // DetachSession detaches a client channel from a session.

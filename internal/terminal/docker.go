@@ -143,9 +143,9 @@ func wrapInteractiveExec(user string, cmd []string) []string {
 // for reliable process group cleanup inside the container. Bash is started
 // with an explicit --rcfile so image-baked settings load even when the user's
 // own ~/.bashrc overrides the default; the rcfile itself sources ~/.bashrc
-// first.
+// first. It starts in the folder cwdEnv names, when that still exists.
 func (c *DockerExecClient) DefaultShellCmd(pidFile string) []string {
-	return []string{"/bin/bash", "-c", fmt.Sprintf("echo $$ > %s; exec /bin/bash --rcfile /etc/loop/bashrc -i", pidFile)}
+	return []string{"/bin/bash", "-c", fmt.Sprintf(`echo $$ > %s; [ -z "$%[2]s" ] || cd -- "$%[2]s" 2>/dev/null; unset %[2]s; exec /bin/bash --rcfile /etc/loop/bashrc -i`, pidFile, cwdEnv)}
 }
 
 // PidFileCmd returns cmd wrapped to write its PID to pidFile first, so an
