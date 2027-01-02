@@ -27,6 +27,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM golang:1.27
 ENV GOTOOLCHAIN=auto
+# apt fetches Debian's packages over HTTPS, not the base image's plain HTTP,
+# which some corporate proxies refuse. The project images built on this one
+# inherit it.
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
 # Node comes from nodesource (24.x LTS) instead of Debian's
 # distro package — Debian ships Node 20, which is end-of-life. Keep the
 # version in sync with internal/container/image/Dockerfile,
